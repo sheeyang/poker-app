@@ -9,31 +9,47 @@ import { summarySearch, type SummarySearch } from './sitting-summaries.js';
 /**
  * A Sitting's sheet (ADR-0042), pure: the Sitting open beside the ledger, as the page's address holds it, and the rows of
  * its Hands. The address names a Sitting as its table and its number there, `sitting=<tableSessionId>:<number>`, the
- * pair the server's Sitting read takes. The sheet's other state (Find hands, hand filters) joins the same search later.
+ * pair the server's Sitting read takes. Find hands (#143) is `find=hands`; a Sitting opened from it holds both, so "Found
+ * hands" can lead back. The hand filters are not the sheet's: they live in the same address beside it.
  */
 
 /** A Sitting as the address and the server name it: its table and its number there, the oldest Sitting 1. */
 export interface SittingRef { readonly tableSessionId: string; readonly number: number }
 /** What a mode page's address holds of the sheet. */
-export type SheetSearch = { sitting?: string };
+export type SheetSearch = { sitting?: string; find?: 'hands' };
 
 /** A Sitting as one address parameter. */
 export const sittingParam = ({ tableSessionId, number }: SittingRef): string => `${tableSessionId}:${number}`;
 const sittingPattern = /^([0-9A-Za-z-]{1,64}):([1-9]\d{0,8})$/;
-/** The sheet an address holds: its Sitting when the parameter names one, otherwise nothing. */
+/** The sheet an address holds: its Sitting when the parameter names one, and Find hands when it says so; otherwise nothing. */
 export function sheetOfSearch(search: Readonly<Record<string, unknown>>): SheetSearch {
   const [, tableSessionId] = typeof search.sitting === 'string' ? sittingPattern.exec(search.sitting) ?? [] : [];
-  return tableSessionId ? { sitting: search.sitting as string } : {};
+  return { ...(search.find === 'hands' ? { find: 'hands' as const } : {}), ...(tableSessionId ? { sitting: search.sitting as string } : {}) };
+}
+/** Which sheet is open beside the ledger: Find hands, or a Sitting (and whether it was opened from Find hands). */
+export type OpenSheet = { readonly kind: 'find' } | { readonly kind: 'sitting'; readonly sitting: SittingRef; readonly fromFind: boolean };
+/** The sheet a search holds open, if any. */
+export function openedSheet(search: SheetSearch): OpenSheet | undefined {
+  const sitting = openedSitting(search);
+  return sitting ? { kind: 'sitting', sitting, fromFind: search.find === 'hands' } : search.find === 'hands' ? { kind: 'find' } : undefined;
 }
 /** The Sitting a search holds open, if any. */
 export function openedSitting(search: SheetSearch): SittingRef | undefined {
   const [, tableSessionId, number] = search.sitting ? sittingPattern.exec(search.sitting) ?? [] : [];
   return tableSessionId && number ? { tableSessionId, number: Number(number) } : undefined;
 }
-/** `search` holding `sitting` open in place of whatever it held, or none. */
-export function withSitting<T extends SheetSearch>(search: T, sitting: SittingRef | undefined): T {
-  const { sitting: _previous, ...rest } = search;
-  return (sitting ? { ...rest, sitting: sittingParam(sitting) } : rest) as T;
+/**
+ * `search` holding `sitting` open in place of whatever sheet it held, or none. A Sitting opened from Find hands
+ * (`fromFind`) keeps Find hands in the address, so "Found hands" leads back; any other leaves it behind.
+ */
+export function withSitting<T extends SheetSearch>(search: T, sitting: SittingRef | undefined, fromFind = false): T {
+  const { sitting: _previous, find: _find, ...rest } = search;
+  return (sitting ? { ...rest, ...(fromFind ? { find: 'hands' } : {}), sitting: sittingParam(sitting) } : rest) as T;
+}
+/** `search` holding Find hands open in place of whatever sheet it held; from a Sitting opened from it, "Found hands". */
+export function withFindHands<T extends SheetSearch>(search: T): T {
+  const { sitting: _previous, find: _find, ...rest } = search;
+  return { ...rest, find: 'hands' } as unknown as T;
 }
 /** A mode page's address, with a Sitting open when given. Colons stay readable. */
 export const ledgerPath = (mode: TableMode, sitting?: SittingRef): string => `/${mode}${sitting ? `?sitting=${encodeURIComponent(sittingParam(sitting)).replaceAll('%3A', ':')}` : ''}`;
