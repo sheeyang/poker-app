@@ -46,8 +46,8 @@ export const api = {
   establishIdentity: () => request<{ ok: true; displayName?: string }>('/identity'),
   setDisplayName: (displayName: string) => request<{ ok: true; displayName: string }>('/display-name', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName }) }),
   listSessions: () => request<SavedTables>('/table-sessions'),
-  /** The User's Sittings in one mode, newest first, a page of them (ten unless `limit` says otherwise). */
-  readSittings: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number } = {}, signal?: AbortSignal) => request<Sittings>('/sittings?' + new URLSearchParams({ mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
+  /** The User's Sittings in one mode, newest first, a page of them (ten unless `limit` says otherwise), those the Sitting filters in `filter` (the history filter's flat encoding) admit. */
+  readSittings: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<Sittings>('/sittings?' + new URLSearchParams({ ...page.filter, mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
   /** Says the User opened a table: the server times it, and it orders their saved lists. */
   markOpened: (id: string) => request<{ ok: true }>('/table-sessions/' + encodeURIComponent(id) + '/opened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** The table's completed Hands, as this Participant may see them. */

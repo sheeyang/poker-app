@@ -69,27 +69,7 @@ export function withoutScoreFilter(filter: HistoryFilter): HistoryFilter {
   const { decisionScore: _decision, actionRankScore: _rank, ...rest } = filter;
   return rest;
 }
-const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
-/** The first millisecond of a calendar day (`YYYY-MM-DD`) in the User's own time zone; nothing for anything else. */
-export function dayStartMs(date: string): number | undefined {
-  const [, year, month, day] = dayPattern.exec(date) ?? [];
-  if (!year) return undefined;
-  const start = new Date(Number(year), Number(month) - 1, Number(day));
-  return Number.isNaN(start.getTime()) || start.getDate() !== Number(day) ? undefined : start.getTime();
-}
-/** The last millisecond of that calendar day. */
-export function dayEndMs(date: string): number | undefined {
-  const start = dayStartMs(date);
-  if (start === undefined) return undefined;
-  const [, year, month, day] = dayPattern.exec(date)!;
-  return new Date(Number(year), Number(month) - 1, Number(day) + 1).getTime() - 1;
-}
-/** The calendar day (`YYYY-MM-DD`) a server time falls on in the User's time zone, for a date field; empty for none. */
-export function dateInputValue(at: number | undefined): string {
-  if (at === undefined) return '';
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
+export { dateInputValue, dayEndMs, dayStartMs } from './sitting-filters.js';
 
 /** One decision as the list shows it. Everything a viewer sees of a table is already in the decision. */
 export interface DecisionRow {
