@@ -52,24 +52,28 @@ const viewer: HistoryViewer = {
   names: new Map([['viewer', 'Mia'], ['opp', 'Olu'], ['bot', 'Bot 1']]), bots: new Set(['bot']),
 };
 
-test('a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board and the payouts', () => {
+test("a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board, the payouts and the viewer's net result", () => {
   const [first, second] = tableHistoryHands([hand1, hand2], viewer);
   expect(first).toEqual({
     handId: 'hand-1', handNumber: 1, completedAt: 1_000,
     dealtIn: [{ participantId: 'viewer', name: 'Mia', holeCards: ['As', 'Kd'] }, { participantId: 'opp', name: 'Olu' }, { participantId: 'bot', name: 'Bot 1' }],
     viewerDealtIn: true, board: ['2c', '7h', 'Jd'], showdown: false, payouts: [{ participantId: 'viewer', amount: 105 }],
+    // In for 70 and won the pot of 105.
+    viewerNet: 35,
   });
   // A showdown reveals the cards it showed in its own Hand's result.
   expect(second).toEqual({
     handId: 'hand-2', handNumber: 2, completedAt: 2_000,
     dealtIn: [{ participantId: 'viewer', name: 'Mia', holeCards: ['As', 'Kd'] }, { participantId: 'opp', name: 'Olu', holeCards: ['9c', '9d'] }, { participantId: 'bot', name: 'Bot 1' }],
     viewerDealtIn: true, board: ['2c', '7h', 'Jd', 'Qs', '3h'], showdown: true, payouts: [{ participantId: 'opp', amount: 25 }],
+    // In for the big blind, 10, and lost the showdown.
+    viewerNet: -10,
   });
 });
 
 test('a viewer who was not dealt in sees the row as not theirs, a Participant not dealt in is not listed, and a missing name shows none', () => {
-  const sitting = { ...hand1, entry: { ...hand1.entry, result: { ...hand1.entry.result, participants: [...hand1.entry.result.participants, { participantId: 'late', seat: 4, stack: 1_000, sittingOut: false }] } } };
-  const [row] = tableHistoryHands([sitting], { ...viewer, participantId: 'late', names: new Map([['viewer', 'Mia']]) });
+  const withLateArrival = { ...hand1, entry: { ...hand1.entry, result: { ...hand1.entry.result, participants: [...hand1.entry.result.participants, { participantId: 'late', seat: 4, stack: 1_000, sittingOut: false }] } } };
+  const [row] = tableHistoryHands([withLateArrival], { ...viewer, participantId: 'late', names: new Map([['viewer', 'Mia']]) });
   expect(row!.viewerDealtIn).toBe(false);
   expect(row!.dealtIn.map(participant => [participant.participantId, participant.name])).toEqual([['viewer', 'Mia'], ['opp', ''], ['bot', '']]);
 });

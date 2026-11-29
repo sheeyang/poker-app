@@ -4,8 +4,11 @@ import { Pool } from 'pg';
 import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type Sittings, type TableHistory, type TableMode } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
+import { idleTableCloseMs, idleTableSweepMs } from '../src/closing.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
+import { handEndsAt } from './fixtures/phases.js';
+import { announcedCountdown, connectLive } from './fixtures/online.js';
 
 // Time stands still until a test moves it, so a Hand completes exactly at the clock's time when its last action commits.
 const clock = new ManualClock();
@@ -121,3 +124,158 @@ test("a User's Hands at one table on two evenings are two Sittings, numbered 1 a
     { tableSessionId: t.id, mode: 'practice', seatCount: 3, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, number: 1, startedAt: times[0], endedAt: times[1], handCount: 2, net: 190 + 10, latest: false },
   ]);
 });
+
+test('Hands 29 minutes apart stay one Sitting, and 30 minutes or more apart start a new one', async () => {
+  const t = await practice(await guest('Ann'), 3);
+  await threeBet(t);
+  const first = clock.now();
+  await walk(t, first + 29 * minute);
+  await smallBlindFold(t, first + 29 * minute + 30 * minute);
+  await steal(t, first + 29 * minute + 30 * minute + 31 * minute);
+  const times = (await tableHistory(t.id, t.owner)).hands.map(hand => hand.completedAt);
+  expect(times).toEqual([first, first + 29 * minute, first + 59 * minute, first + 90 * minute]);
+  const listed = (await sittings(t.owner, 'practice')).sittings.map(({ number, startedAt, endedAt, handCount }) => ({ number, startedAt, endedAt, handCount }));
+  expect(listed).toEqual([
+    { number: 3, startedAt: times[3], endedAt: times[3], handCount: 1 },
+    { number: 2, startedAt: times[2], endedAt: times[2], handCount: 1 },
+    { number: 1, startedAt: times[0], endedAt: times[1], handCount: 2 },
+  ]);
+});
+
+// ---- an Online Table of three players --------------------------------------------------------------------------------
+const stakes = { seatCount: 3, smallBlind: 10, bigBlind: 20, minimumBuyIn: 1000, defaultBuyIn: 1000, maximumBuyIn: 1000 };
+type Player = { cookie: string; participantId: string };
+/**
+ * Ann's Online Table, with Ben and Cy joined and seated, all connected, so the table deals by itself. `playHand` checks or
+ * calls the next Hand down to its end.
+ */
+async function online(ann: string) {
+  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online', configuration: stakes })).json();
+  const id = created.tableSessionId as string;
+  const players: Player[] = [{ cookie: ann, participantId: created.bindings[0].participantId as string }];
+  for (const name of ['Ben', 'Cy']) {
+    const cookie = await guest(name);
+    const joined = await (await post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() })).json();
+    players.push({ cookie, participantId: joined.participantId as string });
+  }
+  const [a, b, c] = players as [Player, Player, Player];
+  const view = async (cookie = ann): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
+  const as = async (cookie: string, kind: string, fields: object = {}) => post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const live = [];
+  for (const player of players) live.push(await connectLive(base, player.cookie, id));
+  for (const [seat, player] of players.entries()) expect((await as(player.cookie, 'seat-participant', { participantId: player.participantId, seat: seat + 1 })).status).toBe(200);
+  const cookieOf = (participantId: string) => players.find(player => player.participantId === participantId)!.cookie;
+  async function playHand(handId: string) {
+    await expect.poll(async () => (await view()).schedule.nextHandCountdown).toBeDefined();
+    clock.advanceTo((await announcedCountdown(() => view())).endsAt);
+    await expect.poll(async () => (await view()).view.state.handId).toBe(handId);
+    for (let current = await view(); current.view.state.status === 'active-hand'; current = await view()) {
+      const window = current.schedule.actionWindow!;
+      if (clock.now() < window.opensAt) clock.advanceTo(window.opensAt);
+      const actor = window.participantId, own = await view(cookieOf(actor));
+      expect((await as(cookieOf(actor), 'act', { participantId: actor, action: { type: own.view.state.legalActions.some(legal => legal.type === 'check') ? 'check' : 'call' } })).status).toBe(200);
+    }
+    clock.advanceTo(handEndsAt(await view()));
+  }
+  return { id, ann: a, ben: b, cy: c, view, as, live, playHand };
+}
+
+test('at an Online Table, leaving and rejoining within the gap stays one Sitting, and the Hands played meanwhile are not in it', async () => {
+  const t = await online(await guest('Ann'));
+  await t.playHand('hand-1');
+  expect((await t.as(t.ben.cookie, 'leave-table', { participantId: t.ben.participantId })).status).toBe(200);
+  await t.playHand('hand-2');
+  // Ben comes back through the Join Link as the same Participant, sits down and is dealt in again.
+  expect(await (await post('/api/table-sessions/' + t.id + '/join-table', t.ben.cookie, { requestId: randomUUID() })).json()).toMatchObject({ ok: true, participantId: t.ben.participantId });
+  await connectLive(base, t.ben.cookie, t.id);
+  expect((await t.as(t.ben.cookie, 'seat-participant', { participantId: t.ben.participantId, seat: 2 })).status).toBe(200);
+  await t.playHand('hand-3');
+  const hands = (await tableHistory(t.id, t.ben.cookie)).hands;
+  expect(hands.map(hand => hand.viewerDealtIn)).toEqual([true, false, true]);
+  // A Hand Ben was not dealt into has no net result for him.
+  expect(hands.map(hand => typeof hand.viewerNet)).toEqual(['number', 'undefined', 'number']);
+
+  const ben = await sittings(t.ben.cookie, 'online');
+  expect(ben.sittings).toEqual([expect.objectContaining({ tableSessionId: t.id, number: 1, startedAt: hands[0]!.completedAt, endedAt: hands[2]!.completedAt, handCount: 2, net: hands[0]!.viewerNet! + hands[2]!.viewerNet! })]);
+  // Ann and Cy played all three.
+  expect((await sittings(t.ann.cookie, 'online')).sittings).toEqual([expect.objectContaining({ number: 1, handCount: 3 })]);
+});
+
+test("only a table's latest Sitting is flagged latest, Sittings are the User's own in one mode, and a former Participant and a Closed Table's Sittings stay readable", async () => {
+  const ann = await guest('Ann');
+  const mine = await practice(ann, 3);
+  await threeBet(mine);
+  clock.advance(2 * hour);
+  await walk(mine);
+  const t = await online(ann);
+  await t.playHand('hand-1');
+  expect((await t.as(t.ben.cookie, 'leave-table', { participantId: t.ben.participantId })).status).toBe(200);
+  await t.playHand('hand-2');
+
+  const practiceSittings = await sittings(ann, 'practice');
+  expect(practiceSittings.sittings.map(({ tableSessionId, number, latest }) => ({ tableSessionId, number, latest }))).toEqual([
+    { tableSessionId: mine.id, number: 2, latest: true },
+    { tableSessionId: mine.id, number: 1, latest: false },
+  ]);
+  expect(practiceSittings).toMatchObject({ mode: 'practice', total: 2, tableSessionIds: [mine.id] });
+  // The Online page lists the Online Table only, and the Practice page never lists it.
+  const onlineSittings = await sittings(ann, 'online');
+  expect(onlineSittings).toMatchObject({ mode: 'online', total: 1, tableSessionIds: [t.id] });
+  expect(onlineSittings.sittings).toEqual([expect.objectContaining({ tableSessionId: t.id, mode: 'online', number: 1, handCount: 2, latest: true })]);
+  // Cy has only the Online Table; Ben, who left, still reads the one Hand he played there; Dee, never at either, has none.
+  expect((await sittings(t.cy.cookie, 'online')).sittings).toEqual([expect.objectContaining({ tableSessionId: t.id, handCount: 2 })]);
+  expect((await sittings(t.cy.cookie, 'practice'))).toMatchObject({ total: 0, sittings: [], tableSessionIds: [] });
+  const ben = (await sittings(t.ben.cookie, 'online')).sittings;
+  expect(ben).toEqual([expect.objectContaining({ tableSessionId: t.id, handCount: 1, latest: true })]);
+  expect((await sittings(await guest('Dee'), 'online')).total).toBe(0);
+
+  // Nobody plays for a day: the table closes, and every former Participant still reads their Sittings there.
+  for (const player of [t.ann, t.cy]) expect((await t.as(player.cookie, 'stand-up-participant', { participantId: player.participantId })).status).toBe(200);
+  for (const connection of t.live) await connection.close();
+  await expect.poll(() => { clock.advance(minute); return controller.loadedTables().includes(t.id); }).toBe(false);
+  clock.advance(idleTableCloseMs + idleTableSweepMs);
+  await expect.poll(async () => (await tableHistory(t.id, ann)).closed).toBe(true);
+  expect((await sittings(ann, 'online')).sittings).toEqual(onlineSittings.sittings);
+  expect((await sittings(t.ben.cookie, 'online')).sittings).toEqual(ben);
+});
+
+test('a Sitting asks for its mode, and a stranger to the service has no Sittings to read', async () => {
+  const ann = await guest('Ann');
+  for (const query of ['', '?mode=', '?mode=all', '?mode=practice,online']) {
+    const response = await get('/api/sittings' + query, ann);
+    expect(response.status).toBe(400);
+    expect((await response.json()).rejection.code).toBe('invalid-mode');
+  }
+  expect((await fetch(base + '/api/sittings?mode=practice')).status).toBe(401);
+});
+
+test("each Hand gives the viewer's net result in chips, payouts and uncalled bets back less what they put in, and a Sitting's is their total", async () => {
+  const t = await practice(await guest('Ann'), 3);
+  await threeBet(t);
+  await walk(t);
+  await smallBlindFold(t);
+  const { hands } = await tableHistory(t.id, t.owner);
+  // Won: in for 280 (raise to 60, call to 180, bet 100), the 100 came back uncalled, and the pot of 370 is theirs.
+  // No decision: in for the big blind, 20, which came back but for the 10 called by nobody, and the pot of the blinds, 20.
+  // Lost: the small blind, 10.
+  expect(hands.map(hand => [hand.handNumber, hand.viewerNet])).toEqual([[1, 190], [2, 10], [3, -10]]);
+  expect((await sittings(t.owner, 'practice')).sittings).toEqual([expect.objectContaining({ number: 1, handCount: 3, net: 190 })]);
+});
+
+test('Sittings come newest first, ten to a page', async () => {
+  const t = await practice(await guest('Ann'), 3);
+  const scripts = [threeBet, walk, smallBlindFold];
+  for (let index = 0; index < 12; index++) {
+    await scripts[index % 3]!(t);
+    clock.advance(31 * minute);
+  }
+  const first = await sittings(t.owner, 'practice');
+  expect(first).toMatchObject({ total: 12, offset: 0 });
+  expect(first.sittings.map(sitting => sitting.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+  expect(first.sittings.map(sitting => sitting.latest)).toEqual([true, ...Array(9).fill(false)]);
+  const second = await sittings(t.owner, 'practice', { offset: 10 });
+  expect(second).toMatchObject({ total: 12, offset: 10, tableSessionIds: [t.id] });
+  expect(second.sittings.map(sitting => sitting.number)).toEqual([2, 1]);
+  expect((await sittings(t.owner, 'practice', { limit: 3, offset: 1 })).sittings.map(sitting => sitting.number)).toEqual([11, 10, 9]);
+  expect((await sittings(t.owner, 'practice', { offset: 12 })).sittings).toEqual([]);
+}, 60_000);
