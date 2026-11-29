@@ -1,4 +1,4 @@
-import { decodeHistoryFilter, historyFilterParams, type HistoryFilter, type SittingResult, type TableMode } from '@poker/contracts';
+import { decodeHistoryFilter, historyFilterParams, type HandFilter, type HistoryFilter, type SittingResult, type TableMode } from '@poker/contracts';
 
 /**
  * The Sitting filters of the Practice and Online pages (ADR-0042), pure: Table, Played and Result, which choose which
@@ -30,8 +30,8 @@ export function withSittingFilter(search: Readonly<Record<string, unknown>>, fil
 }
 /** The query a Sittings read takes the filters in: the same encoding as the address. */
 export const sittingFilterParams = (filter: SittingFilter): Record<string, string> => historyFilterParams(filter);
-/** The page's address holding `filter`. Commas stay readable. */
-export function sittingsPath(mode: TableMode, filter: SittingFilter): string {
+/** The page's address holding `filter`, the Sitting filters and the hand filters alike. Commas stay readable. */
+export function sittingsPath(mode: TableMode, filter: SittingFilter & HandFilter): string {
   const query = Object.entries(historyFilterParams(filter)).map(([key, value]) => `${key}=${encodeURIComponent(value).replaceAll('%2C', ',')}`).join('&');
   return `/${mode}` + (query ? '?' + query : '');
 }
@@ -80,12 +80,13 @@ export function filterLabels(filter: SittingFilter, tableName: (tableSessionId: 
 
 const plural = (count: number, one: string) => `${count.toLocaleString('en')} ${count === 1 ? one : one + 's'}`;
 /**
- * The count line over the ledger: "12 Sittings · 136 hands", following the filters. When filters are set and pass
- * nothing it reads "No hands match", and the page offers Clear.
+ * The count line over the ledger: "12 Sittings · 136 hands", following the filters, and "12 Sittings · 46 of 136 hands"
+ * while the hand filters admit fewer than every Hand. When Sitting filters are set and pass nothing it reads "No hands
+ * match", and the page offers Clear.
  */
-export function countLine({ total, hands }: { total: number; hands: number }, filtered: boolean): { text: string; empty: boolean } {
+export function countLine({ total, hands, matchingHands = hands }: { total: number; hands: number; matchingHands?: number }, filtered: boolean): { text: string; empty: boolean } {
   if (filtered && total === 0) return { text: 'No hands match', empty: true };
-  return { text: `${plural(total, 'Sitting')} · ${plural(hands, 'hand')}`, empty: false };
+  return { text: `${plural(total, 'Sitting')} · ${matchingHands < hands ? `${matchingHands.toLocaleString('en')} of ` : ''}${plural(hands, 'hand')}`, empty: false };
 }
 
 const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;

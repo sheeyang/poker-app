@@ -2,6 +2,7 @@ import type { Card, SavedTable, Sitting, SittingHand, Street, TableMode } from '
 import { chips, actionLabel } from './table-model.js';
 import { savedRows, type LiveDetails } from './saved-tables.js';
 import { sittingsSearch, type SittingsSearch } from './sitting-filters.js';
+import { handsSearch, type HandsSearch } from './hand-filters.js';
 import { clock, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
 
 /**
@@ -64,6 +65,8 @@ export interface DecisionButton {
   /** How many of the Hand's board cards were out; the rest are still to come at this decision. */
   readonly boardSeen: number;
   readonly title: string;
+  /** Only when the hand filters are set and this decision does not pass them: it shows dimmed in a Hand that does. */
+  readonly dimmed?: true;
 }
 /** One Hand of the sheet's list. Opening it, or one of its decisions, is the Replay of `handId` in the table's Table History. */
 export interface HandRow {
@@ -89,6 +92,7 @@ export function handRow(hand: SittingHand, bigBlind: number): HandRow {
     decisions: hand.decisions.map(decision => ({
       key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
       boardSeen: boardSeen(decision.street), title: `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`,
+      ...(decision.matches ? {} : { dimmed: true as const }),
     })),
     ...(hand.decisions.length === 0 ? { noDecision: 'No decision' as const } : {}),
     result: resultLabel(hand.net, bigBlind),
@@ -99,7 +103,8 @@ export function handRow(hand: SittingHand, bigBlind: number): HandRow {
 export const moreHands = (total: number, loaded: number): string | undefined => total > loaded ? `Show the remaining ${chips(total - loaded)}` : undefined;
 
 /**
- * The mode pages' search validation, the one both routes declare: the Sitting filters (ADR-0042) and the open Sitting
- * side by side, each as its own parser reads it, so neither strips the other and anything else in the address is dropped.
+ * The mode pages' search validation, the one both routes declare: the Sitting filters (ADR-0042), the hand filters and
+ * the open Sitting side by side, each as its own parser reads it, so none strips another and anything else in the address
+ * is dropped.
  */
-export const modePageSearch = (search: Record<string, unknown>): SittingsSearch & SheetSearch => ({ ...sittingsSearch(search), ...sheetOfSearch(search) });
+export const modePageSearch = (search: Record<string, unknown>): SittingsSearch & HandsSearch & SheetSearch => ({ ...sittingsSearch(search), ...handsSearch(search), ...sheetOfSearch(search) });
