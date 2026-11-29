@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { actionTimeLimits, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type TableMode } from '@poker/contracts';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { api } from '@poker/client';
 import { StrategySelect } from './strategy-select.js';
 import { Icon } from './icons.js';
@@ -17,6 +17,8 @@ import { FeltPreview, SeatGlyph, type SeatMark } from './felt.js';
 import { usePageTitle, useShell } from './app-shell.js';
 import { CurrentTableRefusal } from './current-table-refusal.js';
 import { HistoryLink } from './table-history-screen.js';
+import { SittingSheet } from './sitting-sheet-view.js';
+import { openedSitting, sheetOfSearch, withSitting, type SittingRef } from './sitting-sheet.js';
 import { usePresentation } from './use-presentation.js';
 
 const copy = {
@@ -45,6 +47,12 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const tables = sessions.data && savedRows(sessions.data.tables, mode);
   const rows = sessions.data && loadedSittings && ledgerRows(sessions.data.tables, loadedSittings, mode, Date.now(), live);
   const earlier = loadedSittings ? loadedSittings.total - loadedSittings.sittings.length : 0;
+  // The Sitting open in the sheet is in the address, so a reload, Back and a shared link land on it.
+  const navigate = useNavigate(), search = useSearch({ strict: false });
+  const sheet = openedSitting(sheetOfSearch(search));
+  const showSitting = (sitting: SittingRef | undefined) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: previous => withSitting(previous, sitting) });
+  // Closing gives the keyboard back to the Hands button that opened the sheet.
+  const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands.is-on'); showSitting(undefined); opener?.focus(); };
   const { displayName } = useDisplayName(), [awaitingName, setAwaitingName] = useState<CreateTableSessionRequest | null>(null);
   // Until the User decides, the form is open exactly when there is nothing to pick up instead.
   const [composing, setComposing] = useState<boolean>();
@@ -53,7 +61,8 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const launch = (request: CreateTableSessionRequest) => displayName ? command.launch(request) : setAwaitingName(request);
   usePageTitle({ page: 'list', mode });
   const text = copy[mode], formId = `new-${mode}-table`;
-  return <main id="main-table" className="tables-page">
+  return <div className={`sittings-layout${sheet ? ' has-sheet' : ''}`}>
+  <main id="main-table" className="tables-page">
     <div className="tables-heading">
       <div><h1>{text.title}</h1><p>{text.lead}</p></div>
       <button type="button" className={open ? 'quiet-button' : 'primary'} aria-expanded={open} aria-controls={open ? formId : undefined} onClick={() => setComposing(!open)}>{open ? <><Icon name="close" size={17} />Close</> : <><Icon name="plus" size={17} />{text.create}</>}</button>
@@ -72,7 +81,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
           <th scope="col" className="sittings-played-col">Played</th><th scope="col" className="sittings-number-col">Hands</th><th scope="col" className="sittings-number-col">Result</th>
           <th scope="col" className="sittings-action-col"><span className="visually-hidden">Action</span></th>
         </tr></thead>
-        <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} />)}</tbody>
+        <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} opened={sheet?.tableSessionId === row.tableSessionId && row.row === 'sitting' && sheet.number === row.number} onHands={showSitting} />)}</tbody>
       </table>}
       {earlier > 0 && <div className="sittings-more"><button type="button" className="quiet-button small-button" disabled={sittings.isFetchingNextPage} onClick={() => void sittings.fetchNextPage()}>
         {sittings.isFetchingNextPage ? 'Loading earlier Sittings…' : <>Show earlier Sittings <span className="muted numeric">{chips(earlier)} more</span></>}
@@ -80,7 +89,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       {sittings.isFetchNextPageError && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load earlier Sittings.</p><button type="button" onClick={() => void sittings.fetchNextPage()}>Retry</button></div>}
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
-  </main>;
+  </main>
+  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} onClose={closeSitting} />}
+  </div>;
 }
 
 /** The table's status, as only its latest Sitting (or its row with no Hands yet) shows it. */
@@ -110,7 +121,7 @@ function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<Ledger
  * opens its table like any other; the latest Sitting of a table also links to its Table History, which stays open after
  * leaving, and spells out its action. An earlier Sitting's action appears only while its row is pointed at or focused.
  */
-function LedgerEntry({ mode, row, retry }: { mode: TableMode; row: LedgerRow; retry: () => void }) {
+function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; row: LedgerRow; retry: () => void; opened: boolean; onHands: (sitting: SittingRef | undefined) => void }) {
   if (row.row === 'unreadable') return <tr className="ledger-row is-unreadable"><th scope="row" colSpan={6}><span className="muted">This saved table couldn’t be read.</span></th><td className="ledger-action"><button type="button" className="text-button" onClick={retry}>Retry</button></td></tr>;
   const { kind, seatCount, name, blinds, ante, action } = row;
   const seated = kind === 'current' && (row.row === 'no-hands' || row.latest);
@@ -127,17 +138,17 @@ function LedgerEntry({ mode, row, retry }: { mode: TableMode; row: LedgerRow; re
     <td className="ledger-action">{actionText}</td>
   </tr>;
   const played = `${row.played.day}, ${row.played.span}`;
-  // One Table History link a table, on its latest Sitting, where today's saved-tables row had it. A Closed Table's row is already the way in.
-  const history = kind !== 'closed' && row.latest
-    ? <HistoryLink className="ledger-history" mode={mode} tableSessionId={row.tableSessionId} label={`Table History: ${name}, ${blinds} blinds`}><Icon name="cards" size={15} /><span>History</span></HistoryLink> : null;
-  return <tr className={`ledger-row is-${seated ? 'seated' : kind}`}>
+  // Where today's saved-tables row had its Table History link: Hands opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
+  const hands = <button type="button" className={`ledger-history sittings-hands${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Hands: ${name}, ${row.sitting}, ${blinds} blinds`}
+    onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="cards" size={15} /><span>Hands</span></button>;
+  return <tr className={`ledger-row is-${seated ? 'seated' : kind}${opened ? ' is-picked' : ''}`}>
     <th scope="row"><span className="ledger-name">{glyph}<RowLink mode={mode} row={row}><span className="sittings-name">{name}</span><span className="sittings-number-label">{row.sitting}</span></RowLink></span></th>
     {blindsCell}
     <td><LedgerStatus row={row} /></td>
     <td className="sittings-played numeric" title={played}>{row.played.day}<span className="sittings-span">, {row.played.span}</span></td>
     <td className="numeric sittings-number sittings-hands">{row.hands}</td>
     <td className="numeric sittings-number sittings-result">{row.result}</td>
-    <td className={`ledger-action${row.actionShows === 'always' ? '' : ' is-quiet'}`}>{history}{actionText}</td>
+    <td className={`ledger-action${row.actionShows === 'always' ? '' : ' is-quiet'}`}>{hands}{actionText}</td>
   </tr>;
 }
 
