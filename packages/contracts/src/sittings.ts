@@ -1,4 +1,5 @@
-import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, Street, TableMode, TableSessionId } from './index.js';
+import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
+import type { HistoryFilter, HistoryScoreSummary } from './overall-history.js';
 
 /**
  * Sittings (ADR-0042): a User's history on the Practice and Online pages, grouped by when and where they played. A
@@ -98,4 +99,55 @@ export interface SittingHands {
   readonly total: number;
   readonly offset: number;
   readonly hands: readonly SittingHand[];
+}
+
+/**
+ * The dimensions a Score Summary over Sittings can be broken down by, one at a time (ADR-0042): street, Position, the
+ * action taken (its type) and table. Each page is one mode, so mode is not one. A single Sitting is at one table, so
+ * Summarize this Sitting offers no Table breakdown.
+ */
+export const sittingBreakdowns = ['street', 'position', 'action', 'table'] as const;
+export type SittingBreakdown = typeof sittingBreakdowns[number];
+export const isSittingBreakdown = (value: unknown): value is SittingBreakdown => (sittingBreakdowns as readonly unknown[]).includes(value);
+
+/**
+ * `POST /api/sittings/summaries`: a Score Summary over the decisions in the Sittings of `mode` that `filter`'s Sitting
+ * filters admit (`tables`, `windowFrom`/`windowTo`, `result`: what the ledger lists), narrowed by its hand filters
+ * (street, Position, action, pot faced and the score ranges), all in the flat encoding (`historyFilterParams`).
+ * Summarize all sends the ledger's filter. Summarize this Sitting sends its table as `tables` and its span as the window
+ * (`windowFrom` its `startedAt`, `windowTo` its `endedAt`), which admit that Sitting alone, with the hand filters.
+ * Optionally broken down by one dimension, and under a named Strategy instead of the User's Reference Strategy:
+ * Compare with asks once for each Strategy.
+ */
+export interface SittingsSummaryRequest {
+  readonly mode: TableMode;
+  readonly filter?: Readonly<Record<string, string>>;
+  readonly breakdown?: SittingBreakdown;
+  readonly strategy?: StrategyDescriptor;
+}
+/** One decision a finished summary covers, with its scores under the summary's Strategy: the sheet shows it beside the decision. */
+export interface SummarizedDecision {
+  readonly tableSessionId: TableSessionId;
+  readonly decisionId: DecisionId;
+  readonly decisionScore: number;
+  readonly actionRankScore: number;
+}
+/**
+ * A transient Sittings summary request, under the rules of Overall History's (`OverallHistorySummary`): the whole set's
+ * summary and, with a breakdown, one per bucket the set has (a table's value is its Table Session ID). Each analysis it
+ * needs runs as `history-analysis`; its count and its notices (resource `sittings-summary`) travel on the user channel.
+ * `GET /api/sittings/summaries/{requestId}` reads it again and `POST …/retry` retries its failed analyses. Once the
+ * whole set's summary is complete, `decisions` lists every decision it covers, with its scores.
+ */
+export interface SittingsSummary {
+  readonly ok: true;
+  readonly requestId: string;
+  readonly attemptId: string;
+  readonly mode: TableMode;
+  readonly filter: HistoryFilter;
+  readonly breakdown?: SittingBreakdown;
+  readonly referenceStrategy: StrategyDescriptor;
+  readonly summary: HistoryScoreSummary;
+  readonly buckets?: readonly { readonly value: string; readonly summary: HistoryScoreSummary }[];
+  readonly decisions?: readonly SummarizedDecision[];
 }

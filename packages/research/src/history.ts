@@ -1,4 +1,4 @@
-import { decisionStep, hasScoreFilter, historyBreakdownValues, sittingGapMs, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
+import { decisionStep, hasScoreFilter, historyBreakdownValues, sittingGapMs, type SittingBreakdown, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
 import { decisionSituation } from './decision-facts.js';
 import { handPositions } from './position.js';
 
@@ -237,23 +237,30 @@ export function admittedByScores<T>(filter: HistoryFilter, members: readonly T[]
   return members.filter((_, index) => { const score = scores[index]; return !!score && matchesScoreFilter(filter, score); });
 }
 
-/** The bucket a decision falls in under a breakdown: its street, Position, action type or table mode. */
-export const historyBreakdownValue = (breakdown: HistoryBreakdown, facts: DecisionFacts): string => breakdown === 'action' ? facts.action.type : facts[breakdown];
+/** A breakdown of Overall History's summaries, or of the Sittings summaries (ADR-0042), which add Table. */
+export type SummaryBreakdown = HistoryBreakdown | SittingBreakdown;
+/** The bucket a decision falls in under a breakdown: its street, Position, action type, table mode or table. */
+export const historyBreakdownValue = (breakdown: SummaryBreakdown, facts: DecisionFacts & { readonly tableSessionId?: TableSessionId }): string =>
+  breakdown === 'action' ? facts.action.type : breakdown === 'table' ? facts.tableSessionId ?? '' : facts[breakdown];
+/** The values a breakdown has buckets for, in order: declared order, or for Table the order the decisions name their tables in. */
+const breakdownValues = (breakdown: SummaryBreakdown, decisions: readonly OverallHistoryDecision[]): readonly string[] =>
+  breakdown === 'table' ? [...new Set(decisions.map(decision => decision.tableSessionId))] : historyBreakdownValues[breakdown];
 /** The frozen sets of an Overall History summary, as `summarySets` returns them. */
 export interface SummarySets<T> {
   readonly members: T[];
   readonly buckets?: { readonly value: string; readonly members: T[] }[];
 }
 /**
- * The frozen sets of an Overall History summary: every decision's frozen input, in the list's order, and with a
- * breakdown one set per value of that dimension the decisions have, in declared order. Each decision is in exactly one
- * bucket. `input` is whatever was frozen for the decision; Research only places it.
+ * The frozen sets of an Overall History or Sittings summary: every decision's frozen input, in the list's order, and
+ * with a breakdown one set per value of that dimension the decisions have, in declared order; by Table, the table with
+ * the most recent decision first. Each decision is in exactly one bucket. `input` is whatever was frozen for the
+ * decision; Research only places it.
  */
-export function summarySets<T>(decisions: readonly { readonly decision: OverallHistoryDecision; readonly input: T }[], breakdown?: HistoryBreakdown): SummarySets<T> {
+export function summarySets<T>(decisions: readonly { readonly decision: OverallHistoryDecision; readonly input: T }[], breakdown?: SummaryBreakdown): SummarySets<T> {
   const ordered = inListOrder(decisions);
   const members = ordered.map(studied => studied.input);
   if (!breakdown) return { members };
-  const buckets = historyBreakdownValues[breakdown].flatMap(value => {
+  const buckets = breakdownValues(breakdown, ordered.map(studied => studied.decision)).flatMap(value => {
     const inBucket = ordered.filter(studied => historyBreakdownValue(breakdown, studied.decision) === value);
     return inBucket.length ? [{ value, members: inBucket.map(studied => studied.input) }] : [];
   });

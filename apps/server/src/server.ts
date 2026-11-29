@@ -1,6 +1,6 @@
 import { createSharedAnalyses } from './shared-analyses.js';
 import { createTableSummaries } from './table-summaries.js';
-import { createOverallHistorySummaries } from './overall-history-summaries.js';
+import { createOverallHistorySummaries, createSittingsSummaries } from './overall-history-summaries.js';
 import { createOverallHistory } from './overall-history.js';
 import { createScoreFilteredHistory } from './score-filtered-history.js';
 import { createProgressChannel } from './progress.js';
@@ -17,7 +17,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, sittingHandsPageSize, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest } from '@poker/contracts';
+import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest, type SittingBreakdown } from '@poker/contracts';
 import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
@@ -132,7 +132,8 @@ export async function createServer(options: ServerOptions) {
   const overallSummaries = createOverallHistorySummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
   const scoredHistory = createScoreFilteredHistory(sharedAnalyses, userDelivery);
   const tableHistory = createTableHistoryReads(mutations.readableTable);
-  const overallHistory = createOverallHistory({ participations: userId => participations(db, userId), readableTable: mutations.readableTable, trainerConfigurations });
+  const sittingSummaries = createSittingsSummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
+  const overallHistory = createOverallHistory({ participations: userId => participations(db, userId), participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, trainerConfigurations });
   const sittings = createSittings({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable });
   app.addHook('preClose', async () => { closing = true; acceptance.stop(); mutations.stop(); sharedAnalyses.stop(); userDelivery.progress.stop(); analysis.stop(); });
   app.addHook('onClose', async () => { await mutations.close(); await analysis.close(); await pool.end(); await acceptance.close(); });
@@ -408,6 +409,40 @@ export async function createServer(options: ServerOptions) {
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Sitting could not be read. Try again.' } });
     }
+  });
+  /**
+   * A Score Summary over Sittings (ADR-0042): Summarize all, over the decisions in the Sittings of `mode` that the
+   * ledger lists, or Summarize this Sitting, over one Sitting named by its table and its span, each narrowed by the hand
+   * filters. The body is `{ mode, filter?, breakdown?, strategy? }`, `filter` in the flat encoding; the breakdowns are
+   * street, Position, action and table. It follows Overall History's summaries in everything else.
+   */
+  app.post<{ Body: Record<string, unknown> }>('/api/sittings/summaries', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    const body: unknown = request.body ?? {};
+    if (!plain(body) || Object.keys(body).some(key => key !== 'mode' && key !== 'filter' && key !== 'breakdown' && key !== 'strategy') || body.mode !== 'practice' && body.mode !== 'online' || body.filter !== undefined && (!plain(body.filter) || Object.values(body.filter).some(value => typeof value !== 'string' && typeof value !== 'number' || String(value).length > 512)) || body.breakdown !== undefined && !isSittingBreakdown(body.breakdown))
+      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply a mode, practice or online; an optional filter, in the Sittings address encoding; an optional breakdown: street, position, action or table; and an optional Strategy.' } });
+    const unsupported = unsupportedStrategy(body, reply);
+    if (unsupported) return unsupported;
+    try {
+      const input = await overallHistory.captureSittingsSummary(userId, body.mode, decodeHistoryFilter(body.filter ?? {}), body.breakdown as SittingBreakdown | undefined, body.strategy as StrategyDescriptor | undefined);
+      return sittingSummaries.createHistory(input);
+    } catch (error) {
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } });
+    }
+  });
+  app.get<{ Params: { requestId: string } }>('/api/sittings/summaries/:requestId', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
+    return sittingSummaries.readHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
+  });
+  app.post<{ Params: { requestId: string }; Body: Record<string, never> }>('/api/sittings/summaries/:requestId/retry', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
+    if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Retry uses the captured summary. Supply an empty request.' } });
+    return sittingSummaries.retryHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
   });
   /**
    * A Score Summary over Overall History's filtered decisions (ADR-0041), optionally broken down by one dimension. The
