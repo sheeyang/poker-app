@@ -60,10 +60,8 @@ describe('why a viewer of Table History cannot play there', () => {
 });
 
 describe('a Hand’s completion time', () => {
-  it('reads as a date and time in the given zone, and as nothing for a Hand from before times were recorded', () => {
+  it('reads as a date and time in the given zone', () => {
     expect(completedLabel(Date.UTC(2026, 10, 22, 14, 5), 'UTC')).toBe('Nov 22, 2:05 PM');
-    expect(completedLabel(undefined)).toBeUndefined();
-    expect(handRows([hand({ completedAt: undefined })], 'you')[0]!.completed).toBeUndefined();
   });
 });
 

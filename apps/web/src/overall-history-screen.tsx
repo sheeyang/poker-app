@@ -68,7 +68,6 @@ function Filters({ filter, onChange, shown, total, waiting }: { filter: HistoryF
           <RangeField id="overall-history-from" label="From" kind="date" value={dateInputValue(filter.completed?.min)} onChange={text => onChange(rangedBy(filter, 'completed', 'min', dayStartMs(text)))} />
           <RangeField id="overall-history-to" label="To" kind="date" value={dateInputValue(filter.completed?.max)} onChange={text => onChange(rangedBy(filter, 'completed', 'max', dayEndMs(text)))} />
         </div>
-        {filter.completed && <p className="overall-history-hint">Hands completed before dates were recorded have no date, so they are left out.</p>}
       </fieldset>
       <fieldset className="overall-history-group overall-history-range">
         <legend>Pot faced, in big blinds</legend>
@@ -98,7 +97,7 @@ function DecisionEntry({ row }: { row: DecisionRow }) {
       <span className="overall-history-hand">
         <strong>{row.handLabel}</strong>
         <span className="overall-history-table">{row.table}</span>
-        {row.completed && <span className="overall-history-time numeric">{row.completed}</span>}
+        <span className="overall-history-time numeric">{row.completed}</span>
       </span>
       <span className="overall-history-cards" aria-hidden="true">
         <span className="overall-history-hole">{row.holeCards.map(card => <Card key={card} card={card} small />)}</span>
