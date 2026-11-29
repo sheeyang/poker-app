@@ -30,6 +30,7 @@ export interface SheetSummary extends SummaryOptions {
 }
 import { clearedHandFilter, handFilterParams, handFilterSize, matchCount, type HandFilter } from './hand-filters.js';
 import { HandFilterBar } from './hand-filter-bar.js';
+import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
 
 /** The ledger row that describes the open Sitting. */
 type SittingLedgerRow = Extract<LedgerRow, { row: 'sitting' }>;
@@ -103,6 +104,8 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
     getNextPageParam: last => last.offset + last.hands.length < last.total ? last.offset + last.hands.length : undefined,
   });
   const first = hands.data?.pages[0], loaded = hands.data?.pages.flatMap(page => page.hands) ?? [];
+  // A score range applies once its analysis has finished; until then the Hands follow the other filters and a line says so.
+  const scoring = useScoreAnalysis(first?.scoreAnalysis, () => void hands.refetch());
   const row = first && saved ? sheetRow(saved, first.sitting, mode, now, live) : undefined;
   // Summarize this Sitting's Reference Strategy summary; with Summarize all's, its finished scores show beside each decision.
   const [own, setOwn] = useState<SittingsSummary>();
@@ -141,6 +144,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
     <div className="sheet-tools">
       <HandFilterBar filter={handFilter} onChange={onHandFilter} />
       {first && <p className="sheet-count numeric" role="status">{matchCount(first.total, first.sitting.handCount)}</p>}
+      <ScoreAnalysisLine followed={scoring} />
       <p className="sheet-filter-note">These stay set as you move between Sittings; the ledger’s Hands column counts what matches.</p>
     </div>
     {summary.open && first && <SittingsSummaryPanel mode={mode} scope="sitting" filter={summaryFilter(summary.filter, first.sitting)} breakdown={summary.breakdown} compared={summary.compared} tableName={summary.tableName}

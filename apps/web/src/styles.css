@@ -1205,6 +1205,19 @@ fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
 .hand-unit { padding-bottom: 9px; color: var(--muted); font-size: .8rem; }
 .sheet-decision.is-dimmed { opacity: .42; }
 .sheet-decision.is-dimmed:hover, .sheet-decision.is-dimmed:focus-visible { opacity: 1; }
+/* A score range that has not applied yet: a brass count over a fine brass rule, or the warm Error notice with Retry. */
+.score-wait { display: grid; gap: 6px; flex-basis: 100%; margin: 0 0 12px; max-width: 640px; }
+.sheet-tools .score-wait { margin: 0; }
+.score-wait p { margin: 0; color: var(--muted); font-size: .8rem; }
+.score-wait strong { margin-right: 6px; color: var(--gold); font-size: .86rem; font-weight: 600; }
+.score-wait progress { appearance: none; width: 100%; height: 3px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
+.score-wait progress::-webkit-progress-bar { background: var(--line); }
+.score-wait progress::-webkit-progress-value { background: var(--gold); transition: inline-size 300ms cubic-bezier(.16,1,.3,1); }
+.score-wait progress::-moz-progress-bar { background: var(--gold); }
+.score-wait.is-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.score-wait.is-error p { color: inherit; }
+.score-wait.is-error strong { color: #f6dcc8; }
+.score-wait.is-error button { flex: none; margin-top: 0; }
 @media (max-width: 720px) {
   .sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
   .shell-scroller:has(.sittings-layout.has-sheet) { container-type: normal; }
