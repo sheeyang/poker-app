@@ -72,8 +72,8 @@ export function createOverallHistory({ participations, participationsIn, readabl
       if (!table) continue;
       const hands = completedHands(table);
       // Sittings at one table never overlap, so a decision belongs to the admitted Sitting whose span holds its Hand.
-      const admitted = tableSittings(hands, table.participantId).filter(sitting => sittingAdmitted({ tableSessionId, ...sitting }, filter));
-      const decisions = ownDecisions(hands, historyViewer(table)).filter(decision => admitted.some(sitting => sitting.startedAt <= decision.completedAt && decision.completedAt <= sitting.endedAt));
+      const viewer = historyViewer(table), admitted = tableSittings(hands, viewer).filter(sitting => sittingAdmitted({ tableSessionId, ...sitting }, filter));
+      const decisions = ownDecisions(hands, viewer).filter(decision => admitted.some(sitting => sitting.startedAt <= decision.completedAt && decision.completedAt <= sitting.endedAt));
       if (decisions.length) yield { table, decisions };
     }
   }

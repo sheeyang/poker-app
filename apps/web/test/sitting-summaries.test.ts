@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baselinePlayingStrategy, highestProbabilityPlayingStrategy, strategyToken, type HistoryScoreSummary, type Sitting, type SittingHand, type SittingsSummary } from '@poker/contracts';
+import { baselinePlayingStrategy, decodeHistoryFilter, highestProbabilityPlayingStrategy, strategyToken, type HistoryScoreSummary, type Sitting, type SittingHand, type SittingsSummary } from '@poker/contracts';
 import { followedSittingsSummary, scoredDecisions, summaryBreakdowns, summaryBucketLabel, summaryFilter, summaryOfSearch, summarySearch, withSummaryBreakdown, withSummaryCompare, withSummaryOpen } from '../src/sitting-summaries.js';
 import { handRow, modePageSearch } from '../src/sitting-sheet.js';
 
@@ -35,6 +35,13 @@ describe("the Score Summaries in the page's address", () => {
   it('is kept by the mode pages beside the Sitting filters and the open Sitting', () => {
     const search = { tables: table, result: 'won', sitting: `${table}:2`, summarize: 'all', breakdown: 'table', sittingBreakdown: 'action', compare: strategyToken(baselinePlayingStrategy), junk: 1 };
     expect(modePageSearch(search)).toEqual({ tables: table, result: 'won', sitting: `${table}:2`, summarize: 'all', breakdown: 'table', sittingBreakdown: 'action', compare: strategyToken(baselinePlayingStrategy) });
+  });
+
+  it('is kept by the mode pages with the hand filters too: one address round-trips the Sitting filters, hand filters, summaries and open Sitting', () => {
+    const address = modePageSearch({ tables: table, result: 'won', street: 'flop,river', position: 'BTN', action: 'call', potMin: '2', potMax: '40', sitting: `${table}:2`, summarize: 'all', sittingBreakdown: 'street', junk: 1 });
+    expect(address).toEqual({ tables: table, result: 'won', street: 'flop,river', position: 'BTN', action: 'call', potMin: 2, potMax: 40, sitting: `${table}:2`, summarize: 'all', sittingBreakdown: 'street' });
+    expect(modePageSearch(address)).toEqual(address);
+    expect(summaryFilter(decodeHistoryFilter(address))).toMatchObject({ tables: [table], result: 'won', street: ['flop', 'river'], position: ['BTN'], action: ['call'], pot: { min: 2, max: 40 } });
   });
 });
 

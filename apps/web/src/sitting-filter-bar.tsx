@@ -5,14 +5,15 @@ import { clearedSittingFilter, countLine, filterLabels, playedDay, sittingFilter
 /** A table the Table filter offers: one with at least one Sitting. */
 export interface TableChoice { readonly tableSessionId: string; readonly label: string }
 
-/** A filter's button and the menu it opens: closed by Escape (returning to its button) or by pressing outside it. */
-function Popover({ label, active, children }: { label: string; active: boolean; children: ReactNode }) {
+/** A filter's button and the menu it opens: closed by Escape (returning to its button) or by pressing outside it. Shared by the hand filters. */
+export function Popover({ label, active, children }: { label: string; active: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menuId = useId();
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
+    // The Escape it handles is marked as handled, so a sheet around it stays open (`event.defaultPrevented`).
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); } };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', onEscape);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', onEscape); };
@@ -27,14 +28,15 @@ function Popover({ label, active, children }: { label: string; active: boolean; 
 
 /**
  * The filters above the ledger (ADR-0042): Table, Played and Result, which choose which Sittings are listed, then the
- * count line that follows them. Clear shows while any is set. Later tickets add the Hand filters beside these.
+ * count line that follows them. Clear shows while any is set. While hand filters are set, `handChip` says so beside
+ * them, and the count line reads "n of m hands" (`matchingHands`).
  */
-export function SittingFilterBar({ filter, onChange, tables, total, hands, trailing }: {
-  filter: SittingFilter; onChange: (filter: SittingFilter) => void; tables: readonly TableChoice[]; total: number; hands: number; trailing?: ReactNode;
+export function SittingFilterBar({ filter, onChange, tables, total, hands, matchingHands, handChip, trailing }: {
+  filter: SittingFilter; onChange: (filter: SittingFilter) => void; tables: readonly TableChoice[]; total: number; hands: number; matchingHands?: number; handChip?: ReactNode; trailing?: ReactNode;
 }) {
   const size = sittingFilterSize(filter), filtered = size > 0;
   const labels = filterLabels(filter, id => tables.find(table => table.tableSessionId === id)?.label ?? 'Table · 1');
-  const count = countLine({ total, hands }, filtered);
+  const count = countLine({ total, hands, ...(matchingHands !== undefined ? { matchingHands } : {}) }, filtered);
   const [first, ...rest] = count.text.split(' · ');
 
   return <div className="sitting-bar">
@@ -64,6 +66,7 @@ export function SittingFilterBar({ filter, onChange, tables, total, hands, trail
         </fieldset>
       </Popover>
       {filtered && <button type="button" className="text-button" onClick={() => onChange(clearedSittingFilter())}>Clear</button>}
+      {handChip}
     </div>
     <p className="sitting-count numeric" role="status">{count.empty ? count.text : <><strong>{first}</strong>{rest.map(part => <span key={part}> · {part}</span>)}</>}</p>
     {trailing}

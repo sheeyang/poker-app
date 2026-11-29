@@ -36,7 +36,10 @@ export type LedgerRow =
     /** What the row's link says to assistive technology: where it goes, and which Sitting it is. */
     readonly label: string;
     readonly played: PlayedLabel;
+    /** Its Hands: "14", or "3 / 14" while the hand filters admit fewer than every one. */
     readonly hands: string;
+    /** Only while the hand filters admit none of its Hands: the row is dimmed, not hidden. */
+    readonly noMatch?: true;
     readonly result: string;
   };
 
@@ -72,7 +75,10 @@ export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extr
     row: 'sitting', key: `${sitting.tableSessionId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
     ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',
     label: `${table.action}: ${table.name}, ${name}, ${table.blinds} blinds${table.kind === 'closed' ? ', closed' : ''}`,
-    played: playedLabel(sitting.startedAt, sitting.endedAt, now), hands: chips(sitting.handCount), result: resultLabel(sitting.net, sitting.stakes.bigBlind),
+    played: playedLabel(sitting.startedAt, sitting.endedAt, now),
+    hands: sitting.matchingHandCount < sitting.handCount ? `${chips(sitting.matchingHandCount)} / ${chips(sitting.handCount)}` : chips(sitting.handCount),
+    ...(sitting.matchingHandCount === 0 ? { noMatch: true as const } : {}),
+    result: resultLabel(sitting.net, sitting.stakes.bigBlind),
   };
 }
 

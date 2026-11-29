@@ -7,13 +7,13 @@ const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const table = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10';
 const at = (hour: number, minute: number) => new Date(2026, 10, 28, hour, minute).getTime();
 const sitting = (number: number, extra: Partial<Sitting> = {}): Sitting =>
-  ({ tableSessionId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, net: 190, latest: false, ...extra });
+  ({ tableSessionId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
 const hand = (extra: Partial<SittingHand> = {}): SittingHand => ({
   handId: 'hand-12', handNumber: 12, completedAt: at(19, 7), position: 'BTN', holeCards: ['As', 'Kd'], board: ['2c', '7h', 'Td', 'Qs', '3d'], net: 190,
   decisions: [
-    { decisionId: 'hand-12/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 }, pot: 30, potBigBlinds: 1.5 },
-    { decisionId: 'hand-12/decision-4', step: 'decision-4', street: 'flop', action: { type: 'bet', betTo: 100 }, pot: 370, potBigBlinds: 18.5 },
-    { decisionId: 'hand-12/decision-6', step: 'decision-6', street: 'river', action: { type: 'check' }, pot: 370, potBigBlinds: 18.5 },
+    { decisionId: 'hand-12/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 }, pot: 30, potBigBlinds: 1.5, matches: true },
+    { decisionId: 'hand-12/decision-4', step: 'decision-4', street: 'flop', action: { type: 'bet', betTo: 100 }, pot: 370, potBigBlinds: 18.5, matches: true },
+    { decisionId: 'hand-12/decision-6', step: 'decision-6', street: 'river', action: { type: 'check' }, pot: 370, potBigBlinds: 18.5, matches: true },
   ],
   ...extra,
 });
@@ -101,7 +101,7 @@ describe('Show the remaining Hands', () => {
 
 describe('the mode page address (#138 with the Sitting filters of #139)', () => {
   it('keeps the filters and the open Sitting through a round trip, and drops anything else', () => {
-    const address = { tables: 't2,t1', result: 'lost', windowFrom: '5', sitting: `${table}:3`, street: 'flop' };
+    const address = { tables: 't2,t1', result: 'lost', windowFrom: '5', sitting: `${table}:3`, completedFrom: '4' };
     const validated = modePageSearch(address);
     expect(validated).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5, sitting: `${table}:3` });
     expect(openedSitting(validated)).toEqual({ tableSessionId: table, number: 3 });

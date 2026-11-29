@@ -3,7 +3,7 @@ export { handPositions } from './position.js';
 export { decisionSituation, type DecisionSituation } from './decision-facts.js';
 export {
   admittedByScores, filteredDecisions, historyBreakdownValue, type SummaryBreakdown, inListOrder, matchesHistoryFilter, matchesScoreFilter, newestFirst, ownDecisionIds, ownDecisions,
-  scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, tableSittings, sittingHands, newestSittingsFirst, sittingAdmitted, viewerNet,
+  scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, tableSittings, sittingHands, admittedHand, newestSittingsFirst, sittingAdmitted, viewerNet,
   type CompletedHand, type HistoryViewer, type SummarySets, type TableSitting,
 } from './history.js';
 import type { ActionProbability, CompletedHandInspectionOutcome, ConcreteAction, DecisionScores, ObservableGameView, ReferenceStrategyEvaluation } from '@poker/contracts';

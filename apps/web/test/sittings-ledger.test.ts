@@ -7,8 +7,8 @@ const saved = (tableSessionId: string, mode: TableMode, extra: Partial<SavedTabl
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).getTime();
 const now = at(28, 22);
 const sitting = (tableSessionId: string, number: number, extra: Partial<Sitting> = {}): Sitting =>
-  ({ tableSessionId, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(28, 19, 5), endedAt: at(28, 21, 20), handCount: 14, net: 190, latest: false, ...extra });
-const list = (mode: TableMode, sittings: Sitting[]): Sittings => ({ mode, total: sittings.length, hands: sittings.reduce((hands, s) => hands + s.handCount, 0), offset: 0, sittings, tableSessionIds: [...new Set(sittings.map(s => s.tableSessionId))] });
+  ({ tableSessionId, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(28, 19, 5), endedAt: at(28, 21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
+const list = (mode: TableMode, sittings: Sitting[]): Sittings => ({ mode, total: sittings.length, hands: sittings.reduce((hands, s) => hands + s.handCount, 0), matchingHands: sittings.reduce((hands, s) => hands + s.handCount, 0), offset: 0, sittings, tableSessionIds: [...new Set(sittings.map(s => s.tableSessionId))] });
 
 describe('the ledger of Sittings', () => {
   it("gives a Practice Table's latest Sitting its status and Continue, always shown, and an earlier one only Continue, shown while its row is hovered or focused", () => {
