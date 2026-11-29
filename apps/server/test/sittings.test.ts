@@ -1,14 +1,15 @@
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type Sittings, type TableHistory, type TableMode } from '@poker/contracts';
+import WebSocket from 'ws';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type ServerLiveMessage, type Sittings, type TableHistory, type TableMode } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
 import { idleTableCloseMs, idleTableSweepMs } from '../src/closing.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { handEndsAt } from './fixtures/phases.js';
-import { announcedCountdown, connectLive } from './fixtures/online.js';
+import { announcedCountdown, connectLive, type LiveConnection } from './fixtures/online.js';
 
 // Time stands still until a test moves it, so a Hand completes exactly at the clock's time when its last action commits.
 const clock = new ManualClock();
@@ -347,4 +348,64 @@ test('Won admits the Sittings with a net above zero, Lost those below it, and a 
   const paged = await sittings(ann, 'practice', { limit: 1, offset: 1 }, { result: 'won' });
   expect(paged).toMatchObject({ total: 2, offset: 1, hands: 3 });
   expect(paged.sittings).toHaveLength(1);
+});
+
+// ---- live updates at the Current Table ----------------------------------------------------------------------------
+/** One of the User's live connections, subscribed to no table: only their user channel, and what it has received. */
+async function listen(cookie: string) {
+  const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie } });
+  onTestFinished(() => { socket.terminate(); });
+  const messages: ServerLiveMessage[] = [];
+  socket.on('error', () => {});
+  socket.on('message', data => messages.push(JSON.parse(data.toString())));
+  await expect.poll(() => messages[0]).toEqual({ type: 'user-channel-ready' });
+  return { completed: () => messages.filter(message => message.type === 'hand-completed') };
+}
+const completedNotices = (connection: { messages: ServerLiveMessage[] }) => connection.messages.filter(message => message.type === 'hand-completed');
+
+test('completing a Hand at a Practice Table tells the User on their user channel, and the next read shows it in its Sitting with the count, span and net result', async () => {
+  const t = await practice(await guest('Ann'), 3);
+  const tab = await listen(t.owner);
+  await threeBet(t);
+  await expect.poll(() => tab.completed()).toEqual([{ type: 'hand-completed', tableSessionId: t.id, mode: 'practice' }]);
+  const first = (await tableHistory(t.id, t.owner)).hands[0]!.completedAt;
+  expect((await sittings(t.owner, 'practice')).sittings).toEqual([expect.objectContaining({ tableSessionId: t.id, number: 1, startedAt: first, endedAt: first, handCount: 1, net: 190, latest: true })]);
+
+  await walk(t, clock.now() + 20 * minute);
+  await expect.poll(() => tab.completed()).toHaveLength(2);
+  const second = (await tableHistory(t.id, t.owner)).hands[1]!.completedAt;
+  expect((await sittings(t.owner, 'practice')).sittings).toEqual([expect.objectContaining({ number: 1, startedAt: first, endedAt: second, handCount: 2, net: 200 })]);
+  // Under a hand filter the row counts the Hands that match: the walk has no decision.
+  expect((await sittings(t.owner, 'practice', {}, { street: 'preflop' })).sittings).toEqual([expect.objectContaining({ handCount: 2, matchingHandCount: 1 })]);
+  // Dealing, and each decision short of the Hand's end, tells the user channel nothing.
+  await deal(t);
+  await turn(t, 1, { type: 'fold' });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  expect(tab.completed()).toHaveLength(2);
+});
+
+test('a Hand completing 30 minutes or more after the last one is told the same way and reads as a new Sitting', async () => {
+  const t = await practice(await guest('Ann'), 3);
+  const tab = await listen(t.owner);
+  await threeBet(t);
+  await walk(t, clock.now() + 30 * minute);
+  await expect.poll(() => tab.completed()).toHaveLength(2);
+  const [first, second] = (await tableHistory(t.id, t.owner)).hands.map(hand => hand.completedAt);
+  expect((await sittings(t.owner, 'practice')).sittings.map(({ number, startedAt, endedAt, handCount, net, latest }) => ({ number, startedAt, endedAt, handCount, net, latest }))).toEqual([
+    { number: 2, startedAt: second, endedAt: second, handCount: 1, net: 10, latest: true },
+    { number: 1, startedAt: first, endedAt: first, handCount: 1, net: 190, latest: false },
+  ]);
+});
+
+test('at an Online Table every User dealt into a completed Hand is told of it, and a User who left before it was dealt is not', async () => {
+  const t = await online(await guest('Ann'));
+  const [ann, ben, cy] = t.live as [LiveConnection, LiveConnection, LiveConnection];
+  const notice = { type: 'hand-completed', tableSessionId: t.id, mode: 'online' };
+  await t.playHand('hand-1');
+  for (const connection of [ann, ben, cy]) await expect.poll(() => completedNotices(connection)).toEqual([notice]);
+  expect((await t.as(t.ben.cookie, 'leave-table', { participantId: t.ben.participantId })).status).toBe(200);
+  await t.playHand('hand-2');
+  for (const connection of [ann, cy]) await expect.poll(() => completedNotices(connection)).toEqual([notice, notice]);
+  expect(completedNotices(ben)).toEqual([notice]);
+  expect((await sittings(t.cy.cookie, 'online')).sittings).toEqual([expect.objectContaining({ tableSessionId: t.id, handCount: 2 })]);
 });

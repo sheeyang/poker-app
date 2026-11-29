@@ -121,7 +121,7 @@ export async function createServer(options: ServerOptions) {
   const jobRunner = new JobRunner(options.jobRunnerOptions);
   // A change reaches every connection of its User, which reads it again over HTTP.
   const trainerConfigurations = createTrainerConfigurations(db, userId => { for (const deliver of userChannels.get(userId) ?? []) deliver({ type: 'trainer-configuration-changed' }); }, supportsStrategy);
-  const mutations = createTableSessionMutations(db, acceptance, options.mutationTransactionFaults, { runner: jobRunner, automaticBots: options.automaticBots, adminMode: options.adminMode, strategyFactory: options.strategyFactory, supportsStrategy: options.supportsStrategy, onPlayerActionAccepted: input => analysis.getOrStart(input, 'automatic-analysis'), trainerConfigurations }, options.clock, userQueue);
+  const mutations = createTableSessionMutations(db, acceptance, options.mutationTransactionFaults, { runner: jobRunner, automaticBots: options.automaticBots, adminMode: options.adminMode, strategyFactory: options.strategyFactory, supportsStrategy: options.supportsStrategy, onPlayerActionAccepted: input => analysis.getOrStart(input, 'automatic-analysis'), onHandCompleted: (userId, update) => deliverToUser(userId, update), trainerConfigurations }, options.clock, userQueue);
   options.onControllerCommandsReady?.({ submitAction: mutations.submitControllerAction, readPersistedSession: mutations.readPersistedSession, loadedTables: mutations.loadedTables });
   // Every analysis a Table History or Overall History request schedules shares one per-User bound.
   const historyAnalysis = createHistoryAnalysisScheduler(jobRunner);

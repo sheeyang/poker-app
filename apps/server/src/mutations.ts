@@ -3,7 +3,7 @@ import type { JobRunner, JobHandle } from './job-runner.js';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { CashGame, deriveSeed, type CashGameEvent, type CashGameResult } from '@poker/engine';
-import { defaultTrainerConfiguration, onlineTableCapacity, type ScoreSummaryScope, type ActionWindow, type ApplicationRejection, type ConcreteAction, type JoinLinkPreview, type JoinOutcome, type JoinTableRequest, type LeaveTableRequest, type SavedTable, type TableMode, type StrategyDescriptor, type SetPlayingStrategyRequest, type RetryBotRequest, type SetTableOptionsRequest, type SetTablePasswordRequest, type AddBotRequest, type RemoveBotRequest, type ActRequest, type MutationOutcome, type TableLiveMessage, type TableRuntimeStatus, type PokerMutationRequest, type SeatParticipantRequest, type StandUpParticipantRequest, type RemoveParticipantRequest, type MoveParticipantRequest, type SetSittingOutRequest, type TopUpToRequest, type SetButtonRequest, type StartHandRequest, type Refill, type TrainerConfiguration } from '@poker/contracts';
+import { defaultTrainerConfiguration, onlineTableCapacity, type ScoreSummaryScope, type ActionWindow, type ApplicationRejection, type ConcreteAction, type JoinLinkPreview, type JoinOutcome, type JoinTableRequest, type LeaveTableRequest, type SavedTable, type TableMode, type StrategyDescriptor, type SetPlayingStrategyRequest, type RetryBotRequest, type SetTableOptionsRequest, type SetTablePasswordRequest, type AddBotRequest, type RemoveBotRequest, type ActRequest, type MutationOutcome, type TableLiveMessage, type TableRuntimeStatus, type PokerMutationRequest, type SeatParticipantRequest, type StandUpParticipantRequest, type RemoveParticipantRequest, type MoveParticipantRequest, type SetSittingOutRequest, type TopUpToRequest, type SetButtonRequest, type StartHandRequest, type Refill, type TrainerConfiguration, type HandCompletedUpdate } from '@poker/contracts';
 import { defaultTrainerConfigurations, type TrainerConfigurations } from './trainer-configuration.js';
 import { findBinding, playerBindings, isBot, isPlayer, memberBinding, placesTaken, upgradeTableSession, withCompletionTimes, type PersistedBotBinding, type PersistedTableSession, type BotActionProvenance, type StoredTableSession } from './aggregate.js';
 import type { openDatabase } from './db/database.js';
@@ -156,6 +156,8 @@ export interface BotRuntimeOptions {
   readonly strategyFactory?: (descriptor: StrategyDescriptor) => Strategy;
   readonly supportsStrategy?: (descriptor: unknown) => boolean;
   readonly onPlayerActionAccepted?: (input: FrozenEvaluationInput) => unknown | Promise<unknown>;
+  /** A Hand completed at a table: called once it is committed and readable, for each User dealt into it, on their user channel. */
+  readonly onHandCompleted?: (userId: string, update: HandCompletedUpdate) => void;
   /** Each User's Trainer Configuration: table views present it, and each analysis captures its Reference Strategy. */
   readonly trainerConfigurations?: Pick<TrainerConfigurations, 'current' | 'known' | 'studyStrategy'>;
 }
@@ -608,6 +610,22 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     if (known) analyze(known);
     else void trainerConfigurations.current(binding.userId).then(analyze, () => {});
   }
+  /**
+   * Tells each User dealt into a Hand these committed events complete, joined or former, that it did: their pages read
+   * their Sittings again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
+   */
+  function announceCompletedHands(session: CommittedSession, events: readonly CashGameEvent[]) {
+    const onCompleted = bots?.onHandCompleted;
+    if (!onCompleted) return;
+    for (const event of events) {
+      if (event.type !== 'hand-completed') continue;
+      const dealt = new Set(session.game.getHand(event.handId)?.participants.map(participant => participant.participantId));
+      const users = new Set(playerBindings(session.aggregate).filter(binding => dealt.has(binding.participantId)).map(binding => binding.userId));
+      for (const userId of users) {
+        try { onCompleted(userId, { type: 'hand-completed', tableSessionId: session.aggregate.tableSessionId, mode: session.aggregate.mode }); } catch { /* As above. */ }
+      }
+    }
+  }
   function deliver(id: string, projection: (session: CommittedSession, participantId: string) => TableLiveMessage) {
     const session = tables.get(id);
     const entries = subscribers.get(id);
@@ -974,6 +992,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
           });
           if (next) {
             publishCommitted(id, acceptedEvents);
+            announceCompletedHands(next, acceptedEvents);
             if (acceptedPlayerDecision) analyzeAccepted(next, (request as ActRequest).participantId, acceptedPlayerDecision);
             await runSchedule(id, next);
           }

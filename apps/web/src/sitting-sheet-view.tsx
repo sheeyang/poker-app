@@ -31,6 +31,7 @@ export interface SheetSummary extends SummaryOptions {
 import { clearedHandFilter, handFilterParams, handFilterSize, matchCount, type HandFilter } from './hand-filters.js';
 import { HandFilterBar } from './hand-filter-bar.js';
 import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
+import { sittingHandsKey } from './live-sittings.js';
 
 /** The ledger row that describes the open Sitting. */
 type SittingLedgerRow = Extract<LedgerRow, { row: 'sitting' }>;
@@ -114,7 +115,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   const { tableSessionId, number } = sitting;
   const params = handFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
   const hands = useInfiniteQuery({
-    queryKey: ['sitting-hands', tableSessionId, number, params], initialPageParam: 0, placeholderData: keepPreviousData,
+    queryKey: sittingHandsKey(tableSessionId, number, params), initialPageParam: 0, placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) => api.readSittingHands(tableSessionId, number, { offset: pageParam, filter: params }, signal),
     getNextPageParam: last => last.offset + last.hands.length < last.total ? last.offset + last.hands.length : undefined,
   });

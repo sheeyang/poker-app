@@ -28,6 +28,7 @@ import { FindHandsSheet } from './find-hands-view.js';
 import { usePresentation } from './use-presentation.js';
 import { SittingsSummaryPanel } from './sitting-summary-view.js';
 import { summaryFilter, summaryOfSearch, withSummaryBreakdown, withSummaryCompare, withSummaryOpen, type SummaryScope } from './sitting-summaries.js';
+import { sittingsKey } from './live-sittings.js';
 
 const copy = {
   practice: { title: 'Practice tables', lead: 'Your practice history. Every table waits exactly where you left it.', create: 'New practice table', empty: 'No practice tables yet.', emptyHint: 'Start practice to play your first hand against Bots.' },
@@ -56,7 +57,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const params = { ...sittingFilterParams(filter), ...handFilterParams(handFilter) };
   // The mode's Sittings the filters admit, worked out by the server, ten at a time, newest first (ADR-0042).
   const sittings = useInfiniteQuery({
-    queryKey: ['sittings', mode, params], enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
+    queryKey: sittingsKey(mode, params), enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) => api.readSittings(mode, { offset: pageParam, filter: params }, signal),
     getNextPageParam: (last: Sittings) => last.offset + last.sittings.length < last.total ? last.offset + last.sittings.length : undefined,
   });
