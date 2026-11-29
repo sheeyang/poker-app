@@ -1,5 +1,5 @@
 import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
-import type { HistoryFilter, HistoryScoreSummary, HistorySummaryProgress } from './overall-history.js';
+import { decisionActionTypes, decisionStreets, positions, type HistoryFilter, type HistoryScoreSummary, type HistorySummaryProgress } from './history-filter.js';
 
 /**
  * Sittings (ADR-0042): a User's history on the Practice and Online pages, grouped by when and where they played. A
@@ -184,6 +184,8 @@ export type SittingsScoreAnalysis = {
  */
 export const sittingBreakdowns = ['street', 'position', 'action', 'table'] as const;
 export type SittingBreakdown = typeof sittingBreakdowns[number];
+/** Every value a breakdown can have a bucket for, in declared order; a table's buckets are the tables the decisions name. */
+export const sittingBreakdownValues: Readonly<Record<Exclude<SittingBreakdown, 'table'>, readonly string[]>> = { street: decisionStreets, position: positions, action: decisionActionTypes };
 export const isSittingBreakdown = (value: unknown): value is SittingBreakdown => (sittingBreakdowns as readonly unknown[]).includes(value);
 
 /**
@@ -209,7 +211,7 @@ export interface SummarizedDecision {
   readonly actionRankScore: number;
 }
 /**
- * A transient Sittings summary request, under the rules of Overall History's (`OverallHistorySummary`): the whole set's
+ * A transient Sittings summary request, under the ordinary rules: the whole set's
  * summary and, with a breakdown, one per bucket the set has (a table's value is its Table Session ID). Each analysis it
  * needs runs as `history-analysis`; its count and its notices (resource `sittings-summary`) travel on the user channel.
  * `GET /api/sittings/summaries/{requestId}` reads it again and `POST …/retry` retries its failed analyses. Once the

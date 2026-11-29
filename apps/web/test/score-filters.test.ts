@@ -11,7 +11,7 @@ const analysis = (status: 'pending' | 'complete', succeeded: number, total: numb
   ({ requestId: 'r1', attemptId: 'a1', referenceStrategy: highestProbabilityPlayingStrategy, status, progress: { succeeded, total } });
 
 describe('the score ranges in the address', () => {
-  it("use Overall History's address keys, on a 0 to 1 scale, and reading them back gives the same filter", () => {
+  it("use the history filter's address keys, on a 0 to 1 scale, and reading them back gives the same filter", () => {
     const filter = { street: ['river'], decisionScore: { min: 0.5 }, actionRankScore: { min: 0.2, max: 0.8 } } as const;
     expect(handsSearchOf(filter)).toEqual({ street: 'river', decisionScoreMin: 0.5, actionRankScoreMin: 0.2, actionRankScoreMax: 0.8 });
     expect(handFilterOfSearch(handsSearchOf(filter))).toEqual(filter);

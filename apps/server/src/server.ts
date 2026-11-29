@@ -1,11 +1,11 @@
 import { createSharedAnalyses } from './shared-analyses.js';
 import { createTableSummaries } from './table-summaries.js';
-import { createOverallHistorySummaries, createSittingsSummaries } from './overall-history-summaries.js';
-import { createOverallHistory } from './overall-history.js';
-import { createScoreFilteredHistory } from './score-filtered-history.js';
+import { createSittingsSummaries } from './sitting-summaries.js';
+import { createSittingsCapture } from './sittings-capture.js';
+import { createScoreAnalysisRequests } from './score-analysis-requests.js';
 import { createProgressChannel } from './progress.js';
 import { createTableHistoryReads } from './table-history.js';
-import { participations, participationsIn } from './membership.js';
+import { participationsIn } from './membership.js';
 import { createSittings } from './sittings.js';
 import { createScoreGate } from './score-gate.js';
 import { createAnalysis } from './analysis.js';
@@ -18,7 +18,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest, type SittingBreakdown } from '@poker/contracts';
+import { decodeHistoryFilter, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type SittingBreakdown } from '@poker/contracts';
 import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
@@ -34,7 +34,7 @@ import { guestCookieSeconds, guestSeenIntervalMs, startGuestSweep } from './gues
 import { AcceptanceTransactions } from './db/acceptance.js';
 import { systemClock, type ServerClock } from './clock.js';
 import { createRateLimiter, waitText, type RateLimitKind, type RateLimits } from './rate-limit.js';
-import { analysisNotFound, invalidRequestId, notFound, outcomeStatus, overallSummaryNotFound, reject, scoreAnalysisNotFound, scoredRequestNotFound, tableSummaryNotFound, unauthenticated } from './rejections.js';
+import { analysisNotFound, invalidRequestId, notFound, outcomeStatus, summaryNotFound, reject, scoreAnalysisNotFound, tableSummaryNotFound, unauthenticated } from './rejections.js';
 
 export interface ServerOptions { readonly databaseUrl: string; readonly schema?: string;
   /** How long the acceptance journal waits to open a connection. Defaults to 2 seconds; test fixtures on a loaded machine raise it. Journal statements stay bounded at 2 seconds regardless. */
@@ -123,20 +123,19 @@ export async function createServer(options: ServerOptions) {
   const trainerConfigurations = createTrainerConfigurations(db, userId => { for (const deliver of userChannels.get(userId) ?? []) deliver({ type: 'trainer-configuration-changed' }); }, supportsStrategy);
   const mutations = createTableSessionMutations(db, acceptance, options.mutationTransactionFaults, { runner: jobRunner, automaticBots: options.automaticBots, adminMode: options.adminMode, strategyFactory: options.strategyFactory, supportsStrategy: options.supportsStrategy, onPlayerActionAccepted: input => analysis.getOrStart(input, 'automatic-analysis'), onHandCompleted: (userId, update) => deliverToUser(userId, update), trainerConfigurations }, options.clock, userQueue);
   options.onControllerCommandsReady?.({ submitAction: mutations.submitControllerAction, readPersistedSession: mutations.readPersistedSession, loadedTables: mutations.loadedTables });
-  // Every analysis a Table History or Overall History request schedules shares one per-User bound.
+  // Every analysis a Table History or Sittings request schedules shares one per-User bound.
   const historyAnalysis = createHistoryAnalysisScheduler(jobRunner);
   const analysis = createAnalysis(db, jobRunner, options.strategyFactory, publishUserUpdate, mutations.acceptJobResult, historyAnalysis);
   const sharedAnalyses = createSharedAnalyses(analysis, jobRunner, historyAnalysis);
   // Score Summary requests are the User's own: their notices and pending counts reach that User's connections only.
   const userDelivery = { publish: deliverToUser, progress: createProgressChannel(clock, deliverToUser) };
   const summaries = createTableSummaries(analysis, sharedAnalyses, publishUserUpdate, mutations.acceptJobResult, userDelivery.progress);
-  const overallSummaries = createOverallHistorySummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
-  const scoredHistory = createScoreFilteredHistory(sharedAnalyses, userDelivery);
+  const scoreRequests = createScoreAnalysisRequests(sharedAnalyses, userDelivery);
   const tableHistory = createTableHistoryReads(mutations.readableTable);
   const sittingSummaries = createSittingsSummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
-  const overallHistory = createOverallHistory({ participations: userId => participations(db, userId), participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, trainerConfigurations });
-  // The Sittings reads' score ranges wait on Overall History's kind of score-filtered request.
-  const scoreGate = createScoreGate({ scoredHistory, trainerConfigurations });
+  const sittingsCapture = createSittingsCapture({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, trainerConfigurations });
+  // The Sittings reads' score ranges wait on a score analysis request.
+  const scoreGate = createScoreGate({ scoreRequests, trainerConfigurations });
   const sittings = createSittings({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, scoreGate });
   app.addHook('preClose', async () => { closing = true; acceptance.stop(); mutations.stop(); sharedAnalyses.stop(); userDelivery.progress.stop(); analysis.stop(); });
   app.addHook('onClose', async () => { await mutations.close(); await analysis.close(); await pool.end(); await acceptance.close(); });
@@ -361,26 +360,7 @@ export async function createServer(options: ServerOptions) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The Table History is unavailable. Refresh to try reading it again.' } });
     }
   });
-  /**
-   * Overall History: the User's own decisions across every table they may read, filtered by the declared non-score set
-   * (`decodeHistoryFilter`: the same encoding as the browser's address) and paged by `limit` (1–200, default 50) and `offset`.
-   */
   const count = (value: unknown, fallback: number, minimum: number, maximum: number) => { const number = typeof value === 'string' && /^[0-9]{1,9}$/.test(value) ? Number(value) : fallback; return Math.min(maximum, Math.max(minimum, number)); };
-  const pageOf = (query: Record<string, unknown>) => ({ limit: count(query.limit, 50, 1, 200), offset: count(query.offset, 0, 0, Number.MAX_SAFE_INTEGER) });
-  app.get<{ Querystring: Record<string, unknown> }>('/api/overall-history', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    const filter = decodeHistoryFilter(request.query);
-    if (hasScoreFilter(filter)) return reply.code(400).send({ ok: false, rejection: { code: 'score-filter-needs-analysis', message: 'A score range is decided by analysis. Ask for it with POST /api/overall-history/scored.' } });
-    const { limit, offset } = pageOf(request.query);
-    try {
-      const decisions = await overallHistory.readOverallHistory(userId, filter);
-      const history: OverallHistory = { filter, total: decisions.length, offset, decisions: decisions.slice(offset, offset + limit) };
-      return history;
-    } catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Overall History is unavailable. Refresh to try reading it again.' } });
-    }
-  });
   /**
    * The User's Sittings in one mode (ADR-0042), newest first, paged by `limit` (1–50, default ten) and `offset`. `mode`
    * is required: each page is one mode's history, and Practice and Online never mix. The Sitting filters (`tables`,
@@ -448,7 +428,7 @@ export async function createServer(options: ServerOptions) {
    * A Score Summary over Sittings (ADR-0042): Summarize all, over the decisions in the Sittings of `mode` that the
    * ledger lists, or Summarize this Sitting, over one Sitting named by its table and its span, each narrowed by the hand
    * filters. The body is `{ mode, filter?, breakdown?, strategy? }`, `filter` in the flat encoding; the breakdowns are
-   * street, Position, action and table. It follows Overall History's summaries in everything else.
+   * street, Position, action and table. It answers at once and `GET` reports its progress; transient, like every summary.
    */
   app.post<{ Body: Record<string, unknown> }>('/api/sittings/summaries', async (request, reply) => {
     const userId = await authenticatedUser(request);
@@ -459,7 +439,7 @@ export async function createServer(options: ServerOptions) {
     const unsupported = unsupportedStrategy(body, reply);
     if (unsupported) return unsupported;
     try {
-      const input = await overallHistory.captureSittingsSummary(userId, body.mode, decodeHistoryFilter(body.filter ?? {}), body.breakdown as SittingBreakdown | undefined, body.strategy as StrategyDescriptor | undefined);
+      const input = await sittingsCapture.captureSittingsSummary(userId, body.mode, decodeHistoryFilter(body.filter ?? {}), body.breakdown as SittingBreakdown | undefined, body.strategy as StrategyDescriptor | undefined);
       return sittingSummaries.createHistory(input);
     } catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } });
@@ -468,85 +448,15 @@ export async function createServer(options: ServerOptions) {
   app.get<{ Params: { requestId: string } }>('/api/sittings/summaries/:requestId', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
-    return sittingSummaries.readHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
+    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(summaryNotFound());
+    return sittingSummaries.readHistory(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
   });
   app.post<{ Params: { requestId: string }; Body: Record<string, never> }>('/api/sittings/summaries/:requestId/retry', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
+    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(summaryNotFound());
     if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Retry uses the captured summary. Supply an empty request.' } });
-    return sittingSummaries.retryHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
-  });
-  /**
-   * A Score Summary over Overall History's filtered decisions (ADR-0041), optionally broken down by one dimension. The
-   * body is `{ filter?, breakdown?, strategy? }`, `filter` in the list's flat encoding. Score ranges narrow it once every
-   * analysis of the set the other filters admit has succeeded; until then it is Analyzing or Error, never a partial mean. Every analysis it needs runs as the User's
-   * `history-analysis`; the answer comes at once and `GET` reports its progress. Transient, like every summary.
-   */
-  app.post<{ Body: OverallHistorySummaryRequest }>('/api/overall-history/summaries', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    const body: unknown = request.body ?? {};
-    if (!plain(body) || Object.keys(body).some(key => key !== 'filter' && key !== 'breakdown' && key !== 'strategy') || body.filter !== undefined && (!plain(body.filter) || Object.values(body.filter).some(value => typeof value !== 'string' && typeof value !== 'number' || String(value).length > 512)) || body.breakdown !== undefined && !isHistoryBreakdown(body.breakdown))
-      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply an optional filter, in the Overall History address encoding, an optional breakdown: street, position, action or mode, and an optional Strategy.' } });
-    // A named Strategy summarizes the same set under it instead of the User's Reference Strategy, and never changes their Trainer Configuration.
-    const unsupported = unsupportedStrategy(body, reply);
-    if (unsupported) return unsupported;
-    try {
-      const input = await overallHistory.captureOverallHistorySummary(userId, decodeHistoryFilter(body.filter ?? {}), body.breakdown as HistoryBreakdown | undefined, body.strategy as StrategyDescriptor | undefined);
-      return overallSummaries.createHistory(input);
-    } catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } });
-    }
-  });
-  /**
-   * Overall History with score ranges (ADR-0041): the body is `{ filter }`, in the list's flat encoding, holding at least
-   * one score range, and optionally `strategy`. A score range is decided by analysis under the User's Reference Strategy
-   * (or the supported Strategy named, which never changes the Trainer Configuration), so the answer is Analyzing
-   * (with progress) or Error until every analysis of the non-score set has succeeded, and only then the decisions the
-   * ranges admit, paged by `limit` and `offset` on the `GET`. Transient, like a summary.
-   */
-  app.post<{ Body: { filter?: Record<string, unknown> }; Querystring: Record<string, unknown> }>('/api/overall-history/scored', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    const body: unknown = request.body ?? {};
-    const filter = plain(body) && plain(body.filter) && Object.values(body.filter).every(value => (typeof value === 'string' || typeof value === 'number') && String(value).length <= 512) ? decodeHistoryFilter(body.filter) : undefined;
-    if (!plain(body) || Object.keys(body).some(key => key !== 'filter' && key !== 'strategy') || !filter || !hasScoreFilter(filter))
-      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-scored-request', message: 'Supply a filter, in the Overall History address encoding, with a Decision Score or Action Rank Score range, and an optional Strategy.' } });
-    const unsupported = unsupportedStrategy(body, reply);
-    if (unsupported) return unsupported;
-    try {
-      return scoredHistory.create(await overallHistory.captureScoredHistory(userId, filter, body.strategy as StrategyDescriptor | undefined), pageOf(request.query));
-    } catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Overall History is unavailable. Refresh to try reading it again.' } });
-    }
-  });
-  app.get<{ Params: { requestId: string }; Querystring: Record<string, unknown> }>('/api/overall-history/scored/:requestId', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(scoredRequestNotFound());
-    return scoredHistory.read(request.params.requestId, userId, pageOf(request.query)) ?? reply.code(404).send(scoredRequestNotFound());
-  });
-  app.post<{ Params: { requestId: string }; Body: Record<string, never>; Querystring: Record<string, unknown> }>('/api/overall-history/scored/:requestId/retry', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(scoredRequestNotFound());
-    if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-scored-request', message: 'Retry uses the captured request. Supply an empty request.' } });
-    return scoredHistory.retry(request.params.requestId, userId, pageOf(request.query)) ?? reply.code(404).send(scoredRequestNotFound());
-  });
-  app.get<{ Params: { requestId: string } }>('/api/overall-history/summaries/:requestId', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
-    return overallSummaries.readHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
-  });
-  app.post<{ Params: { requestId: string }; Body: Record<string, never> }>('/api/overall-history/summaries/:requestId/retry', async (request, reply) => {
-    const userId = await authenticatedUser(request);
-    if (!userId) return reply.code(401).send(unauthenticated());
-    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(overallSummaryNotFound());
-    if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Retry uses the captured summary. Supply an empty request.' } });
-    return overallSummaries.retryHistory(request.params.requestId, userId) ?? reply.code(404).send(overallSummaryNotFound());
+    return sittingSummaries.retryHistory(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
   });
   /** One completed Hand of Table History, replayed: its Replay Steps as the viewer may see them (ADR-0041). */
   app.get<{ Params: { id: string; handId: string } }>('/api/table-sessions/:id/history/:handId', async (request, reply) => {

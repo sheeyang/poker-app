@@ -1,7 +1,7 @@
 /** Participant-safe wire contracts. This package imports no authoritative code. */
 import type { PresentedPhase } from './presentation.js';
 import type { Stakes } from './history.js';
-import type { HistorySummaryProgress } from './overall-history.js';
+import type { HistorySummaryProgress } from './history-filter.js';
 export type ParticipantId = string;
 export type TableSessionId = string;
 export type ChipAmount = number;
@@ -470,15 +470,14 @@ export interface AnalysisUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A User-scoped request the user channel reports on, named by its HTTP resource: an Overall History Score Summary
- * request (`/api/overall-history/summaries`), a score-filtered Overall History list (`/api/overall-history/scored`), a
- * Score Summary over Sittings (`/api/sittings/summaries`), or the score analysis a Sittings read with a score range
- * waits on (`/api/sittings/score-analyses`).
+ * A User-scoped request the user channel reports on, named by its HTTP resource: a Score Summary over Sittings
+ * (`/api/sittings/summaries`), or the score analysis a Sittings read with a score range waits on
+ * (`/api/sittings/score-analyses`). The type keeps the name of the Overall History it began as, which a later change renames.
  */
-export type OverallHistoryResource = 'overall-history-summary' | 'overall-history-scored' | 'sittings-summary' | 'sittings-scored';
+export type OverallHistoryResource = 'sittings-summary' | 'sittings-scored';
 /**
- * One of the User's Overall History requests reached a terminal state: one of its summaries completed (or its score
- * ranges left it empty), the score-filtered list was decided, or it failed. Sent on the User's user channel only, once
+ * One of the User's Sittings requests reached a terminal state: one of its summaries completed (or its score
+ * ranges left it empty), the score analysis a read waits on was decided, or it failed. Sent on the User's user channel only, once
  * that state is readable; like every notice it carries no result, and the client reads the request again over HTTP.
  */
 export interface OverallHistoryUpdate {
@@ -489,7 +488,7 @@ export interface OverallHistoryUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A request whose pending count travels on the user channel, in `progress` messages: an Overall History request, or a
+ * A request whose pending count travels on the user channel, in `progress` messages: a Sittings request, or a
  * table's Score Summary (`summary`: a Hand's, the Session's, or Table History's). Each one also publishes a completion
  * or failure notice (`OverallHistoryUpdate`, or an `AnalysisUpdate` of the `summary` resource), so a pending request is
  * never left waiting on progress alone.
@@ -688,5 +687,5 @@ export interface ScoreAverages { readonly decisionScore: number; readonly action
 
 export * from './presentation.js';
 export * from './history.js';
-export * from './overall-history.js';
+export * from './history-filter.js';
 export * from './sittings.js';

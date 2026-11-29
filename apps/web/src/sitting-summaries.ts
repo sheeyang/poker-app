@@ -1,5 +1,5 @@
-import { isSittingBreakdown, sittingBreakdowns, type HistoryFilter, type Sitting, type SittingBreakdown, type SittingsSummary, type StrategyDescriptor } from '@poker/contracts';
-import { bucketLabel } from './overall-history.js';
+import { isSittingBreakdown, sittingBreakdowns, type DecisionActionType, type HistoryFilter, type Sitting, type SittingBreakdown, type SittingsSummary, type Street, type StrategyDescriptor } from '@poker/contracts';
+import { streetName } from './replay.js';
 import type { Followed } from './request-progress.js';
 import { compareParam, comparedStrategies } from './table-address.js';
 
@@ -7,7 +7,7 @@ import { compareParam, comparedStrategies } from './table-address.js';
  * The Score Summaries of the Practice and Online pages (ADR-0042), pure: Summarize all, over every decision in the
  * Sittings the ledger lists, and Summarize this Sitting, over the open Sitting's. Both apply the hand filters. The page
  * address holds which are open (`summarize`), each one's breakdown (`breakdown` for Summarize all, `sittingBreakdown`
- * for this Sitting) and the Strategies both compare beside the Reference Strategy (`compare`, as Overall History writes it).
+ * for this Sitting) and the Strategies both compare beside the Reference Strategy (`compare`, as the page address writes it).
  */
 
 /** Which summary: Summarize all, or Summarize this Sitting. */
@@ -65,9 +65,10 @@ const breakdownNames: Readonly<Record<SittingBreakdown, string>> = { street: 'St
 export const summaryBreakdowns = (scope: SummaryScope): { value: SittingBreakdown; label: string }[] =>
   sittingBreakdowns.filter(breakdown => offers(scope, breakdown)).map(value => ({ value, label: breakdownNames[value] }));
 export const breakdownName = (breakdown: SittingBreakdown): string => breakdownNames[breakdown];
+const actionNames: Readonly<Record<DecisionActionType, string>> = { fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise' };
 /** A bucket's name, as the filters name its value; a table bucket by its table's name (`tableName`), or "Table" when it is not known. */
 export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, tableName: (tableSessionId: string) => string | undefined): string =>
-  breakdown === 'table' ? tableName(value) ?? 'Table' : bucketLabel(breakdown, value);
+  breakdown === 'table' ? tableName(value) ?? 'Table' : breakdown === 'street' ? streetName(value as Street) : breakdown === 'action' ? actionNames[value as DecisionActionType] ?? value : value;
 
 /**
  * What a summary asks for. Summarize all: the page's whole filter, the Sitting filters choosing the Sittings the ledger
@@ -75,8 +76,8 @@ export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, t
  * table and its span in place of the Sitting filters, which admit that one Sitting.
  */
 export function summaryFilter(filter: HistoryFilter, sitting?: Pick<Sitting, 'tableSessionId' | 'startedAt' | 'endedAt'>): HistoryFilter {
-  const { mode: _mode, tables: _tables, window: _window, result: _result, completed: _completed, ...hand } = filter;
-  if (!sitting) { const { mode: _ignored, ...all } = filter; return all; }
+  if (!sitting) return filter;
+  const { tables: _tables, window: _window, result: _result, completed: _completed, ...hand } = filter;
   return { ...hand, tables: [sitting.tableSessionId], window: { min: sitting.startedAt, max: sitting.endedAt } };
 }
 
@@ -91,7 +92,7 @@ export function scoredDecisions(summaries: readonly (SittingsSummary | undefined
 }
 
 /**
- * A Sittings summary as the page follows it on the user channel, as Overall History's is followed: its count is the
+ * A Sittings summary as the page follows it on the user channel, as a table's is: its count is the
  * whole set's, which covers every bucket's, and a bucket still Analyzing after it is read again on its own notice.
  */
 export const followedSittingsSummary: Followed<SittingsSummary> = {

@@ -1,7 +1,7 @@
 import type { ChipAmount, ObservableHistoryEntry, Position, Street } from '@poker/contracts';
 import { handPositions } from './position.js';
 
-/** What the recorded facts of one decision say about its situation, before the decision (Overall History's filters). */
+/** What the recorded facts of one decision say about its situation, before the decision (the hand filters). */
 export interface DecisionSituation {
   readonly street: Street;
   readonly position: Position;

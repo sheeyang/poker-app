@@ -1,36 +1,37 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { baselinePlayingStrategy, type HistoryScoreSummary, type OverallHistorySummary, type ProgressUpdate, type ScoredOverallHistory } from '@poker/contracts';
-import { followedScored, followedSummary } from '../src/overall-history.js';
+import { baselinePlayingStrategy, type HistoryScoreSummary, type ProgressUpdate, type SittingsScoreAnalysis, type SittingsSummary } from '@poker/contracts';
+import { followedScoreAnalysis } from '../src/score-analysis.js';
+import { followedSittingsSummary } from '../src/sitting-summaries.js';
 import { afterProgress, afterResponse, createRequestFollower } from '../src/request-progress.js';
 
 afterEach(() => { vi.useRealTimers(); });
 
-const identity = { ok: true as const, requestId: 'request-1', attemptId: 'attempt-1', filter: { decisionScore: { min: 0.5 } }, referenceStrategy: baselinePlayingStrategy };
-const pending = (succeeded: number, attemptId = 'attempt-1'): ScoredOverallHistory => ({ ...identity, attemptId, status: 'pending', progress: { succeeded, total: 5 } });
-const failed = (succeeded: number): ScoredOverallHistory => ({ ...identity, status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
-const listed: ScoredOverallHistory = { ...identity, status: 'complete', progress: { succeeded: 5, total: 5 }, total: 0, offset: 0, decisions: [] };
-const progress = (succeeded: number, requestId = 'request-1', resource: 'overall-history-scored' | 'overall-history-summary' = 'overall-history-scored'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
-const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'overall-history-update' as const, resource: 'overall-history-scored' as const, requestId, attemptId: 'attempt-1', status });
+const identity = { requestId: 'request-1', attemptId: 'attempt-1', referenceStrategy: baselinePlayingStrategy };
+const pending = (succeeded: number, attemptId = 'attempt-1'): SittingsScoreAnalysis => ({ ...identity, attemptId, status: 'pending', progress: { succeeded, total: 5 } });
+const failed = (succeeded: number): SittingsScoreAnalysis => ({ ...identity, status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
+const listed: SittingsScoreAnalysis = { ...identity, status: 'complete', progress: { succeeded: 5, total: 5 } };
+const progress = (succeeded: number, requestId = 'request-1', resource: 'sittings-scored' | 'sittings-summary' = 'sittings-scored'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
+const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'overall-history-update' as const, resource: 'sittings-scored' as const, requestId, attemptId: 'attempt-1', status });
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /**
  * A follower over a fake server: `server` is what the next answer says, and every request it is asked is counted. A
  * request may be held (`hold`), so it answers only when released, as a slow response would.
  */
-function follow(first: ScoredOverallHistory) {
+function follow(first: SittingsScoreAnalysis) {
   let server = first;
   const asked: string[] = [];
   const held: { kind: string; release: () => void }[] = [];
   let holding: string | undefined;
-  const answer = (kind: string, value: () => ScoredOverallHistory) => {
+  const answer = (kind: string, value: () => SittingsScoreAnalysis) => {
     asked.push(kind);
     if (holding !== kind) return Promise.resolve(value());
     holding = undefined;
     const answered = value();
-    return new Promise<ScoredOverallHistory>(resolve => held.push({ kind, release: () => resolve(answered) }));
+    return new Promise<SittingsScoreAnalysis>(resolve => held.push({ kind, release: () => resolve(answered) }));
   };
   const follower = createRequestFollower({
-    model: followedScored,
+    model: followedScoreAnalysis,
     create: () => answer('create', () => server),
     read: () => answer('read', () => server),
     retry: () => answer('retry', () => server),
@@ -38,7 +39,7 @@ function follow(first: ScoredOverallHistory) {
   follower.start();
   return {
     follower, asked,
-    set(next: ScoredOverallHistory) { server = next; },
+    set(next: SittingsScoreAnalysis) { server = next; },
     /** The next request of this kind answers with what the server says now, but only once released. */
     hold(kind: string) { holding = kind; },
     release(kind: string) { const index = held.findIndex(each => each.kind === kind); held.splice(index, 1)[0]!.release(); },
@@ -68,7 +69,7 @@ test('a late progress message after completion or failure is ignored', async () 
   const h = follow(pending(1));
   await settle();
   h.follower.progress(progress(4, 'request-2'));
-  h.follower.progress(progress(4, 'request-1', 'overall-history-summary'));
+  h.follower.progress(progress(4, 'request-1', 'sittings-summary'));
   expect(h.shown()).toEqual(pending(1));
 });
 
@@ -84,9 +85,9 @@ test("a stale lower count, from a message or from a read already on its way, nev
   await settle();
   expect(f.shown()).toMatchObject({ status: 'pending', progress: { succeeded: 4, total: 5 } });
   // The pure rules agree.
-  expect(afterProgress(followedScored, pending(4), progress(2))).toEqual(pending(4));
-  expect(afterResponse(followedScored, pending(4), pending(3))).toEqual(pending(4));
-  expect(afterResponse(followedScored, pending(3), pending(4))).toEqual(pending(4));
+  expect(afterProgress(followedScoreAnalysis, pending(4), progress(2))).toEqual(pending(4));
+  expect(afterResponse(followedScoreAnalysis, pending(4), pending(3))).toEqual(pending(4));
+  expect(afterResponse(followedScoreAnalysis, pending(3), pending(4))).toEqual(pending(4));
 });
 
 test('a Retry, and an HTTP read that shows the request pending, resume following its progress', async () => {
@@ -193,15 +194,15 @@ test('a notice, or readiness, that arrives while the request is still being aske
 
 test('a summary request is followed by its whole set: its count, and every bucket still Analyzing for a reconnect', () => {
   const summary = (status: 'pending' | 'complete', succeeded: number): HistoryScoreSummary => status === 'pending' ? { status, decisionCount: 5, progress: { succeeded, total: 5 } } : { status, decisionCount: 5, progress: { succeeded, total: 5 }, averages: { decisionScore: 1, actionRankScore: 1 } };
-  const request = (whole: HistoryScoreSummary, bucket: HistoryScoreSummary): OverallHistorySummary => ({ ok: true, requestId: 'request-1', attemptId: 'attempt-1', filter: {}, breakdown: 'street', referenceStrategy: baselinePlayingStrategy, summary: whole, buckets: [{ value: 'flop', summary: bucket }] });
+  const request = (whole: HistoryScoreSummary, bucket: HistoryScoreSummary): SittingsSummary => ({ ok: true, requestId: 'request-1', attemptId: 'attempt-1', filter: {}, mode: 'practice', breakdown: 'street', referenceStrategy: baselinePlayingStrategy, summary: whole, buckets: [{ value: 'flop', summary: bucket }] });
   const running = request(summary('pending', 2), summary('pending', 0));
-  expect(afterProgress(followedSummary, running, progress(3, 'request-1', 'overall-history-summary'))?.summary.progress).toEqual({ succeeded: 3, total: 5 });
+  expect(afterProgress(followedSittingsSummary, running, progress(3, 'request-1', 'sittings-summary'))?.summary.progress).toEqual({ succeeded: 3, total: 5 });
   // The count is the whole set's: a bucket's own stands as read.
-  expect(afterProgress(followedSummary, running, progress(3, 'request-1', 'overall-history-summary'))?.buckets).toEqual(running.buckets);
+  expect(afterProgress(followedSittingsSummary, running, progress(3, 'request-1', 'sittings-summary'))?.buckets).toEqual(running.buckets);
   // The whole set complete with a bucket still Analyzing: no count follows, but there is still something to read.
   const wholeDone = request(summary('complete', 5), summary('pending', 1));
-  expect(followedSummary.pending(wholeDone)).toBe(false);
-  expect(followedSummary.settled(wholeDone)).toBe(false);
-  expect(afterProgress(followedSummary, wholeDone, progress(4, 'request-1', 'overall-history-summary'))).toBe(wholeDone);
-  expect(followedSummary.settled(request(summary('complete', 5), summary('complete', 1)))).toBe(true);
+  expect(followedSittingsSummary.pending(wholeDone)).toBe(false);
+  expect(followedSittingsSummary.settled(wholeDone)).toBe(false);
+  expect(afterProgress(followedSittingsSummary, wholeDone, progress(4, 'request-1', 'sittings-summary'))).toBe(wholeDone);
+  expect(followedSittingsSummary.settled(request(summary('complete', 5), summary('complete', 1)))).toBe(true);
 });

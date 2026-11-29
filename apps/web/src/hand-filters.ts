@@ -3,9 +3,9 @@ import { decodeHistoryFilter, historyFilterParams, type DecisionActionType, type
 /**
  * The hand filters of the Practice and Online pages (ADR-0042), pure: Street, Position, Action and Pot faced, which choose
  * which of a Sitting's Hands show. They live in the sheet, stay set as the User opens another Sitting, and are counted on
- * every ledger row. They are the hand part of the server's one history filter (`HistoryFilter`), in Overall History's flat
+ * every ledger row. They are the hand part of the server's one history filter (`HistoryFilter`), in the flat
  * encoding (`historyFilterParams`), which the address and both Sitting reads share. The Decision Score and Action Rank
- * Score ranges (More) are among them, under Overall History's address keys, but the server applies them only once
+ * Score ranges (More) are among them, under the address keys, but the server applies them only once
  * their analysis has finished (`score-analysis`).
  */
 export type { HandFilter };

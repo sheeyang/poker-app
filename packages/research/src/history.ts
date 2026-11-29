@@ -1,9 +1,9 @@
-import { decisionStep, hasDecisionFilter, hasHandFilter, hasScoreFilter, historyBreakdownValues, sittingGapMs, type SittingBreakdown, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
+import { decisionStep, hasDecisionFilter, hasHandFilter, hasScoreFilter, sittingBreakdownValues, sittingGapMs, type SittingBreakdown, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type HistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
 import { decisionSituation } from './decision-facts.js';
 import { handPositions } from './position.js';
 
 /**
- * The history computations of Table History and Overall History (ADR-0041), as plain functions over participant-safe
+ * The history computations of Table History and the Sittings (ADR-0041, ADR-0042), as plain functions over participant-safe
  * inputs: one Participant's Observable Session History, the engine's Replay Steps for them, and the table's public facts.
  * None of them sees an unrevealed hole card, a burn card, the deck or the master seed. The server authorizes the read,
  * reads the table, chooses each request's Strategy and caches and schedules the analyses; Research decides what the
@@ -197,19 +197,19 @@ export function tableHandReplay(replay: ObservableHandReplay, hand: TableHistory
 }
 
 /**
- * Every decision the viewer made in the completed Hands given, as Overall History lists it: their own, from the Hands
+ * Every decision the viewer made in the completed Hands given, as the Sittings list them: their own, from the Hands
  * they were dealt into. A decision of anyone else's is never in it, and a Hand without a decision of theirs adds nothing.
  * In decision order, Hand by Hand. The facts (street, Position, pot in big blinds) come from the decision's recorded state.
  */
-export function ownDecisions(hands: readonly CompletedHand[], viewer: HistoryViewer): OverallHistoryDecision[] {
+export function ownDecisions(hands: readonly CompletedHand[], viewer: HistoryViewer): HistoryDecision[] {
   const { participantId, seatCount, stakes } = viewer;
-  const decisions: OverallHistoryDecision[] = [];
+  const decisions: HistoryDecision[] = [];
   for (const { entry, handNumber, completedAt } of hands) {
     for (const decision of entry.decisions) {
       if (decision.action.participantId !== participantId) continue;
       const seen = decision.state.participants.find(participant => participant.participantId === participantId);
       decisions.push({
-        tableSessionId: viewer.tableSessionId, mode: viewer.mode, seatCount, stakes,
+        tableSessionId: viewer.tableSessionId, seatCount, stakes,
         handId: entry.handId, handNumber, completedAt,
         decisionId: decision.decisionId, action: decision.action.action,
         holeCards: [...seen?.holeCards ?? []], board: [...decision.state.board],
@@ -229,23 +229,16 @@ export function ownDecisionIds(history: ObservableSessionHistory, participantId:
     .flatMap(hand => hand.decisions.filter(decision => decision.action.participantId === participantId).map(decision => decision.decisionId));
 }
 
-const listOrder = (a: { readonly decision: OverallHistoryDecision; readonly index: number }, b: { readonly decision: OverallHistoryDecision; readonly index: number }) =>
+const listOrder = (a: { readonly decision: HistoryDecision; readonly index: number }, b: { readonly decision: HistoryDecision; readonly index: number }) =>
   b.decision.completedAt - a.decision.completedAt
   || (a.decision.tableSessionId < b.decision.tableSessionId ? -1 : a.decision.tableSessionId > b.decision.tableSessionId ? 1 : 0)
   || b.decision.handNumber - a.decision.handNumber
   || a.index - b.index;
-/** Decisions, each with what was frozen for it, in Overall History's order (`newestFirst`). */
-export function inListOrder<T extends { readonly decision: OverallHistoryDecision }>(studied: readonly T[]): T[] {
+/** Decisions, each with what was frozen for it, in the list's order: the most recently completed Hand first, and decisions in the order they were made within a
+ * Hand. */
+export function inListOrder<T extends { readonly decision: HistoryDecision }>(studied: readonly T[]): T[] {
   return studied.map((item, index) => ({ item, decision: item.decision, index })).sort(listOrder).map(({ item }) => item);
 }
-/**
- * Overall History's order: the most recently completed Hand first, and decisions in the order they were made within a
- * Hand. `decisions` arrive grouped by table, in decision order.
- */
-export function newestFirst(decisions: readonly OverallHistoryDecision[]): OverallHistoryDecision[] {
-  return inListOrder(decisions.map(decision => ({ decision }))).map(({ decision }) => decision);
-}
-
 const within = (range: NumberRange | undefined, value: number) => !range || (range.min === undefined || value >= range.min) && (range.max === undefined || value <= range.max);
 /**
  * Whether a decision's recorded facts pass every non-score restriction of the filter. The score ranges are not recorded
@@ -255,7 +248,6 @@ export function matchesHistoryFilter(filter: HistoryFilter, facts: DecisionFacts
   return (!filter.street?.length || filter.street.includes(facts.street))
     && (!filter.position?.length || filter.position.includes(facts.position))
     && (!filter.action?.length || filter.action.includes(facts.action.type))
-    && (!filter.mode?.length || filter.mode.includes(facts.mode))
     && within(filter.completed, facts.completedAt)
     && within(filter.pot, facts.potBigBlinds);
 }
@@ -271,34 +263,26 @@ export const matchesScoreFilter = (filter: HistoryFilter, scores: ScoreAverages)
  */
 export const scoreAdmission = (filter: HistoryFilter): ((scores: ScoreAverages) => boolean) | undefined =>
   hasScoreFilter(filter) ? scores => matchesScoreFilter(filter, scores) : undefined;
-/**
- * Of a set whose analyses have all finished, the members the filter's score ranges admit, in order: `scores` holds each
- * member's scores, at the same index. A member with no scores is never admitted.
- */
-export function admittedByScores<T>(filter: HistoryFilter, members: readonly T[], scores: readonly (ScoreAverages | undefined)[]): T[] {
-  return members.filter((_, index) => { const score = scores[index]; return !!score && matchesScoreFilter(filter, score); });
-}
-
-/** A breakdown of Overall History's summaries, or of the Sittings summaries (ADR-0042), which add Table. */
-export type SummaryBreakdown = HistoryBreakdown | SittingBreakdown;
-/** The bucket a decision falls in under a breakdown: its street, Position, action type, table mode or table. */
+/** A breakdown of the Sittings summaries (ADR-0042). */
+export type SummaryBreakdown = SittingBreakdown;
+/** The bucket a decision falls in under a breakdown: its street, Position, action type or table. */
 export const historyBreakdownValue = (breakdown: SummaryBreakdown, facts: DecisionFacts & { readonly tableSessionId?: TableSessionId }): string =>
   breakdown === 'action' ? facts.action.type : breakdown === 'table' ? facts.tableSessionId ?? '' : facts[breakdown];
 /** The values a breakdown has buckets for, in order: declared order, or for Table the order the decisions name their tables in. */
-const breakdownValues = (breakdown: SummaryBreakdown, decisions: readonly OverallHistoryDecision[]): readonly string[] =>
-  breakdown === 'table' ? [...new Set(decisions.map(decision => decision.tableSessionId))] : historyBreakdownValues[breakdown];
-/** The frozen sets of an Overall History summary, as `summarySets` returns them. */
+const breakdownValues = (breakdown: SummaryBreakdown, decisions: readonly HistoryDecision[]): readonly string[] =>
+  breakdown === 'table' ? [...new Set(decisions.map(decision => decision.tableSessionId))] : sittingBreakdownValues[breakdown];
+/** The frozen sets of a summary, as `summarySets` returns them. */
 export interface SummarySets<T> {
   readonly members: T[];
   readonly buckets?: { readonly value: string; readonly members: T[] }[];
 }
 /**
- * The frozen sets of an Overall History or Sittings summary: every decision's frozen input, in the list's order, and
+ * The frozen sets of a Sittings summary: every decision's frozen input, in the list's order, and
  * with a breakdown one set per value of that dimension the decisions have, in declared order; by Table, the table with
  * the most recent decision first. Each decision is in exactly one bucket. `input` is whatever was frozen for the
  * decision; Research only places it.
  */
-export function summarySets<T>(decisions: readonly { readonly decision: OverallHistoryDecision; readonly input: T }[], breakdown?: SummaryBreakdown): SummarySets<T> {
+export function summarySets<T>(decisions: readonly { readonly decision: HistoryDecision; readonly input: T }[], breakdown?: SummaryBreakdown): SummarySets<T> {
   const ordered = inListOrder(decisions);
   const members = ordered.map(studied => studied.input);
   if (!breakdown) return { members };
