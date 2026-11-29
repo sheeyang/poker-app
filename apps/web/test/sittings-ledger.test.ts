@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SavedTable, Sitting, Sittings, TableMode } from '@poker/contracts';
-import { ledgerRows, playedLabel, resultLabel } from '../src/sittings-ledger.js';
+import { joinedPages, ledgerRows, playedLabel, resultLabel } from '../src/sittings-ledger.js';
 
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const saved = (tableSessionId: string, mode: TableMode, extra: Partial<SavedTable> = {}): SavedTable => ({ tableSessionId, mode, seatCount: 6, stakes, ...extra });
@@ -93,5 +93,14 @@ describe('the Result column', () => {
     expect(resultLabel(-25_000, 20)).toBe('−1,250 BB');
     expect(resultLabel(7, 3)).toBe('+2.3 BB');
     expect(resultLabel(-1, 100)).toBe('0 BB');
+  });
+});
+
+describe('Show earlier Sittings', () => {
+  it('joins the pages loaded so far into one list, the newest page saying how many there are', () => {
+    const page = (offset: number, numbers: number[], total = 12): Sittings => ({ mode: 'practice', total, offset, sittings: numbers.map(n => sitting('p', n)), tableSessionIds: ['p'] });
+    const joined = joinedPages([page(0, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]), page(10, [2, 1])]);
+    expect(joined).toMatchObject({ total: 12, offset: 0, tableSessionIds: ['p'] });
+    expect(joined.sittings.map(s => s.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
   });
 });

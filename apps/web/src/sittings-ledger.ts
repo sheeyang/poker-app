@@ -4,6 +4,8 @@ import { savedRows, type LiveDetails, type SavedRow } from './saved-tables.js';
 
 /** A readable saved table, as its ledger rows describe it. */
 type TableRow = Exclude<SavedRow, { kind: 'unreadable' }>;
+/** The Current Table's live details, as its saved-tables row holds them. */
+type Live = Pick<LiveDetails, 'handInProgress' | 'stack'>;
 /** What a table's rows say of it, and what clicking them does: everything but its status and live details. */
 type TableFacts = Pick<TableRow, 'kind' | 'tableSessionId' | 'seatCount' | 'name' | 'blinds' | 'ante' | 'action' | 'history'>;
 /** The Played column: the day, and the span with its length, which trails off rather than running into the next column. */
@@ -17,7 +19,7 @@ export interface PlayedLabel { readonly day: string; readonly span: string }
  */
 export type LedgerRow =
   | { readonly row: 'unreadable'; readonly key: string; readonly tableSessionId: string }
-  | TableFacts & { readonly row: 'no-hands'; readonly key: string; readonly status: string; readonly live?: TableRow['live']; readonly label: string }
+  | TableFacts & { readonly row: 'no-hands'; readonly key: string; readonly status: string; readonly live?: Live; readonly label: string }
   | TableFacts & {
     readonly row: 'sitting';
     readonly key: string;
@@ -27,7 +29,7 @@ export type LedgerRow =
     /** Only on the table's latest Sitting. */
     readonly status?: string;
     /** Only on the Current Table's latest Sitting, and only while its live copy is loaded. */
-    readonly live?: TableRow['live'];
+    readonly live?: Live;
     readonly actionShows: 'always' | 'on-hover-or-focus';
     /** What the row's link says to assistive technology: where it goes, and which Sitting it is. */
     readonly label: string;
@@ -103,4 +105,10 @@ export function resultLabel(net: number, bigBlind: number): string {
   const rounded = Math.round((net / bigBlind) * 10) / 10;
   const figure = new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(Math.abs(rounded));
   return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${figure} BB`;
+}
+
+/** The pages of Sittings loaded so far, oldest page first, as one list: the newest page says how many there are and which tables have any. */
+export function joinedPages(pages: readonly Sittings[]): Sittings {
+  const last = pages.at(-1)!;
+  return { ...last, offset: pages[0]?.offset ?? 0, sittings: pages.flatMap(page => page.sittings) };
 }

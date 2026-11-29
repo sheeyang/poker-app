@@ -1,5 +1,5 @@
 import { historyFilterParams } from '@poker/contracts';
-import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableSessionRequest, CreationAcknowledgement, ApplicationRejection, ObservableTableSession, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryBreakdown, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, OverallHistory, OverallHistorySummary, SavedTables, ScoreSummary, ScoredOverallHistory, SetTableOptionsRequest, SetTablePasswordRequest, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
+import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableSessionRequest, CreationAcknowledgement, ApplicationRejection, ObservableTableSession, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryBreakdown, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, OverallHistory, OverallHistorySummary, SavedTables, ScoreSummary, ScoredOverallHistory, SetTableOptionsRequest, Sittings, TableMode, SetTablePasswordRequest, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
 export class RequestFailure extends Error {
   /** With `current-table-elsewhere`: the User's Current Table, which they must leave first. */
   readonly currentTableId?: string;
@@ -46,6 +46,8 @@ export const api = {
   establishIdentity: () => request<{ ok: true; displayName?: string }>('/identity'),
   setDisplayName: (displayName: string) => request<{ ok: true; displayName: string }>('/display-name', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName }) }),
   listSessions: () => request<SavedTables>('/table-sessions'),
+  /** The User's Sittings in one mode, newest first, a page of them (ten unless `limit` says otherwise). */
+  readSittings: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number } = {}, signal?: AbortSignal) => request<Sittings>('/sittings?' + new URLSearchParams({ mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
   /** Says the User opened a table: the server times it, and it orders their saved lists. */
   markOpened: (id: string) => request<{ ok: true }>('/table-sessions/' + encodeURIComponent(id) + '/opened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** The table's completed Hands, as this Participant may see them. */

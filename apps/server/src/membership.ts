@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { SavedTable, TableMode } from '@poker/contracts';
 import { findBinding, playerBindings, isBot, legacyTableMode, type PersistedTableSession, type StoredTableSession } from './aggregate.js';
 import type { openDatabase } from './db/database.js';

@@ -76,17 +76,3 @@ export function savedRows(saved: readonly SavedTable[], mode: TableMode, live?: 
   const recency = (row: SavedRow) => row.kind === 'unreadable' ? -1 : row.openedAt ?? -1;
   return rows.sort((a, b) => recency(b) - recency(a));
 }
-
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** The Opened column: how long ago, then the day; a dash for a table never opened. */
-export function openedLabel(openedAt: number | undefined, now: number): string {
-  if (openedAt === undefined) return '—';
-  const age = now - openedAt, date = new Date(openedAt), today = new Date(now);
-  if (age < 60_000) return 'Just now';
-  if (age < 3_600_000) return `${Math.floor(age / 60_000)} min ago`;
-  const sameDay = date.toDateString() === today.toDateString();
-  if (sameDay) return `${Math.floor(age / 3_600_000)} h ago`;
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return `${date.getDate()} ${months[date.getMonth()]}${date.getFullYear() === today.getFullYear() ? '' : ` ${date.getFullYear()}`}`;
-}
