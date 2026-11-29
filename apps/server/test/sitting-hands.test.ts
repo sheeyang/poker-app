@@ -147,7 +147,7 @@ test("a Sitting lists fifty Hands a page, and its totals cover every page", asyn
   const second = await sittingHandsOk(t.id, 1, t.owner, { offset: 50 });
   expect(second).toMatchObject({ total: 51, offset: 50 });
   expect(second.hands.map(hand => hand.handNumber)).toEqual([1]);
-  expect((await sittingHandsOk(t.id, 1, t.owner, { limit: 3, offset: 1 })).hands.map(hand => hand.handNumber)).toEqual([51, 50, 49]);
+  expect((await sittingHandsOk(t.id, 1, t.owner, { limit: 3, offset: 1 })).hands.map(hand => hand.handNumber)).toEqual([50, 49, 48]);
 }, 180_000);
 
 test("a Sitting lists its own Hands only, and a table's Sittings are read by their number", async () => {
