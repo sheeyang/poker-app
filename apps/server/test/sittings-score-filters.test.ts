@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type OverallHistoryUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type OverallHistoryUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
@@ -103,6 +103,12 @@ async function fixture() {
     expect(response.status).toBe(200);
     return response.json();
   }
+  /** Find hands over the User's Practice Sittings, under `filter`. */
+  async function foundHands(cookie: string, filter: HistoryFilter = {}): Promise<FoundHands> {
+    const response = await get('/sittings/hands?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
+    expect(response.status).toBe(200);
+    return response.json();
+  }
   const retry = (cookie: string | undefined, requestId: string, body: unknown = {}) => post('/sittings/score-analyses/' + requestId + '/retry', cookie, body);
   /** Every evaluation asked for so far has answered. */
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
@@ -113,7 +119,7 @@ async function fixture() {
     await expect.poll(() => waiting().length).toBeGreaterThan(0);
     answer(waiting()[0]!);
   }
-  return { base, get, guest, practice, checkDown, foldPreflop, configure, sittings, sittingHands, retry, idle, under, answerOne,
+  return { base, get, guest, practice, checkDown, foldPreflop, configure, sittings, sittingHands, foundHands, retry, idle, under, answerOne,
     hold() { holding = true; },
     release() { holding = false; for (const evaluation of evaluations) if (!evaluation.answered) answer(evaluation); },
     fail(count: number) { failing = count; },
@@ -275,4 +281,26 @@ test('the analysis a score range waits on travels on the user channel: its count
   const notices = () => messages.filter((message): message is OverallHistoryUpdate => message.type === 'overall-history-update' && message.requestId === requestId);
   await expect.poll(() => notices().map(notice => [notice.resource, notice.status])).toEqual([['sittings-scored', 'complete']]);
   expect(status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('complete');
+});
+
+test('Find hands waits for the analysis too: Analyzing while pending under the other filters, then narrowed by the range', async () => {
+  const { cookie, first, second } = await threeSittings();
+  const filter: HistoryFilter = { street: ['preflop'], decisionScore: { min: 0.5 } };
+  const handsOf = (found: FoundHands) => found.groups.map(group => [group.sitting.tableSessionId + ':' + group.sitting.number, group.hands.map(hand => hand.handNumber)]);
+  f.hold();
+  try {
+    const pending = await f.foundHands(cookie, filter);
+    expect(pending.scoreAnalysis).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 3 }, referenceStrategy: highestProbabilityPlayingStrategy });
+    // Street applies at once, the range not yet: every Sitting has a preflop decision.
+    expect([pending.listedSittings, pending.total, pending.sittings]).toEqual([3, 3, 3]);
+  } finally { f.release(); }
+  await expect.poll(async () => status((await f.foundHands(cookie, filter)).scoreAnalysis)).toBe('complete');
+  const done = await f.foundHands(cookie, filter);
+  expect(done.scoreAnalysis).toMatchObject({ progress: { succeeded: 3, total: 3 } });
+  // Only the checked-down Hand's preflop call scores 1.
+  expect([done.listedSittings, done.total, done.sittings]).toEqual([3, 1, 1]);
+  expect(handsOf(done)).toEqual([[first.id + ':1', [1]]]);
+  expect(second.id).not.toBe(first.id);
+  // With no score range, no analysis is reported.
+  expect(await f.foundHands(cookie, { street: ['preflop'] })).not.toHaveProperty('scoreAnalysis');
 });

@@ -7,6 +7,7 @@ import { Skeleton } from './loading-skeleton.js';
 import type { LiveDetails } from './saved-tables.js';
 import { clearedHandFilter, handFilterParams, handFilterSize, type HandFilter } from './hand-filters.js';
 import { HandFilterBar } from './hand-filter-bar.js';
+import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
 import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle, moreFoundHands } from './find-hands.js';
 import type { SittingRef } from './sitting-sheet.js';
 import { scoredDecisions } from './sitting-summaries.js';
@@ -32,6 +33,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
     getNextPageParam: last => last.offset + last.groups.reduce((count, group) => count + group.hands.length, 0) < last.total ? last.offset + last.groups.reduce((count, group) => count + group.hands.length, 0) : undefined,
   });
   const pages = found.data?.pages, first = pages?.[0];
+  const scoring = useScoreAnalysis(first?.scoreAnalysis, () => void found.refetch());
   const score = useMemo(() => scoredDecisions([scored]), [scored]);
   const groups = useMemo(() => pages && saved ? foundGroups(pages, saved, mode, now, live, score) : [], [pages, saved, mode, now, live, score]);
   const loaded = pages?.reduce((count, page) => count + page.groups.reduce((hands, group) => hands + group.hands.length, 0), 0) ?? 0;
@@ -48,6 +50,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
     <div className="sheet-tools">
       <HandFilterBar filter={handFilter} onChange={onHandFilter} />
       {first && <p className="sheet-count numeric" role="status"><strong>{foundHandsCount(first.total, first.sittings)}</strong></p>}
+      <ScoreAnalysisLine followed={scoring} />
       <p className="sheet-filter-note">These stay set as you open a Sitting; the ledger’s Hands column counts what matches.</p>
     </div>
     {found.isPending && <div className="sheet-loading" role="status" aria-label="Finding Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}

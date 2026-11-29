@@ -153,6 +153,8 @@ export interface FoundHands {
   readonly sittings: number;
   readonly offset: number;
   readonly groups: readonly FoundSittingHands[];
+  /** Only with a score range: how far the analysis of the listed Sittings' decisions the other filters admit has got; until `complete` the Hands and counts follow the other filters alone. */
+  readonly scoreAnalysis?: SittingsScoreAnalysis;
 }
 
 /**

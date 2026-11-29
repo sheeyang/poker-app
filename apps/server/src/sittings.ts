@@ -79,14 +79,18 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
      * apply exactly as they do in a Sitting's own sheet.
      */
     async readFoundHands(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<FoundHands> {
+      const tables = await readableTables(userId, mode);
+      // The Sittings the Sitting filters list; a score range waits on the decisions of those, the other hand filters admit.
+      const listedAt = (table: ReadableTable) => tableSittings(completedHands(table), historyViewer(table)).filter(sitting => sittingAdmitted({ tableSessionId: historyViewer(table).tableSessionId, ...sitting }, filter)).map(sitting => sitting.number);
+      const gated = await scoreGate.gate(userId, filter, tables.map(table => ({ table, sittings: () => listedAt(table) })));
       const found: (FoundSittingHands & Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>)[] = [];
       let listedSittings = 0;
-      for (const table of await readableTables(userId, mode)) {
-        const hands = completedHands(table), viewer = historyViewer(table), facts = factsOf(table);
-        for (const sitting of tableSittings(hands, viewer, filter)) {
+      for (const table of tables) {
+        const hands = completedHands(table), viewer = historyViewer(table), facts = factsOf(table), scores = gated.scoresAt(facts.tableSessionId);
+        for (const sitting of tableSittings(hands, viewer, filter, scores)) {
           if (!sittingAdmitted({ tableSessionId: facts.tableSessionId, ...sitting }, filter)) continue;
           listedSittings++;
-          const listed = sittingHands(hands, viewer, sitting.number, filter) ?? [];
+          const listed = sittingHands(hands, viewer, sitting.number, filter, scores) ?? [];
           if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableSessionId: facts.tableSessionId, number: sitting.number, endedAt: sitting.endedAt });
         }
       }
@@ -100,7 +104,7 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
         if (page.length) { groups.push({ sitting, hands: page }); room -= page.length; }
         if (room === 0) break;
       }
-      return { mode, listedSittings, total, sittings: ordered.length, offset, groups };
+      return { mode, listedSittings, total, sittings: ordered.length, offset, groups, ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}) };
     },
   };
 }
