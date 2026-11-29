@@ -94,7 +94,7 @@ test("a Hand's replay holds no board, result or revealed cards outside its resul
   const result = replay.steps.at(-1)!;
   const earlier = replay.steps.slice(0, -1);
   // The Hand row the replay carries is only its number, completion time and who was dealt in.
-  expect(Object.keys(replay.hand).filter(key => key !== 'completedAt').sort()).toEqual(['dealtIn', 'handId', 'handNumber', 'viewerDealtIn']);
+  expect(Object.keys(replay.hand).sort()).toEqual(['completedAt', 'dealtIn', 'handId', 'handNumber', 'viewerDealtIn']);
   expect(replay.hand.dealtIn.every(dealt => Object.keys(dealt).sort().join() === 'name,participantId')).toBe(true);
   // How it ended is on the result step alone: the board it ended on, the showdown, who won, and Rex's revealed cards.
   expect(earlier.some(step => 'result' in step)).toBe(false);

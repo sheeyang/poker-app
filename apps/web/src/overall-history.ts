@@ -98,7 +98,7 @@ export interface DecisionRow {
   readonly handLabel: string;
   /** "Practice · 6-max · 10 / 20". */
   readonly table: string;
-  readonly completed: string | undefined;
+  readonly completed: string;
   readonly street: string;
   readonly position: Position;
   /** "Raise-to 300". */

@@ -36,8 +36,8 @@ export function completedHands({ aggregate, game, participantId }: ReadableTable
   for (const entry of game.forParticipant(participantId).getView().history) {
     const handNumber = numbers.get(entry.handId);
     if (!entry.result || handNumber === undefined) continue;
-    const completedAt = aggregate.handCompletedAt?.[entry.handId];
-    hands.push({ entry: entry as CompletedHand['entry'], handNumber, ...(completedAt !== undefined ? { completedAt } : {}) });
+    // Restoring the table gave every completed Hand a completion time (`withCompletionTimes`).
+    hands.push({ entry: entry as CompletedHand['entry'], handNumber, completedAt: aggregate.handCompletedAt[entry.handId]! });
   }
   return hands;
 }

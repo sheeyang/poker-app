@@ -14,8 +14,8 @@ export interface CompletedHand {
   readonly entry: ObservableHistoryEntry & { readonly result: NonNullable<ObservableHistoryEntry['result']> };
   /** The engine's table-wide Hand sequence. */
   readonly handNumber: number;
-  /** The server's completion time, absent for a Hand completed before it was recorded. */
-  readonly completedAt?: number;
+  /** The server's completion time. */
+  readonly completedAt: number;
 }
 
 /** A table as one Participant reads its history: its public facts, and the Participant every read is built for. */
@@ -42,7 +42,7 @@ export function tableHistoryHands(hands: readonly CompletedHand[], viewer: Histo
     const { result } = entry;
     const dealt = result.participants.filter(participant => participant.inHand).sort((a, b) => a.handSeat! - b.handSeat!);
     return {
-      handId: entry.handId, handNumber, ...(completedAt !== undefined ? { completedAt } : {}),
+      handId: entry.handId, handNumber, completedAt,
       dealtIn: dealt.map(participant => ({ participantId: participant.participantId, name: viewer.names.get(participant.participantId) ?? '', ...(participant.holeCards ? { holeCards: [...participant.holeCards] } : {}) })),
       viewerDealtIn: dealt.some(participant => participant.participantId === viewer.participantId),
       board: [...result.board],
@@ -70,7 +70,7 @@ export function tableHandReplay(replay: ObservableHandReplay, hand: TableHistory
     holeCards: hand.dealtIn.flatMap(dealt => dealt.holeCards ? [{ participantId: dealt.participantId, cards: [...dealt.holeCards] }] : []),
   };
   const head: TableHistoryHandHead = {
-    handId: hand.handId, handNumber: hand.handNumber, ...(hand.completedAt !== undefined ? { completedAt: hand.completedAt } : {}),
+    handId: hand.handId, handNumber: hand.handNumber, completedAt: hand.completedAt,
     dealtIn: hand.dealtIn.map(({ participantId, name }) => ({ participantId, name })), viewerDealtIn: hand.viewerDealtIn,
   };
   const steps = replay.steps.map((step): TableReplayStep => step.kind === 'result' ? { ...step, result } : step);
@@ -91,7 +91,7 @@ export function ownDecisions(hands: readonly CompletedHand[], viewer: HistoryVie
       const seen = decision.state.participants.find(participant => participant.participantId === participantId);
       decisions.push({
         tableSessionId: viewer.tableSessionId, mode: viewer.mode, seatCount, stakes,
-        handId: entry.handId, handNumber, ...(completedAt !== undefined ? { completedAt } : {}),
+        handId: entry.handId, handNumber, completedAt,
         decisionId: decision.decisionId, action: decision.action.action,
         holeCards: [...seen?.holeCards ?? []], board: [...decision.state.board],
         ...decisionSituation(decision, stakes.bigBlind),
@@ -111,7 +111,7 @@ export function ownDecisionIds(history: ObservableSessionHistory, participantId:
 }
 
 const listOrder = (a: { readonly decision: OverallHistoryDecision; readonly index: number }, b: { readonly decision: OverallHistoryDecision; readonly index: number }) =>
-  (b.decision.completedAt ?? -1) - (a.decision.completedAt ?? -1)
+  b.decision.completedAt - a.decision.completedAt
   || (a.decision.tableSessionId < b.decision.tableSessionId ? -1 : a.decision.tableSessionId > b.decision.tableSessionId ? 1 : 0)
   || b.decision.handNumber - a.decision.handNumber
   || a.index - b.index;
@@ -120,8 +120,8 @@ export function inListOrder<T extends { readonly decision: OverallHistoryDecisio
   return studied.map((item, index) => ({ item, decision: item.decision, index })).sort(listOrder).map(({ item }) => item);
 }
 /**
- * Overall History's order: the most recently completed Hand first, Hands without a completion time after those that have
- * one, and decisions in the order they were made within a Hand. `decisions` arrive grouped by table, in decision order.
+ * Overall History's order: the most recently completed Hand first, and decisions in the order they were made within a
+ * Hand. `decisions` arrive grouped by table, in decision order.
  */
 export function newestFirst(decisions: readonly OverallHistoryDecision[]): OverallHistoryDecision[] {
   return inListOrder(decisions.map(decision => ({ decision }))).map(({ decision }) => decision);
@@ -129,15 +129,15 @@ export function newestFirst(decisions: readonly OverallHistoryDecision[]): Overa
 
 const within = (range: NumberRange | undefined, value: number) => !range || (range.min === undefined || value >= range.min) && (range.max === undefined || value <= range.max);
 /**
- * Whether a decision's recorded facts pass every non-score restriction of the filter. A date restriction excludes an
- * undated Hand. The score ranges are not recorded facts, so they never decide it.
+ * Whether a decision's recorded facts pass every non-score restriction of the filter. The score ranges are not recorded
+ * facts, so they never decide it.
  */
 export function matchesHistoryFilter(filter: HistoryFilter, facts: DecisionFacts): boolean {
   return (!filter.street?.length || filter.street.includes(facts.street))
     && (!filter.position?.length || filter.position.includes(facts.position))
     && (!filter.action?.length || filter.action.includes(facts.action.type))
     && (!filter.mode?.length || filter.mode.includes(facts.mode))
-    && (!filter.completed || facts.completedAt !== undefined && within(filter.completed, facts.completedAt))
+    && within(filter.completed, facts.completedAt)
     && within(filter.pot, facts.potBigBlinds);
 }
 /** The decisions that pass every non-score restriction of `filter`, in the order given. */

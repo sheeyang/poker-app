@@ -53,7 +53,7 @@ function HandEntry({ row, selected, mode, tableSessionId }: { row: HandRow; sele
   return <li id={row.key} className={`history-hand${row.concealed ? ' is-concealed' : ''}`} data-selected={selected ? '' : undefined} aria-current={selected ? 'true' : undefined}>
     <div className="history-hand-head">
       <h2><HistoryLink className="history-hand-link" mode={mode} tableSessionId={tableSessionId} handId={row.key}>{row.label}<Icon name="chevron" size={14} /></HistoryLink></h2>
-      {row.completed && <span className="history-time numeric">{row.completed}</span>}
+      <span className="history-time numeric">{row.completed}</span>
       <DealtInTag dealtIn={row.dealtIn} />
     </div>
     {row.board && <div className="history-board" role="group" aria-label={row.board.length ? 'Final board' : 'No board was dealt'}>
@@ -182,7 +182,7 @@ function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: Tab
   return <section ref={section} className="replay" aria-labelledby="replay-title">
     <header className="replay-head">
       <h2 id="replay-title">{hand ? `Hand ${hand.handNumber}` : (handId.startsWith('hand-') ? `Hand ${handId.slice(5)}` : 'Hand')}</h2>
-      {hand?.completedAt !== undefined && <span className="history-time numeric">{completedLabel(hand.completedAt)}</span>}
+      {hand && <span className="history-time numeric">{completedLabel(hand.completedAt)}</span>}
       {hand && <DealtInTag dealtIn={hand.viewerDealtIn} />}
       <HistoryLink className="replay-close" mode={mode} tableSessionId={tableSessionId}>All hands</HistoryLink>
     </header>

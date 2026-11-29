@@ -93,7 +93,7 @@ export function createTableSessionCreator(db: Database, acceptance: AcceptanceTr
         const aggregate: PersistedTableSession = {
           schemaVersion: 4, tableSessionId, ownerUserId, mode, options,
           pokerRecord: created.game.toRecord(), bindings,
-          pokerRevision: joined ? 1 : 0, sessionRevision: 0, adminMode: true, botProvenance: [], schedule: emptySchedule, pendingChanges: [],
+          pokerRevision: joined ? 1 : 0, sessionRevision: 0, adminMode: true, botProvenance: [], schedule: emptySchedule, pendingChanges: [], handCompletedAt: {},
           ...(tablePasswordHash ? { tablePasswordHash } : {}),
         };
         await writeTableSession(tx, undefined, aggregate, clock.now());

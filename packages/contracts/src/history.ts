@@ -18,8 +18,8 @@ export interface TableHistoryHandHead {
   readonly handId: HandId;
   /** The table-wide Hand number: the same for every viewer, whenever they joined. */
   readonly handNumber: number;
-  /** Server time the Hand completed; absent for a Hand completed before completion times were recorded. */
-  readonly completedAt?: number;
+  /** Server time the Hand completed. */
+  readonly completedAt: number;
   /** Everyone dealt into the Hand, in seat order. */
   readonly dealtIn: readonly Pick<TableHistoryParticipant, 'participantId' | 'name'>[];
   /** Whether the reading Participant was dealt in, and so made decisions in it. */

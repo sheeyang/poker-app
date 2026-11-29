@@ -66,12 +66,10 @@ test('a decision reads as a row: the table it was at, its Hand, when it complete
   expect(row.completed).toMatch(/Nov 22/);
   expect(row.holeCards).toEqual(['Ah', 'Kd']);
   expect(row.board).toEqual(['2c', '7d', 'Js', 'Qh']);
-  // A whole number shows no decimals; a Hand with no completion time shows none.
+  // A whole number shows no decimals.
   expect(decisionRow(decision({ potBigBlinds: 3 })).pot).toBe('3 BB');
   expect(decisionRow(decision({ potBigBlinds: 1.5 })).pot).toBe('1.5 BB');
   expect(decisionRow(decision({ potBigBlinds: 0.75 })).pot).toBe('0.8 BB');
-  const { completedAt: _undated, ...undated } = decision();
-  expect(decisionRow(undated).completed).toBeUndefined();
   expect(decisionRow(decision({ mode: 'online', seatCount: 2 })).table).toBe('Online · Heads-up · 10 / 20');
 });
 
