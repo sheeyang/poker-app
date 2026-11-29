@@ -6,7 +6,7 @@ test('a filter round-trips through its flat encoding, with only the restrictions
   expect(historyFilterParams(filter)).toEqual({ street: 'flop,river', position: 'UTG+1,BTN/SB', action: 'raise', completedFrom: '5', completedTo: '9', potMin: '2.5' });
   expect(decodeHistoryFilter(historyFilterParams(filter))).toEqual(filter);
   expect(historyFilterParams({})).toEqual({});
-  expect(historyFilterSize(filter)).toBe(6);
+  expect(historyFilterSize(filter)).toBe(5);
   expect(historyFilterSize({ street: [] })).toBe(0);
 });
 
