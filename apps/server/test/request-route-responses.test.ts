@@ -64,7 +64,7 @@ test('a player’s accepted mutation is remembered under a fingerprint whose sou
   expect(rows).toEqual([{ fingerprint: expected }]);
 });
 
-test('the Overall History endpoints are gone: each is not found, for a Guest who has opened the Trainer (ADR-0042)', async () => {
+test('the endpoints of the retired History tab are gone: each is not found, for a Guest who has opened the Trainer (ADR-0042)', async () => {
   const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!;
   await nameGuest(base, cookie, 'Cy');
   const request = randomUUID();
