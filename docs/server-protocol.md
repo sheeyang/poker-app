@@ -69,10 +69,16 @@ Each User's `/api/live` connections also hear it as `{ type: 'progress', progres
 total }, …] }`, where `resource` is `sittings-summary`, `sittings-scored` or `summary` (a table's). The
 message carries the latest running count of every request of that User's still pending, and counts only, never a
 result. The first change is sent at once; later changes are coalesced into one message a second, by the server clock. A
-request leaves it when its notice is sent: `overall-history-update` for the Sittings resources, and the
+request leaves it when its notice is sent: `history-analysis-update` (`{ type, resource, requestId, attemptId, status }`) for the Sittings resources, and the
 `analysis-update` of `resource: 'summary'` for a table's, each `complete` or `error`. Only the requesting User's
 connections receive any of it. Progress is never stored: after a reconnect the client reads each request once over
 HTTP. Nothing polls ([ADR-0026](adr/0026-retain-numerical-trainer-analysis-independently-of-gameplay.md)).
+
+A Hand the User was dealt into completing, at any table of theirs, is announced on their connections only, once the Hand is
+readable, as `{ type: 'hand-completed', tableSessionId, mode }` ([ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md)).
+Like every notice it carries no result: the page reads that mode's Sittings (the ledger, an open Sitting's sheet, Find hands)
+again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap, and asks an open Score Summary of
+that mode or table for anew, since a summary is frozen when it is requested. Bots have no User and hear nothing.
 
 An Online Table's address is its Join Link ([ADR-0033](adr/0033-use-the-online-table-address-as-its-join-link.md)):
 the web Trainer's `/online/:tableSessionId`, which shows the table to its Participants and the

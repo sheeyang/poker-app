@@ -30,4 +30,4 @@ The layout was chosen from prototypes (winner B3a), kept on the local `prototype
 
 - Supersedes Overall History in ADR-0041 (its list, History tab, and mode filter). ADR-0041 carries a note pointing here.
 - GLOSSARY.md gains **Sitting** and drops **Overall History**.
-- DESIGN.md and `docs/server-protocol.md` still describe Overall History until the tickets that replace it land.
+- DESIGN.md and `docs/server-protocol.md` described Overall History until #145 brought them in line.

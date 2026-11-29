@@ -166,8 +166,8 @@ function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<Ledger
 
 /**
  * One row of the ledger: a Sitting, a table with no Hands yet, or a saved table that couldn't be read. A Sitting's row
- * opens its table like any other; the latest Sitting of a table also links to its Table History, which stays open after
- * leaving, and spells out its action. An earlier Sitting's action appears only while its row is pointed at or focused.
+ * opens its table like any other; the latest Sitting of a table also spells out its action, and its Hands button opens the
+ * Sitting in the sheet beside the ledger. An earlier Sitting's action appears only while its row is pointed at or focused.
  */
 function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; row: LedgerRow; retry: () => void; opened: boolean; onHands: (sitting: SittingRef | undefined) => void }) {
   if (row.row === 'unreadable') return <tr className="ledger-row is-unreadable"><th scope="row" colSpan={6}><span className="muted">This saved table couldn’t be read.</span></th><td className="ledger-action"><button type="button" className="text-button" onClick={retry}>Retry</button></td></tr>;
