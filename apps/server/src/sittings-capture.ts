@@ -1,4 +1,4 @@
-import { normalizeHistoryFilter, type HistoryFilter, type OverallHistoryDecision, type SittingBreakdown, type StrategyDescriptor, type TableMode } from '@poker/contracts';
+import { normalizeHistoryFilter, type HistoryFilter, type HistoryDecision, type SittingBreakdown, type StrategyDescriptor, type TableMode } from '@poker/contracts';
 import { filteredDecisions, ownDecisions, sittingAdmitted, summarySets, tableSittings } from '@poker/research';
 import { immutableData } from '@poker/strategies';
 import type { TrainerConfigurations } from './trainer-configuration.js';
@@ -23,7 +23,7 @@ export interface SittingsCaptureSources {
  */
 export function createSittingsCapture({ participationsIn, readableTable, trainerConfigurations }: SittingsCaptureSources) {
   /** The decisions of `tables` that the hand filters of `filter` admit, each frozen for analysis under `referenceStrategy`. */
-  async function studiedDecisions(filter: HistoryFilter, referenceStrategy: StrategyDescriptor, tables: AsyncIterable<{ readonly table: ReadableTable; readonly decisions: OverallHistoryDecision[] }>): Promise<StudiedDecision[]> {
+  async function studiedDecisions(filter: HistoryFilter, referenceStrategy: StrategyDescriptor, tables: AsyncIterable<{ readonly table: ReadableTable; readonly decisions: HistoryDecision[] }>): Promise<StudiedDecision[]> {
     const decisions: StudiedDecision[] = [];
     for await (const { table, decisions: own } of tables) {
       const current = table.game.forParticipant(table.participantId).getView();
@@ -38,7 +38,7 @@ export function createSittingsCapture({ participationsIn, readableTable, trainer
    * The User's own decisions in the Sittings of `mode` the Sitting filters of `filter` admit (ADR-0042): those the
    * ledger lists. A table whose saved record cannot be restored lists no Sitting, so it adds no decision either.
    */
-  async function* sittingDecisionsAtTables(userId: string, mode: TableMode, filter: HistoryFilter): AsyncGenerator<{ readonly table: ReadableTable; readonly decisions: OverallHistoryDecision[] }> {
+  async function* sittingDecisionsAtTables(userId: string, mode: TableMode, filter: HistoryFilter): AsyncGenerator<{ readonly table: ReadableTable; readonly decisions: HistoryDecision[] }> {
     for (const { tableSessionId } of await participationsIn(userId, mode)) {
       let table: ReadableTable | undefined;
       try { table = await readableTable(tableSessionId, userId); } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
@@ -53,10 +53,10 @@ export function createSittingsCapture({ participationsIn, readableTable, trainer
   /**
    * A Sittings Score Summary request, frozen (ADR-0042): the User's decisions in the Sittings of `mode` that the
    * Sitting filters admit, narrowed by the hand filters, each frozen for analysis, and with `breakdown` one set per
-   * bucket. The page is one mode, so `filter`'s mode plays no part.
+   * bucket.
    */
   async function captureSittingsSummary(userId: string, mode: TableMode, filter: HistoryFilter, breakdown?: SittingBreakdown, strategy?: StrategyDescriptor): Promise<FrozenSittingsSummary> {
-    const { mode: _mode, ...declared } = normalizeHistoryFilter(filter);
+    const declared = normalizeHistoryFilter(filter);
     const referenceStrategy = await trainerConfigurations.studyStrategy(userId, strategy);
     const decisions = await studiedDecisions(declared, referenceStrategy, sittingDecisionsAtTables(userId, mode, declared));
     return immutableData({ userId, mode, filter: declared, ...(breakdown ? { breakdown } : {}), referenceStrategy, ...summarySets(decisions, breakdown) });

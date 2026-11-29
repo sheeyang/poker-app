@@ -226,7 +226,7 @@ test('a User hears at most one progress message a second, each with the latest c
   expect((await f.scored(cookie, list.requestId)).status).toBe('complete');
 });
 
-test('every summary of a request, a bucket\'s included, and every score-filtered list publishes its completion, its failure, and its completion after a Retry', async () => {
+test('every summary of a request, a bucket\'s included, and every score analysis publishes its completion, its failure, and its completion after a Retry', async () => {
   const cookie = await fiveDecisions();
   const tab = await listen(cookie);
   const noticesOf = (requestId: string) => tab.notices().filter(notice => notice.requestId === requestId);
@@ -241,7 +241,7 @@ test('every summary of a request, a bucket\'s included, and every score-filtered
   const none = await f.summarize(cookie, { decisionScore: { min: 0.2, max: 0.8 } });
   await expect.poll(() => noticesOf(none.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-summary', requestId: none.requestId, attemptId: none.attemptId, status: 'complete' }]);
   expect((await f.summary(cookie, none.requestId)).summary.status).toBe('empty');
-  // The score-filtered list.
+  // The score analysis a Sittings read waits on.
   const list = await f.ask(cookie, { decisionScore: { min: 0.5 } });
   await expect.poll(() => noticesOf(list.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-scored', requestId: list.requestId, attemptId: list.attemptId, status: 'complete' }]);
   expect(await f.scored(cookie, list.requestId)).toMatchObject({ status: 'complete' });

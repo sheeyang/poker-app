@@ -19,7 +19,7 @@ const list = (sittings: Sitting[]): Sittings => ({
 describe('the hand filters in the address', () => {
   const hands = { street: ['turn', 'river'], position: ['BTN'], action: ['call'], pot: { min: 10, max: 40.5 } } as const;
 
-  it("use Overall History's one encoding, and reading it back gives the same filter", () => {
+  it("use the one history filter encoding, and reading it back gives the same filter", () => {
     const search = handsSearchOf(hands);
     expect(search).toEqual({ street: 'turn,river', position: 'BTN', action: 'call', potMin: 10, potMax: 40.5 });
     expect(handFilterOfSearch(search)).toEqual(hands);

@@ -33,7 +33,7 @@ export interface LiveConsumers {
   readonly onTrainerConfigurationChanged?: () => void;
   /** The latest count of each of the User's pending requests: counts only, never results, and never kept. */
   readonly onProgress?: (update: ProgressUpdate, lifecycle: UserChannelLifecycle) => void;
-  /** One of the User's Overall History requests settled or failed: it is read again over HTTP. */
+  /** One of the User's Sittings requests settled or failed: it is read again over HTTP. */
   readonly onOverallHistoryUpdate?: (update: OverallHistoryUpdate, lifecycle: UserChannelLifecycle) => void;
 }
 /** Per followed table, the latest word of the current connection. */

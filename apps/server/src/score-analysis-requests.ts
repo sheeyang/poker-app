@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { OverallHistoryDecision, ScoreAverages, SittingsScoreAnalysis, StrategyDescriptor } from '@poker/contracts';
+import type { HistoryDecision, ScoreAverages, SittingsScoreAnalysis, StrategyDescriptor } from '@poker/contracts';
 import { immutableData } from '@poker/strategies';
 import type { FrozenEvaluationInput } from './analysis.js';
 import { pendingRequest, type UserDelivery } from './pending-request.js';
 import { progressOf, scoresOfMember, type Entry, type SharedAnalysisCoordinator } from './shared-analyses.js';
 
 /** One of the User's listed decisions, frozen for analysis under the request's Strategy. */
-export interface StudiedDecision { readonly decision: OverallHistoryDecision; readonly input: FrozenEvaluationInput }
+export interface StudiedDecision { readonly decision: HistoryDecision; readonly input: FrozenEvaluationInput }
 /**
  * A score gate's set, frozen: the decisions a Sittings read's other filters admit, each with its frozen analysis input
  * under the User's Reference Strategy now. Its score ranges are the read's own, applied by the read once it is decided.

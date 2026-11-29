@@ -3,10 +3,9 @@ import { api } from '@poker/client';
 import { historyFilterParams, strategyToken, type HistoryFilter, type HistoryScoreSummary, type SittingBreakdown, type SittingsSummary, type StrategyDescriptor, type TableMode } from '@poker/contracts';
 import { HistorySummaryPanel, Means, MeansSkeleton, Progress, RequestAgainNotice, RetryNotice, SummaryColumnFrame } from './history-summary.js';
 import { Icon } from './icons.js';
-import { bucketWaiting } from './overall-history.js';
 import { breakdownName, followedSittingsSummary, summaryBreakdowns, summaryBucketLabel, type SummaryScope } from './sitting-summaries.js';
 import { strategyName } from './strategy-select.js';
-import { summaryFigures } from './summary-figures.js';
+import { bucketWaiting, summaryFigures } from './summary-figures.js';
 import { useFollowedRequest } from './use-followed-request.js';
 
 const failed = (summary: SittingsSummary | undefined) => !!summary && [summary.summary, ...summary.buckets?.map(bucket => bucket.summary) ?? []].some(each => each.status === 'error');
@@ -80,9 +79,9 @@ export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared,
       controls={<div className="sittings-summary-controls">
         <fieldset className="history-summary-breakdown">
           <legend>Break down by</legend>
-          <div className="overall-history-chips">
-            <button type="button" className="overall-history-chip" aria-pressed={!breakdown} onClick={() => onBreakdown(undefined)}>Nothing</button>
-            {summaryBreakdowns(scope).map(each => <button key={each.value} type="button" className="overall-history-chip" aria-pressed={breakdown === each.value} onClick={() => onBreakdown(each.value)}>{each.label}</button>)}
+          <div className="summary-chips">
+            <button type="button" className="summary-chip" aria-pressed={!breakdown} onClick={() => onBreakdown(undefined)}>Nothing</button>
+            {summaryBreakdowns(scope).map(each => <button key={each.value} type="button" className="summary-chip" aria-pressed={breakdown === each.value} onClick={() => onBreakdown(each.value)}>{each.label}</button>)}
           </div>
         </fieldset>
         <button type="button" className="icon-button sittings-summary-close" aria-label="Close the Score Summary" onClick={onClose}><Icon name="close" size={16} /></button>
