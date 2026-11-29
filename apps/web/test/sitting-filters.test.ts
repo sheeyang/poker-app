@@ -15,7 +15,7 @@ describe('the address of the Sitting filters', () => {
   });
 
   it('reads whatever the router hands over, keeping the Sitting filters only and dropping what is not valid', () => {
-    expect(sittingsSearch({ tables: 't2,t1,t2', result: 'lost', windowFrom: '5', windowTo: 'nope', street: 'flop', completedFrom: 4, sitting: 'x' })).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5 });
+    expect(sittingsSearch({ tables: 't2,t1,t2', result: 'lost', windowFrom: '5', windowTo: 'nope', street: 'flop', junk: 4, sitting: 'x' })).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5 });
     expect(sittingsSearch({ result: 'even' })).toEqual({});
   });
 

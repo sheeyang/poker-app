@@ -84,7 +84,7 @@ export function AppShell() {
     // A table summary's notice is also the followed request's: the table's own analysis resources hear it as before.
     onAnalysisUpdate: (update, lifecycle) => { consumers.current?.onAnalysisUpdate?.(update, lifecycle); for (const listener of requestListeners.current) listener.notice(update); },
     onProgress: update => { for (const listener of requestListeners.current) listener.progress(update); },
-    onOverallHistoryUpdate: update => { for (const listener of requestListeners.current) listener.notice(update); },
+    onHistoryAnalysisUpdate: update => { for (const listener of requestListeners.current) listener.notice(update); },
   }, currentTable);
   const shell: Shell = { identity, command, live, consumeLive, followRequests };
   // Table History is a page of its own: it follows the table live, but is laid out as a page, not as the table.

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type OverallHistoryUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
@@ -278,7 +278,7 @@ test('the analysis a score range waits on travels on the user channel: its count
     const counted = () => messages.flatMap(message => message.type === 'progress' ? (message as ProgressUpdate).progress.filter(entry => entry.requestId === requestId) : []);
     await expect.poll(() => counted().at(-1)).toEqual({ resource: 'sittings-scored', requestId, succeeded: 1, total: 6 });
   } finally { f.release(); }
-  const notices = () => messages.filter((message): message is OverallHistoryUpdate => message.type === 'overall-history-update' && message.requestId === requestId);
+  const notices = () => messages.filter((message): message is HistoryAnalysisUpdate => message.type === 'history-analysis-update' && message.requestId === requestId);
   await expect.poll(() => notices().map(notice => [notice.resource, notice.status])).toEqual([['sittings-scored', 'complete']]);
   expect(status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('complete');
 });

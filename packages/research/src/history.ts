@@ -248,7 +248,6 @@ export function matchesHistoryFilter(filter: HistoryFilter, facts: DecisionFacts
   return (!filter.street?.length || filter.street.includes(facts.street))
     && (!filter.position?.length || filter.position.includes(facts.position))
     && (!filter.action?.length || filter.action.includes(facts.action.type))
-    && within(filter.completed, facts.completedAt)
     && within(filter.pot, facts.potBigBlinds);
 }
 /** The decisions that pass every non-score restriction of `filter`, in the order given. */

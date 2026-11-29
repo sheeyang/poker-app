@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type SittingBreakdown, type Sittings, type SittingsScoreAnalysis, type SittingsSummary, type OverallHistoryUpdate, type ProgressUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type SittingBreakdown, type Sittings, type SittingsScoreAnalysis, type SittingsSummary, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
@@ -145,7 +145,7 @@ async function listen(cookie: string) {
   return {
     messages,
     progress: () => messages.filter((message): message is ProgressUpdate => message.type === 'progress'),
-    notices: () => messages.filter((message): message is OverallHistoryUpdate => message.type === 'overall-history-update'),
+    notices: () => messages.filter((message): message is HistoryAnalysisUpdate => message.type === 'history-analysis-update'),
   };
 }
 type Listener = Awaited<ReturnType<typeof listen>>;
@@ -218,7 +218,7 @@ test('a User hears at most one progress message a second, each with the latest c
   await pause();
   const notified = new Set<string>();
   for (const message of tab.messages) {
-    if (message.type === 'overall-history-update') notified.add(message.requestId);
+    if (message.type === 'history-analysis-update') notified.add(message.requestId);
     if (message.type === 'progress') for (const entry of message.progress) expect(notified.has(entry.requestId)).toBe(false);
   }
   expect((await f.summary(cookie, whole.requestId)).summary.status).toBe('complete');
@@ -239,11 +239,11 @@ test('every summary of a request, a bucket\'s included, and every score analysis
   expect(Object.keys(noticesOf(byStreet.requestId)[0]!).sort()).toEqual(['attemptId', 'requestId', 'resource', 'status', 'type']);
   // A score range that admits nothing leaves the summary empty: that is its completion too.
   const none = await f.summarize(cookie, { decisionScore: { min: 0.2, max: 0.8 } });
-  await expect.poll(() => noticesOf(none.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-summary', requestId: none.requestId, attemptId: none.attemptId, status: 'complete' }]);
+  await expect.poll(() => noticesOf(none.requestId)).toEqual([{ type: 'history-analysis-update', resource: 'sittings-summary', requestId: none.requestId, attemptId: none.attemptId, status: 'complete' }]);
   expect((await f.summary(cookie, none.requestId)).summary.status).toBe('empty');
   // The score analysis a Sittings read waits on.
   const list = await f.ask(cookie, { decisionScore: { min: 0.5 } });
-  await expect.poll(() => noticesOf(list.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-scored', requestId: list.requestId, attemptId: list.attemptId, status: 'complete' }]);
+  await expect.poll(() => noticesOf(list.requestId)).toEqual([{ type: 'history-analysis-update', resource: 'sittings-scored', requestId: list.requestId, attemptId: list.attemptId, status: 'complete' }]);
   expect(await f.scored(cookie, list.requestId)).toMatchObject({ status: 'complete' });
 
   // Failures, then each Retry's completion, under a Strategy nothing has been analyzed with yet.

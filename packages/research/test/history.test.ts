@@ -170,9 +170,6 @@ test('each restriction narrows a decision on its own recorded facts', () => {
   expect(matchesHistoryFilter({ position: ['BB'] }, facts())).toBe(false);
   expect(matchesHistoryFilter({ action: ['bet', 'raise'] }, facts())).toBe(true);
   expect(matchesHistoryFilter({ action: ['call'] }, facts())).toBe(false);
-  expect(matchesHistoryFilter({ completed: { min: 1_000, max: 1_000 } }, facts())).toBe(true);
-  expect(matchesHistoryFilter({ completed: { min: 1_001 } }, facts())).toBe(false);
-  expect(matchesHistoryFilter({ completed: { max: 999 } }, facts())).toBe(false);
   expect(matchesHistoryFilter({ pot: { min: 4.5, max: 4.5 } }, facts())).toBe(true);
   expect(matchesHistoryFilter({ pot: { min: 4.6 } }, facts())).toBe(false);
   expect(matchesHistoryFilter({ street: ['flop'], pot: { max: 4 } }, facts())).toBe(false);
@@ -184,7 +181,6 @@ test("filtering the viewer's own decisions keeps those every non-score restricti
   const decisions = ownDecisions([hand1, hand2], viewer);
   expect(filteredDecisions(decisions, { street: ['preflop'] }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-1', 'hand-2/decision-3']);
   expect(filteredDecisions(decisions, { position: ['BB'] }).map(decision => decision.decisionId)).toEqual(['hand-2/decision-3']);
-  expect(filteredDecisions(decisions, { completed: { max: 1_000 } }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-1', 'hand-1/decision-5']);
   expect(filteredDecisions(decisions, { pot: { min: 2, max: 7 } }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-5', 'hand-2/decision-3']);
 });
 

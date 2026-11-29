@@ -27,7 +27,7 @@ describe('the hand filters in the address', () => {
   });
 
   it('round-trip beside the Sitting filters and the open Sitting, each read by its own parser', () => {
-    const address = modePageSearch({ tables: `${table},t2`, windowFrom: '5', result: 'won', street: 'river,flop', position: 'BTN,nope', action: 'call', potMin: '2', sitting: `${table}:3`, mode: 'online', completedFrom: '4' });
+    const address = modePageSearch({ tables: `${table},t2`, windowFrom: '5', result: 'won', street: 'river,flop', position: 'BTN,nope', action: 'call', potMin: '2', sitting: `${table}:3`, mode: 'online', junk: '4' });
     expect(address).toEqual({ tables: `${table},t2`, result: 'won', windowFrom: 5, street: 'flop,river', position: 'BTN', action: 'call', potMin: 2, sitting: `${table}:3` });
     expect(sittingFilterOfSearch(address)).toEqual({ tables: [table, 't2'], window: { min: 5 }, result: 'won' });
     expect(handFilterOfSearch(address)).toEqual({ street: ['flop', 'river'], position: ['BTN'], action: ['call'], pot: { min: 2 } });

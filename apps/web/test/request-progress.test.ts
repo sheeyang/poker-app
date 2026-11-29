@@ -11,7 +11,7 @@ const pending = (succeeded: number, attemptId = 'attempt-1'): SittingsScoreAnaly
 const failed = (succeeded: number): SittingsScoreAnalysis => ({ ...identity, status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
 const listed: SittingsScoreAnalysis = { ...identity, status: 'complete', progress: { succeeded: 5, total: 5 } };
 const progress = (succeeded: number, requestId = 'request-1', resource: 'sittings-scored' | 'sittings-summary' = 'sittings-scored'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
-const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'overall-history-update' as const, resource: 'sittings-scored' as const, requestId, attemptId: 'attempt-1', status });
+const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'history-analysis-update' as const, resource: 'sittings-scored' as const, requestId, attemptId: 'attempt-1', status });
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /**

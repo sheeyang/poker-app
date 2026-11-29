@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HistoryFilter, HistoryScoreSummary, OverallHistoryResource, SittingBreakdown, SittingsSummary, StrategyDescriptor, SummarizedDecision, TableMode } from '@poker/contracts';
+import type { HistoryFilter, HistoryScoreSummary, HistoryAnalysisResource, SittingBreakdown, SittingsSummary, StrategyDescriptor, SummarizedDecision, TableMode } from '@poker/contracts';
 import { immutableData } from '@poker/strategies';
 import { scoreAdmission, type SummaryBreakdown } from '@poker/research';
 import type { FrozenEvaluationInput } from './analysis.js';
@@ -39,7 +39,7 @@ interface HistorySummaryState { readonly requestId: string; readonly attemptId: 
  * pending its count travels on the User's progress channel, and each summary of the request, the whole set's and every
  * bucket's, publishes its completion or failure.
  */
-function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: SharedAnalysisCoordinator, acceptJobResult: AcceptTableJobResult, delivery: UserDelivery, resource: OverallHistoryResource, present: (input: I, state: HistorySummaryState) => O) {
+function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: SharedAnalysisCoordinator, acceptJobResult: AcceptTableJobResult, delivery: UserDelivery, resource: HistoryAnalysisResource, present: (input: I, state: HistorySummaryState) => O) {
   const { reduce, forUser, retryEntry } = shared;
   const historyRequests = new Map<string, HistoryRequest>();
   const historySummary = (entry: Entry): HistoryScoreSummary => {
@@ -73,7 +73,7 @@ function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: Share
           for (const { tableSessionId, participantId } of memberships) if (!await acceptJobResult(tableSessionId, participantId, () => true)) return false;
           return change();
         },
-        publish: entry => delivery.publish(userId, { type: 'overall-history-update', resource, requestId: request.requestId, attemptId: request.attemptId, status: entry.outcome.status === 'error' ? 'error' : 'complete' }),
+        publish: entry => delivery.publish(userId, { type: 'history-analysis-update', resource, requestId: request.requestId, attemptId: request.attemptId, status: entry.outcome.status === 'error' ? 'error' : 'complete' }),
       });
       request.follow = () => follow(request.whole);
       // Each bucket's decisions are among the whole set's, so asking for the whole set asks for every one of them.

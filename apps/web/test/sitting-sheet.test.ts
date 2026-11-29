@@ -101,7 +101,7 @@ describe('Show the remaining Hands', () => {
 
 describe('the mode page address (#138 with the Sitting filters of #139)', () => {
   it('keeps the filters and the open Sitting through a round trip, and drops anything else', () => {
-    const address = { tables: 't2,t1', result: 'lost', windowFrom: '5', sitting: `${table}:3`, completedFrom: '4' };
+    const address = { tables: 't2,t1', result: 'lost', windowFrom: '5', sitting: `${table}:3`, junk: '4' };
     const validated = modePageSearch(address);
     expect(validated).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5, sitting: `${table}:3` });
     expect(openedSitting(validated)).toEqual({ tableSessionId: table, number: 3 });

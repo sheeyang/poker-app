@@ -17,7 +17,7 @@ export type DecisionActionType = typeof decisionActionTypes[number];
 export interface NumberRange { readonly min?: number; readonly max?: number }
 /**
  * The non-score filters. Every field is a restriction that applies when present; a choice field lists the values it
- * admits. `completed` is in server milliseconds, matched against when the decision's Hand completed.
+ * admits.
  * `pot` is in big blinds, as the decision's actor faced it: every chip committed to the Hand so far, wagers on the
  * current street included. The score ranges are on a 0 to 1 scale, under the Strategy the request names: a decision's
  * Decision Score and Action Rank Score. They are not recorded facts, so only an analysis can decide them; the recorded-fact
@@ -27,7 +27,6 @@ export interface HistoryFilter {
   readonly street?: readonly Street[];
   readonly position?: readonly Position[];
   readonly action?: readonly DecisionActionType[];
-  readonly completed?: NumberRange;
   readonly pot?: NumberRange;
   readonly decisionScore?: NumberRange;
   readonly actionRankScore?: NumberRange;
@@ -61,7 +60,6 @@ const choiceDimensions = [
 ] as const;
 const rangeDimensions = [
   { field: 'window', min: 'windowFrom', max: 'windowTo', integer: true },
-  { field: 'completed', min: 'completedFrom', max: 'completedTo', integer: true },
   { field: 'pot', min: 'potMin', max: 'potMax', integer: false },
   { field: 'decisionScore', min: 'decisionScoreMin', max: 'decisionScoreMax', integer: false },
   { field: 'actionRankScore', min: 'actionRankScoreMin', max: 'actionRankScoreMax', integer: false },

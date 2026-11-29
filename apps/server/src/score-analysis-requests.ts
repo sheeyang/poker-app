@@ -60,7 +60,7 @@ export function createScoreAnalysisRequests({ reduce, forUser, retryEntry, analy
           userId, requestId, resource: 'sittings-scored', progress: delivery.progress, runAs: userId,
           // Deciding a read's score ranges accepts no result into any table: nothing is written.
           accept: async change => change(),
-          publish: entry => delivery.publish(userId, { type: 'overall-history-update', resource: 'sittings-scored', requestId, attemptId: entry.attempt, status: entry.outcome.status === 'error' ? 'error' : 'complete' }),
+          publish: entry => delivery.publish(userId, { type: 'history-analysis-update', resource: 'sittings-scored', requestId, attemptId: entry.attempt, status: entry.outcome.status === 'error' ? 'error' : 'complete' }),
         });
         const created = { input, requestId } as GateRequest;
         request = created;

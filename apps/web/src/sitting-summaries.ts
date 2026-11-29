@@ -77,7 +77,7 @@ export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, t
  */
 export function summaryFilter(filter: HistoryFilter, sitting?: Pick<Sitting, 'tableSessionId' | 'startedAt' | 'endedAt'>): HistoryFilter {
   if (!sitting) return filter;
-  const { tables: _tables, window: _window, result: _result, completed: _completed, ...hand } = filter;
+  const { tables: _tables, window: _window, result: _result, ...hand } = filter;
   return { ...hand, tables: [sitting.tableSessionId], window: { min: sitting.startedAt, max: sitting.endedAt } };
 }
 
