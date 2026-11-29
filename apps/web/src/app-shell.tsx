@@ -80,7 +80,7 @@ export function AppShell() {
       if (lifecycle.reconnected) void queryClient.invalidateQueries({ predicate: query => readAgainAfterReconnect(query.queryKey) });
     },
     // A Hand the User was dealt into completed: the ledger row, an open sheet and Find hands of that mode read again (they keep showing what they have meanwhile).
-    onHandCompleted: update => { const readAgain = readAgainAfterHandCompleted(update); void queryClient.invalidateQueries({ predicate: query => readAgain(query.queryKey) }); },
+    onHandCompleted: update => { for (const listener of requestListeners.current) listener.handCompleted?.(update); const readAgain = readAgainAfterHandCompleted(update); void queryClient.invalidateQueries({ predicate: query => readAgain(query.queryKey) }); },
     // A table summary's notice is also the followed request's: the table's own analysis resources hear it as before.
     onAnalysisUpdate: (update, lifecycle) => { consumers.current?.onAnalysisUpdate?.(update, lifecycle); for (const listener of requestListeners.current) listener.notice(update); },
     onProgress: update => { for (const listener of requestListeners.current) listener.progress(update); },

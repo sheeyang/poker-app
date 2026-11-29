@@ -6,6 +6,7 @@ import { Icon } from './icons.js';
 import { breakdownName, followedSittingsSummary, summaryBreakdowns, summaryBucketLabel, type SummaryScope } from './sitting-summaries.js';
 import { strategyName } from './strategy-select.js';
 import { bucketWaiting, summaryFigures } from './summary-figures.js';
+import { summaryAskedAgainAfterHandCompleted } from './live-sittings.js';
 import { useFollowedRequest } from './use-followed-request.js';
 
 const failed = (summary: SittingsSummary | undefined) => !!summary && [summary.summary, ...summary.buckets?.map(bucket => bucket.summary) ?? []].some(each => each.status === 'error');
@@ -22,19 +23,20 @@ function BucketRow({ label, summary }: { label: string; summary: HistoryScoreSum
   </tr>;
 }
 
-interface ColumnProps { mode: TableMode; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableSessionId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SittingsSummary | undefined) => void }
+interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableSessionId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SittingsSummary | undefined) => void }
 /**
  * One Strategy's Score Summary of the set: its means, "Analyzing n / total" while its analyses run (its count following
  * the user channel), its own Error and Retry, and its breakdown. The Reference Strategy's column tells the page its
  * summary, so a finished one can show each covered decision's Decision Score in the sheet.
  */
-function SummaryColumn({ mode, filter, breakdown, strategy, reference, idPrefix, tableName, onRemove, onSummary }: ColumnProps) {
+function SummaryColumn({ mode, scope, filter, breakdown, strategy, reference, idPrefix, tableName, onRemove, onSummary }: ColumnProps) {
   const summary = useFollowedRequest({
     key: JSON.stringify([mode, historyFilterParams(filter), breakdown ?? null, strategy ? strategyToken(strategy) : null]),
     enabled: true, keepPrevious: true, model: followedSittingsSummary,
     create: () => api.requestSittingsSummary(mode, filter, breakdown, strategy),
     read: requestId => api.readSittingsSummary(requestId),
     retry: requestId => api.retrySittingsSummary(requestId),
+    askAgainAfterHandCompleted: update => summaryAskedAgainAfterHandCompleted(update, { mode, scope, filter }),
   });
   const data = summary.data, loading = !data && summary.asking;
   useEffect(() => { onSummary?.(summary.stale ? undefined : data); }, [data, summary.stale, onSummary]);
@@ -87,6 +89,6 @@ export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared,
         <button type="button" className="icon-button sittings-summary-close" aria-label="Close the Score Summary" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>}
       ask={null}
-      column={(strategy, reference, onRemove) => <SummaryColumn key={strategy ? strategyToken(strategy) : 'reference'} mode={mode} filter={filter} breakdown={breakdown} strategy={strategy} reference={reference} idPrefix={idPrefix} tableName={tableName} onRemove={onRemove} {...(reference ? { onSummary: onReference } : {})} />} />
+      column={(strategy, reference, onRemove) => <SummaryColumn key={strategy ? strategyToken(strategy) : 'reference'} mode={mode} scope={scope} filter={filter} breakdown={breakdown} strategy={strategy} reference={reference} idPrefix={idPrefix} tableName={tableName} onRemove={onRemove} {...(reference ? { onSummary: onReference } : {})} />} />
   </div>;
 }

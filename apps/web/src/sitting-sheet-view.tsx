@@ -89,7 +89,7 @@ export function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode:
 
 /**
  * What every sheet beside the ledger does with the keyboard: opening one brings its heading into focus (the page keys the
- * sheet by what it shows), and Escape closes it, unless the Escape closed one of its filter menus.
+ * sheet by what it shows), and Escape closes it, unless the Escape was handled by a menu or dialog above it (a filter menu or the account menu marks it `defaultPrevented`; a dialog keeps it from reaching the window).
  */
 export function useSheetKeys(onClose: () => void, scroller: RefObject<HTMLElement | null>, heading: RefObject<HTMLHeadingElement | null>) {
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, [scroller, heading]);

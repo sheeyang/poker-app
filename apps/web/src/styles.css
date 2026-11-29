@@ -1130,7 +1130,6 @@ fieldset.composer-field { display: block; }
 .sitting-count strong { color: var(--text); font-weight: 600; }
 .sitting-no-match { margin-top: 0; }
 .sitting-no-match p { margin: 0; color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .sitting-pop-menu { animation: none; } .sitting-caret { transition: none; } }
 
 /*
  * A Sitting's sheet (ADR-0042, prototype B3a): a column beside the ledger, which stays whole, written as a ledger of its
@@ -1145,7 +1144,7 @@ fieldset.composer-field { display: block; }
 .has-sheet .sittings-table-col { width: 28%; }
 .has-sheet .sittings-action-col { width: 21%; }
 .sitting-sheet { position: sticky; top: 0; height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-left: 1px solid var(--line); background: #18231f; }
-@media (prefers-reduced-motion: no-preference) { .sitting-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); } }
+.sitting-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); }
 @keyframes sheet-in { from { opacity: 0; transform: translateX(24px); } }
 .sheet-head { position: relative; display: grid; gap: 14px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
 .sheet-head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-right: 40px; font-size: 1.3rem; letter-spacing: -.015em; }
@@ -1754,7 +1753,6 @@ a.text-button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .found-sitting:hover svg { color: var(--gold); transform: translateX(2px); }
 .found-sitting:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
 .found-meta { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; }
-@media (prefers-reduced-motion: reduce) { .found-sitting svg { transition: none; } }
 @media (max-width: 720px) {
   .found-group > th { padding: 14px 16px 8px; }
   .found-hands > tbody { display: block; }

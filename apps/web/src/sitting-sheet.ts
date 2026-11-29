@@ -4,7 +4,7 @@ import { savedRows, type LiveDetails } from './saved-tables.js';
 import { sittingsSearch, type SittingsSearch } from './sitting-filters.js';
 import { handsSearch, type HandsSearch } from './hand-filters.js';
 import { clock, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
-import { summarySearch, type SummarySearch } from './sitting-summaries.js';
+import { summarySearch, withSummaryBreakdown, withSummaryOpen, type SummarySearch } from './sitting-summaries.js';
 
 /**
  * A Sitting's sheet (ADR-0042), pure: the Sitting open beside the ledger, as the page's address holds it, and the rows of
@@ -38,12 +38,14 @@ export function openedSitting(search: SheetSearch): SittingRef | undefined {
   const [, tableSessionId, number] = search.sitting ? sittingPattern.exec(search.sitting) ?? [] : [];
   return tableSessionId && number ? { tableSessionId, number: Number(number) } : undefined;
 }
+/** `search` without Summarize this Sitting and its breakdown, which belong to one Sitting: another Sitting starts without them. */
+const closedSittingSummary = <T extends SheetSearch>(search: T): T => withSummaryBreakdown(withSummaryOpen(search, 'sitting', false), 'sitting', undefined);
 /**
  * `search` holding `sitting` open in place of whatever sheet it held, or none. A Sitting opened from Find hands
- * (`fromFind`) keeps Find hands in the address, so "Found hands" leads back; any other leaves it behind.
+ * (`fromFind`) keeps Find hands in the address, so "Found hands" leads back; any other leaves it behind. Summarize this Sitting stays behind too.
  */
 export function withSitting<T extends SheetSearch>(search: T, sitting: SittingRef | undefined, fromFind = false): T {
-  const { sitting: _previous, find: _find, ...rest } = search;
+  const { sitting: _previous, find: _find, ...rest } = closedSittingSummary(search);
   return (sitting ? { ...rest, ...(fromFind ? { find: 'hands' } : {}), sitting: sittingParam(sitting) } : rest) as T;
 }
 /** `search` holding Find hands open in place of whatever sheet it held; from a Sitting opened from it, "Found hands". */

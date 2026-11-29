@@ -1,5 +1,6 @@
 import type { QueryKey } from '@tanstack/react-query';
-import type { HandCompletedUpdate, TableMode } from '@poker/contracts';
+import type { HandCompletedUpdate, HistoryFilter, TableMode } from '@poker/contracts';
+import type { SummaryScope } from './sitting-summaries.js';
 
 /**
  * The reads of a mode's Sittings, and what a live notice reads again. Nothing is patched in the browser: a completed
@@ -21,5 +22,12 @@ export const foundHandsKey = (mode: TableMode, params: Params) => ['found-hands'
 export function readAgainAfterHandCompleted(update: HandCompletedUpdate): (key: QueryKey) => boolean {
   return ([root, scope]) => (root === 'sittings' || root === 'found-hands') ? scope === update.mode : root === 'sitting-hands' && scope === update.tableSessionId;
 }
+/**
+ * Whether an open Score Summary is asked for again after a Hand completes: Summarize all when the Hand is of its mode,
+ * Summarize this Sitting (whose `filter` holds its one table) when the Hand is at that table. A summary is frozen when it
+ * is asked for, so a Hand completed since is not in it until it is asked for anew; it keeps showing what it has meanwhile.
+ */
+export const summaryAskedAgainAfterHandCompleted = (update: HandCompletedUpdate, summary: { readonly mode: TableMode; readonly scope: SummaryScope; readonly filter: HistoryFilter }): boolean =>
+  summary.scope === 'all' ? summary.mode === update.mode : !!summary.filter.tables?.includes(update.tableSessionId);
 /** After the user channel reconnects, any number of Hands may have completed unheard: every Sitting read, in both modes. */
 export const readAgainAfterReconnect = ([root]: QueryKey): boolean => root === 'sittings' || root === 'sitting-hands' || root === 'found-hands';

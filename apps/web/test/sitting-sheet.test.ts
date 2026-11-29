@@ -33,6 +33,10 @@ describe("the open Sitting in the page's address", () => {
     expect(withSitting({}, { tableSessionId: table, number: 2 })).toEqual({ sitting: `${table}:2` });
     expect(withSitting({ sitting: `${table}:2` }, { tableSessionId: table, number: 5 })).toEqual({ sitting: `${table}:5` });
     expect(withSitting({ sitting: `${table}:2` }, undefined)).toEqual({});
+    // Summarize this Sitting is one Sitting's: another Sitting (or none) starts without it and its breakdown, while Summarize all stays.
+    const summarized = { sitting: `${table}:2`, summarize: 'all,sitting', breakdown: 'table', sittingBreakdown: 'street' } as const;
+    expect(withSitting(summarized, { tableSessionId: table, number: 5 })).toEqual({ sitting: `${table}:5`, summarize: 'all', breakdown: 'table' });
+    expect(withSitting(summarized, undefined)).toEqual({ summarize: 'all', breakdown: 'table' });
   });
 
   it('writes the address of a mode’s page with a Sitting open, commas and colons left readable', () => {

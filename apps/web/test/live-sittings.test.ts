@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HandCompletedUpdate } from '@poker/contracts';
-import { foundHandsKey, readAgainAfterHandCompleted, readAgainAfterReconnect, sittingHandsKey, sittingsKey } from '../src/live-sittings.js';
+import { foundHandsKey, readAgainAfterHandCompleted, readAgainAfterReconnect, sittingHandsKey, sittingsKey, summaryAskedAgainAfterHandCompleted } from '../src/live-sittings.js';
 
 const completed = (tableSessionId: string, mode: HandCompletedUpdate['mode']): HandCompletedUpdate => ({ type: 'hand-completed', tableSessionId, mode });
 
@@ -36,5 +36,13 @@ describe('live updates at the Current Table', () => {
   it('after the user channel reconnects, every Sitting read is read again, since a Hand may have completed meanwhile', () => {
     for (const key of [sittingsKey('practice', {}), sittingsKey('online', {}), sittingHandsKey('p', 2, {}), foundHandsKey('online', {})]) expect(readAgainAfterReconnect(key)).toBe(true);
     expect(readAgainAfterReconnect(['table-sessions'])).toBe(false);
+  });
+
+  it('asks an open Summarize all of that mode again, and an open Summarize this Sitting of that table', () => {
+    const update = completed('p', 'practice');
+    expect(summaryAskedAgainAfterHandCompleted(update, { mode: 'practice', scope: 'all', filter: { street: ['flop'] } })).toBe(true);
+    expect(summaryAskedAgainAfterHandCompleted(update, { mode: 'online', scope: 'all', filter: {} })).toBe(false);
+    expect(summaryAskedAgainAfterHandCompleted(update, { mode: 'practice', scope: 'sitting', filter: { tables: ['p'], window: { min: 1, max: 2 } } })).toBe(true);
+    expect(summaryAskedAgainAfterHandCompleted(update, { mode: 'practice', scope: 'sitting', filter: { tables: ['q'], window: { min: 1, max: 2 } } })).toBe(false);
   });
 });
