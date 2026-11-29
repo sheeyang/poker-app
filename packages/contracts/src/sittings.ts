@@ -114,6 +114,34 @@ export interface SittingHands {
   readonly hands: readonly SittingHand[];
 }
 
+/** One Sitting's share of a page of Find hands: the Sitting as the ledger lists it, and those of its Hands the page holds. */
+export interface FoundSittingHands {
+  /** The Sitting, with its facts and totals over every Hand (`matchingHandCount` of `handCount`: the header's "n of m hands"). */
+  readonly sitting: Sitting;
+  /** Its Hands on this page that the hand filters admit, newest first; a Sitting split by the page break is in both pages' groups. */
+  readonly hands: readonly SittingHand[];
+}
+
+/**
+ * `GET /api/sittings/hands?mode=…`, with the same Sitting filters as `GET /api/sittings` (`tables`, `windowFrom`/`windowTo`,
+ * `result`) and the hand filters in the same flat encoding (`street`, `position`, `action`, `potMin`/`potMax`): Find hands
+ * (ADR-0042). It reads the Hands of every Sitting the ledger lists under those Sitting filters that the hand filters
+ * admit, newest first: the Sittings in the ledger's order, and within a Sitting its Hands newest first (`SittingHand`, as
+ * a Sitting's own sheet lists them). A page (`limit`, 1–50, default `sittingHandsPageSize`; `offset`) counts Hands, not
+ * Sittings, and `groups` places them under their Sittings. A Sitting none of whose Hands the hand filters admit has no group.
+ */
+export interface FoundHands {
+  readonly mode: TableMode;
+  /** How many Sittings the ledger lists under the Sitting filters, over every page: "in n Sittings shown". */
+  readonly listedSittings: number;
+  /** How many Hands those Sittings have that the hand filters admit, over every page: the "n hands" of "n hands in m Sittings". */
+  readonly total: number;
+  /** How many of the listed Sittings have at least one such Hand, over every page: the "m Sittings". */
+  readonly sittings: number;
+  readonly offset: number;
+  readonly groups: readonly FoundSittingHands[];
+}
+
 /**
  * The dimensions a Score Summary over Sittings can be broken down by, one at a time (ADR-0042): street, Position, the
  * action taken (its type) and table. Each page is one mode, so mode is not one. A single Sitting is at one table, so

@@ -1803,3 +1803,26 @@ a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hov
   .history-summary-column .history-summary-table th, .history-summary-column .history-summary-table td { padding: 8px 6px; }
   .history-summary-column .history-summary-table th:first-child { padding-left: 0; }
 }
+
+/*
+ * Find hands (ADR-0042, prototype B3a): the same sheet beside the ledger, its Hands grouped under the Sitting each was
+ * played in. A group's header opens that Sitting; the Sitting's sheet has "Found hands" back. Result is neutral.
+ */
+.sittings-tools { display: contents; }
+.sittings-find.is-on { border-color: var(--gold); color: var(--gold); }
+.sheet-note-line { margin: 0; color: var(--muted); font-size: .84rem; }
+.sheet-found { justify-self: start; gap: 6px; }
+.sheet-count strong { color: var(--text); font-weight: 600; }
+.found-group > th { padding: 18px 24px 8px; text-align: left; font-weight: 400; background: var(--surface); border-bottom: 1px solid var(--line); }
+.found-sitting { display: inline-flex; align-items: baseline; gap: 8px; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.found-sitting svg { align-self: center; color: var(--muted); transition: transform 150ms, color 150ms; }
+.found-sitting:hover { background: none; color: var(--gold-hover); }
+.found-sitting:hover svg { color: var(--gold); transform: translateX(2px); }
+.found-sitting:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+.found-meta { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; }
+@media (prefers-reduced-motion: reduce) { .found-sitting svg { transition: none; } }
+@media (max-width: 720px) {
+  .found-group > th { padding: 14px 16px 8px; }
+  .found-hands > tbody { display: block; }
+  .found-group { display: block; }
+}

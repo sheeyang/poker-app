@@ -395,6 +395,23 @@ export async function createServer(options: ServerOptions) {
     }
   });
   /**
+   * Find hands (ADR-0042): the Hands of every Sitting the ledger lists, newest first, grouped under their Sittings, paged
+   * by `limit` (1–50, default fifty Hands) and `offset`. `mode` is required. The Sitting filters (`tables`, `windowFrom`,
+   * `windowTo`, `result`) choose the Sittings as they do for `/api/sittings`; the hand filters choose the Hands, as they
+   * do in a Sitting's own sheet.
+   */
+  app.get<{ Querystring: Record<string, unknown> }>('/api/sittings/hands', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    const { mode } = request.query;
+    if (mode !== 'practice' && mode !== 'online') return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Hands to find: practice or online.' } });
+    const page = { limit: count(request.query.limit, sittingHandsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    try { return await sittings.readFoundHands(userId, mode, page, decodeHistoryFilter(request.query)); }
+    catch (error) {
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Hands could not be found. Try again.' } });
+    }
+  });
+  /**
    * One Sitting's Hands (ADR-0042), the most recently completed first, paged by `limit` (1–50, default fifty) and `offset`.
    * The Sitting is named by its table and its number there, as the Sittings list gives them. Whoever was ever a
    * Participant at the table reads their own; any other table or Sitting is `not-found`. The hand filters (`street`,

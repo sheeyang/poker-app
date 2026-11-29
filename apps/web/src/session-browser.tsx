@@ -22,7 +22,8 @@ import { HistoryLink } from './table-history-screen.js';
 import { SittingSheet } from './sitting-sheet-view.js';
 import { HandFilterChip } from './hand-filter-bar.js';
 import { clearedHandFilter, handFilterOfSearch, handFilterParams, withHandFilter, type HandFilter } from './hand-filters.js';
-import { openedSitting, sheetOfSearch, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
+import { openedSheet, sheetOfSearch, withFindHands, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
+import { FindHandsSheet } from './find-hands-view.js';
 import { usePresentation } from './use-presentation.js';
 import { SittingsSummaryPanel } from './sitting-summary-view.js';
 import { summaryFilter, summaryOfSearch, withSummaryBreakdown, withSummaryCompare, withSummaryOpen, type SummaryScope } from './sitting-summaries.js';
@@ -64,11 +65,14 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   // The Table filter offers every table with a Sitting, whatever the filters admit.
   const tableChoices = sessions.data && loadedSittings ? savedRows(sessions.data.tables, mode).flatMap(row => row.kind !== 'unreadable' && loadedSittings.tableSessionIds.includes(row.tableSessionId) ? [{ tableSessionId: row.tableSessionId, label: `${row.name} · ${row.blinds}` }] : []) : [];
   const earlier = loadedSittings ? loadedSittings.total - loadedSittings.sittings.length : 0;
-  // The Sitting open in the sheet is in the address, so a reload, Back and a shared link land on it.
-  const sheet = openedSitting(sheetOfSearch(search));
-  const showSitting = (sitting: SittingRef | undefined) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: (previous: Record<string, unknown>) => withSitting(previous as SheetSearch, sitting) });
-  // Closing gives the keyboard back to the Hands button that opened the sheet.
-  const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands.is-on'); showSitting(undefined); opener?.focus(); };
+  // The sheet beside the ledger (a Sitting, or Find hands, or a Sitting opened from Find hands) is in the address, so a reload, Back and a shared link land on it.
+  const sheetState = openedSheet(sheetOfSearch(search));
+  const sheet = sheetState?.kind === 'sitting' ? sheetState.sitting : undefined, finding = sheetState?.kind === 'find';
+  const showSheet = (change: (previous: SheetSearch) => SheetSearch) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: (previous: Record<string, unknown>) => change(previous as SheetSearch) });
+  const showSitting = (sitting: SittingRef | undefined, fromFind = false) => showSheet(previous => withSitting(previous, sitting, fromFind));
+  // Closing gives the keyboard back to the button that opened the sheet: Hands on its row, or Find hands.
+  const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands.is-on, .sittings-find.is-on'); showSitting(undefined); opener?.focus(); };
+  const toggleFind = () => finding ? closeSitting() : showSheet(withFindHands);
   // The Score Summaries (ADR-0042): which are open, each one's breakdown and the compared Strategies live in the address too.
   const summaries = useMemo(() => summaryOfSearch(search), [search]);
   const summaryOver = useMemo(() => summaryFilter(decodeHistoryFilter(search)), [search]);
@@ -91,7 +95,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const launch = (request: CreateTableSessionRequest) => displayName ? command.launch(request) : setAwaitingName(request);
   usePageTitle({ page: 'list', mode });
   const text = copy[mode], formId = `new-${mode}-table`;
-  return <div className={`sittings-layout${sheet ? ' has-sheet' : ''}`}>
+  return <div className={`sittings-layout${sheetState ? ' has-sheet' : ''}`}>
   <main id="main-table" className="tables-page">
     <div className="tables-heading">
       <div><h1>{text.title}</h1><p>{text.lead}</p></div>
@@ -106,7 +110,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
       {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
         handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter(clearedHandFilter())} />}
-        trailing={<button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button>} />}
+        trailing={<span className="sittings-tools"><button type="button" className={`quiet-button small-button sittings-find${finding ? ' is-on' : ''}`} aria-expanded={finding} aria-controls={finding ? 'find-sheet' : undefined} onClick={toggleFind}><Icon name="cards" size={16} />Find hands</button><button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button></span>} />}
       {summaries.all.open && <SittingsSummaryPanel mode={mode} scope="all" filter={summaryOver} breakdown={all.breakdown} compared={all.compared} tableName={tableName} onBreakdown={all.onBreakdown} onCompare={all.onCompare} onClose={() => all.onOpen(false)} onReference={setAllSummary} />}
       {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
@@ -125,7 +129,10 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
+  {finding && <FindHandsSheet mode={mode} saved={sessions.data?.tables} live={live} now={Date.now()} sittingParams={sittingFilterParams(filter)} sittingFiltered={filtered} handFilter={handFilter} onHandFilter={setHandFilter}
+    onOpen={sitting => showSitting(sitting, true)} onClose={closeSitting} scored={summaries.all.open ? allSummary : undefined} />}
   {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} handFilter={handFilter} onHandFilter={setHandFilter} onClose={closeSitting}
+    {...(sheetState?.kind === 'sitting' && sheetState.fromFind ? { onFoundHands: () => showSheet(withFindHands) } : {})}
     summary={{ ...summaryControls('sitting'), open: summaries.sitting.open, filter: summaryOver, scored: summaries.all.open ? allSummary : undefined, tableName }} />}
   </div>;
 }

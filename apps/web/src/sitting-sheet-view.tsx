@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { HistoryFilter, SavedTable, SittingBreakdown, SittingsSummary, StrategyDescriptor, TableMode } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -73,7 +73,7 @@ function Decisions({ row, mode, tableSessionId, focus }: { row: HandRow; mode: T
 }
 
 /** One Hand: its number, when it completed and the Position; its cards and decisions; the result. Its row opens the Replay of the Hand. */
-function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode: TableMode; tableSessionId: string }) {
+export function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode: TableMode; tableSessionId: string }) {
   const [seen, setSeen] = useState<number>();
   return <tr className="sheet-hand">
     <th scope="row"><span className="sheet-hand-id">
@@ -86,14 +86,29 @@ function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode: TableM
 }
 
 /**
+ * What every sheet beside the ledger does with the keyboard: opening one brings its heading into focus (the page keys the
+ * sheet by what it shows), and Escape closes it, unless the Escape closed one of its filter menus.
+ */
+export function useSheetKeys(onClose: () => void, scroller: RefObject<HTMLElement | null>, heading: RefObject<HTMLHeadingElement | null>) {
+  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, [scroller, heading]);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose(); };
+    addEventListener('keydown', close);
+    return () => removeEventListener('keydown', close);
+  }, [onClose]);
+}
+
+/**
  * A Sitting opened beside the ledger (ADR-0042): its facts, the way back to its table (the latest Sitting only), Open
  * Table History, the hand filters, and the Hands they admit, newest first, fifty at a time. The hand filters belong to the
  * page, not the sheet: they stay set as another Sitting opens. Escape and the close button close it, unless the Escape
  * closes a filter's menu; on a phone it fills the screen and "All Sittings" leads back to the ledger.
  */
-export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHandFilter, onClose, summary }: {
+export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHandFilter, onClose, onFoundHands, summary }: {
   mode: TableMode; sitting: SittingRef; saved: readonly SavedTable[] | undefined; live?: LiveDetails; now: number;
-  handFilter: HandFilter; onHandFilter: (filter: HandFilter) => void; onClose: () => void; summary: SheetSummary;
+  handFilter: HandFilter; onHandFilter: (filter: HandFilter) => void; onClose: () => void;
+  /** Only a Sitting opened from Find hands: the "Found hands" link back to it. */
+  onFoundHands?: () => void; summary: SheetSummary;
 }) {
   const { tableSessionId, number } = sitting;
   const params = handFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
@@ -111,16 +126,11 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   const more = first ? moreHands(first.total, loaded.length) : undefined;
   const missing = hands.error instanceof RequestFailure && hands.error.code === 'not-found';
   const heading = useRef<HTMLHeadingElement>(null), scroller = useRef<HTMLElement>(null);
-  // Opening a Sitting (the page keys the sheet by it) brings the heading into focus, so the keyboard lands in the sheet.
-  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose(); };
-    addEventListener('keydown', close);
-    return () => removeEventListener('keydown', close);
-  }, [onClose]);
+  useSheetKeys(onClose, scroller, heading);
   const label = row ? `${row.name}, ${row.sitting}` : `Sitting ${number}`;
   return <aside className="sitting-sheet" ref={scroller} aria-labelledby="sitting-sheet-title">
     <header className="sheet-head">
+      {onFoundHands && <button type="button" className="text-button sheet-found" onClick={onFoundHands}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>Found hands</button>}
       <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sittings</button>
       <button type="button" className="icon-button sheet-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
       <h2 id="sitting-sheet-title" tabIndex={-1} ref={heading}>{row ? <>{row.name} <span className="sheet-number">{row.sitting}</span></> : label}</h2>
