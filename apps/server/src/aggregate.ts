@@ -53,9 +53,9 @@ export interface PersistedTableSession {
   readonly botProvenance?: readonly BotActionProvenance[];
   /**
    * The server time (ms) each completed Hand was completed, by HandId (Table History, ADR-0040). Recorded beside the
-   * poker record, never in it. A Hand completed before this was recorded has no entry and shows no time.
+   * poker record, never in it. Every completed Hand has an entry once the table is restored (`withCompletionTimes`).
    */
-  readonly handCompletedAt?: Readonly<Record<string, number>>;
+  readonly handCompletedAt: Readonly<Record<string, number>>;
   /**
    * Server-owned play timing, written in the same transaction as the commit that produced it
    * (`schedule.ts`). Never part of `pokerRecord`.
@@ -85,12 +85,17 @@ export interface PersistedTableSession {
   readonly closed?: true;
 }
 /**
+ * A version-4 row as stored. One written before completion times were recorded has no `handCompletedAt`, and one whose
+ * table spans that change lacks its earlier Hands' entries: restoring the table fills them (`withCompletionTimes`).
+ */
+export type StoredTableSessionV4 = Omit<PersistedTableSession, 'handCompletedAt'> & { readonly handCompletedAt?: PersistedTableSession['handCompletedAt'] };
+/**
  * A player's binding as stored before version 4, when a player's controller kind was `'human'`. Read-only: version 4
  * names it `'player'`.
  */
 export type LegacyPlayerBinding = Omit<PersistedPlayerBinding, 'controller'> & { readonly controller: { readonly kind: 'human' } };
 /** Written before the controller kind became `'player'`. Read-only. */
-export interface PersistedTableSessionV3 extends Omit<PersistedTableSession, 'schemaVersion' | 'bindings'> {
+export interface PersistedTableSessionV3 extends Omit<StoredTableSessionV4, 'schemaVersion' | 'bindings'> {
   readonly schemaVersion: 3;
   readonly bindings: readonly (LegacyPlayerBinding | PersistedBotBinding)[];
 }
@@ -116,7 +121,7 @@ export interface PersistedTableSessionV1 {
   readonly botProvenance?: readonly BotActionProvenance[];
 }
 /** Any version found in `table_sessions.aggregate`. Read it only through `upgradeTableSession`. */
-export type StoredTableSession = PersistedTableSessionV1 | PersistedTableSessionV2 | PersistedTableSessionV3 | PersistedTableSession;
+export type StoredTableSession = PersistedTableSessionV1 | PersistedTableSessionV2 | PersistedTableSessionV3 | StoredTableSessionV4;
 /** Version-1 tables are Practice Tables. The membership index backfill in schema.sql relies on this too. */
 export const legacyTableMode: TableMode = 'practice';
 /** Practice Tables have no Action Time Limit unless they ask for one. */
@@ -138,23 +143,39 @@ export const defaultPracticeOptions: TableOptions = { actionTimeLimitSeconds: nu
  * value, and stays as it is.
  */
 export function upgradeTableSession(stored: StoredTableSession): PersistedTableSession | undefined {
-  if (stored.schemaVersion === 4) return complete(stored) ? stored : undefined;
+  if (stored.schemaVersion === 4) {
+    const upgraded: PersistedTableSession = { ...stored, handCompletedAt: stored.handCompletedAt ?? {} };
+    return complete(upgraded) ? upgraded : undefined;
+  }
   if (stored.schemaVersion === 3) {
-    const upgraded: PersistedTableSession = { ...stored, schemaVersion: 4, bindings: stored.bindings.map(withPlayerKind) };
+    const upgraded: PersistedTableSession = { ...stored, schemaVersion: 4, handCompletedAt: stored.handCompletedAt ?? {}, bindings: stored.bindings.map(withPlayerKind) };
     return complete(upgraded) ? upgraded : undefined;
   }
   if (stored.schemaVersion === 2) {
-    const upgraded: PersistedTableSession = { ...stored, schemaVersion: 4, bindings: stored.bindings.map(binding => withPlayerKind(withoutTrainerConfiguration(binding))) };
+    const upgraded: PersistedTableSession = { ...stored, schemaVersion: 4, handCompletedAt: stored.handCompletedAt ?? {}, bindings: stored.bindings.map(binding => withPlayerKind(withoutTrainerConfiguration(binding))) };
     return complete(upgraded) ? upgraded : undefined;
   }
   if (stored.schemaVersion !== 1) return undefined;
   const { trainerConfiguration: _discarded, ...rest } = stored;
   return {
-    ...rest, schemaVersion: 4, mode: legacyTableMode, options: defaultPracticeOptions, schedule: emptySchedule, pendingChanges: [],
+    ...rest, schemaVersion: 4, mode: legacyTableMode, options: defaultPracticeOptions, schedule: emptySchedule, pendingChanges: [], handCompletedAt: {},
     bindings: stored.bindings.map((binding): PersistedBinding => isLegacyPlayer(binding)
       ? { ...withPlayerKind(withoutTrainerConfiguration(binding)), membership: 'joined' } as PersistedPlayerBinding
       : binding),
   };
+}
+/**
+ * The table with a completion time for each of its completed Hands, given in the order they completed (ADR-0014). A
+ * Hand completed before completion times were recorded takes the time of the next Hand that has one or, when no later
+ * Hand has one, `lastCommittedAt`: the table's last commit, which came at or after it. The table's next commit writes
+ * the filled times, and they are kept from then on.
+ */
+export function withCompletionTimes(aggregate: PersistedTableSession, completedHandIds: readonly string[], lastCommittedAt: number): PersistedTableSession {
+  if (completedHandIds.every(handId => aggregate.handCompletedAt[handId] !== undefined)) return aggregate;
+  const filled: Record<string, number> = { ...aggregate.handCompletedAt };
+  let next = lastCommittedAt;
+  for (const handId of [...completedHandIds].reverse()) next = filled[handId] ??= next;
+  return { ...aggregate, handCompletedAt: filled };
 }
 const complete = (aggregate: PersistedTableSession) => !!(aggregate.mode && aggregate.options && aggregate.schedule && aggregate.pendingChanges);
 function withoutTrainerConfiguration<T extends object>(binding: T & { readonly trainerConfiguration?: TrainerConfiguration }): T {
