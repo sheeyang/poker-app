@@ -1,5 +1,5 @@
-import type { Sitting, Sittings, TableMode } from '@poker/contracts';
-import { newestSittingsFirst, tableSittings } from '@poker/research';
+import type { HistoryFilter, Sitting, Sittings, TableMode } from '@poker/contracts';
+import { newestSittingsFirst, sittingAdmitted, tableSittings } from '@poker/research';
 import { TableSessionRestorationError } from './mutations.js';
 import { completedHands, seatsAndStakes, type ReadableTable } from './readable-table.js';
 
@@ -31,9 +31,11 @@ export function createSittings({ participationsIn, readableTable }: SittingsSour
     return newestSittingsFirst(sittings);
   }
   return {
-    async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage): Promise<Sittings> {
+    async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<Sittings> {
       const sittings = await allSittings(userId, mode);
-      return { mode, total: sittings.length, offset, sittings: sittings.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))] };
+      // The Sitting filters choose what is listed; the tables on offer are every table with a Sitting.
+      const listed = sittings.filter(sitting => sittingAdmitted(sitting, filter));
+      return { mode, total: listed.length, hands: listed.reduce((hands, sitting) => hands + sitting.handCount, 0), offset, sittings: listed.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))] };
     },
   };
 }

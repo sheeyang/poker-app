@@ -1,13 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { actionTimeLimits, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type TableMode } from '@poker/contracts';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { api } from '@poker/client';
 import { StrategySelect } from './strategy-select.js';
 import { Icon } from './icons.js';
 import { chips, tableFormat } from './table-model.js';
 import { liveDetails, savedRows } from './saved-tables.js';
 import { joinedPages, ledgerRows, type LedgerRow } from './sittings-ledger.js';
+import { SittingFilterBar } from './sitting-filter-bar.js';
+import { clearedSittingFilter, sittingFilterOfSearch, sittingFilterParams, sittingFilterSize, withSittingFilter, type SittingFilter } from './sitting-filters.js';
 import { defaultOnlineSetup, onlineCreationRequest, onlineSetupProblem, tablePasswordProblem } from './online-setup.js';
 import { PasswordField } from './password-input.js';
 import type { Command } from './session.js';
@@ -35,15 +37,22 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   // Its clock, so the row says a Hand is in progress until the payout ends, exactly as the banner does.
   const currentPresentation = usePresentation(currentCopy.data, currentCopy.data?.viewerParticipantId);
   const live = currentId && currentPresentation ? liveDetails(currentId, currentCopy.data, currentPresentation.serverNow) : undefined;
-  // The mode's Sittings, worked out by the server, ten at a time, newest first (ADR-0042).
+  // The Sitting filters live in the page address, so a reload, Back and a shared link land on the same ledger.
+  const navigate = useNavigate(), search = useSearch({ strict: false }) as Record<string, unknown>;
+  const filter = useMemo(() => sittingFilterOfSearch(search), [search]);
+  const filtered = sittingFilterSize(filter) > 0;
+  const setFilter = (next: SittingFilter) => void navigate({ to: mode === 'practice' ? '/practice' : '/online', search: (previous: Record<string, unknown>) => withSittingFilter(previous, next), replace: true });
+  // The mode's Sittings the filters admit, worked out by the server, ten at a time, newest first (ADR-0042).
   const sittings = useInfiniteQuery({
-    queryKey: ['sittings', mode], enabled: ready, initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.readSittings(mode, { offset: pageParam }, signal),
+    queryKey: ['sittings', mode, sittingFilterParams(filter)], enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam, signal }) => api.readSittings(mode, { offset: pageParam, filter: sittingFilterParams(filter) }, signal),
     getNextPageParam: (last: Sittings) => last.offset + last.sittings.length < last.total ? last.offset + last.sittings.length : undefined,
   });
   const loadedSittings = useMemo(() => sittings.data && joinedPages(sittings.data.pages), [sittings.data]);
   const tables = sessions.data && savedRows(sessions.data.tables, mode);
-  const rows = sessions.data && loadedSittings && ledgerRows(sessions.data.tables, loadedSittings, mode, Date.now(), live);
+  const rows = sessions.data && loadedSittings && ledgerRows(sessions.data.tables, loadedSittings, mode, Date.now(), live, filtered);
+  // The Table filter offers every table with a Sitting, whatever the filters admit.
+  const tableChoices = sessions.data && loadedSittings ? savedRows(sessions.data.tables, mode).flatMap(row => row.kind !== 'unreadable' && loadedSittings.tableSessionIds.includes(row.tableSessionId) ? [{ tableSessionId: row.tableSessionId, label: `${row.name} · ${row.blinds}` }] : []) : [];
   const earlier = loadedSittings ? loadedSittings.total - loadedSittings.sittings.length : 0;
   const { displayName } = useDisplayName(), [awaitingName, setAwaitingName] = useState<CreateTableSessionRequest | null>(null);
   // Until the User decides, the form is open exactly when there is nothing to pick up instead.
@@ -65,7 +74,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sittings</h2>
       {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
-      {rows?.length === 0 && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
+      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} />}
+      {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
+      {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
       {!!rows?.length && <table className="ledger sittings-ledger">
         <thead><tr>
           <th scope="col" className="sittings-table-col">Table</th><th scope="col" className="sittings-blinds-col">Blinds</th><th scope="col" className="sittings-status-col">Status</th>
