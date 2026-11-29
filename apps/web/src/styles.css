@@ -1092,6 +1092,12 @@ fieldset.composer-field { display: block; }
 .sittings-hands { background: none; border: 0; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
 .sittings-hands.is-on { color: var(--gold); }
 .ledger-row.is-picked { background: var(--raised); }
+/* The hand filters (#140): each row counts its matching Hands, "3 / 14", and a Sitting with none is dimmed, not hidden. */
+.sittings-hands-of { font-size: .8rem; opacity: .8; }
+.ledger-row.is-no-match > * { opacity: .42; transition: opacity 150ms; }
+.ledger-row.is-no-match:hover > *, .ledger-row.is-no-match:focus-within > * { opacity: .85; }
+.hand-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 4px 2px 12px; border: 1px dashed var(--control-line); border-radius: 999px; color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.hand-chip .text-button { min-height: 0; padding: 3px 8px; font-size: .82rem; }
 .sittings-more { display: flex; justify-content: center; padding-top: 22px; }
 .sittings-more .small-button { gap: 10px; }
 
@@ -1186,6 +1192,17 @@ fieldset.composer-field { display: block; }
 .sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 .sheet-note { display: grid; justify-items: start; gap: 14px; padding: 26px 24px; color: var(--muted); font-size: .9rem; }
 .sheet-problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 24px; }
+/* The hand filters over the Hands they filter, the sheet's own count, and the note that they carry between Sittings. */
+.sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+.sheet-tools .sitting-pop:nth-child(n + 3) .sitting-pop-menu { left: auto; right: 0; transform-origin: top right; }
+.sheet-count { margin: 0; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.sheet-filter-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .78rem; }
+fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
+.hand-more { display: grid; gap: 14px; }
+.hand-more > .text-button { justify-self: start; }
+.hand-unit { padding-bottom: 9px; color: var(--muted); font-size: .8rem; }
+.sheet-decision.is-dimmed { opacity: .42; }
+.sheet-decision.is-dimmed:hover, .sheet-decision.is-dimmed:focus-visible { opacity: 1; }
 @media (max-width: 720px) {
   .sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
   .shell-scroller:has(.sittings-layout.has-sheet) { container-type: normal; }
@@ -1202,6 +1219,7 @@ fieldset.composer-field { display: block; }
   .sheet-hand > .sheet-result { grid-column: 2; grid-row: 1; }
   .sheet-hand-id { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
   .sheet-more, .sheet-problem { margin-inline: 16px; padding-inline: 0; }
+  .sheet-tools { padding: 12px 16px; }
 }
 .seat-glyph-felt { fill: var(--felt); stroke: #51826a; stroke-width: 1; }
 .seat-glyph-seat { fill: #7d9686; }

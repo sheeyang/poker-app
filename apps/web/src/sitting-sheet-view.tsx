@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SavedTable, TableMode } from '@poker/contracts';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, RequestFailure } from '@poker/client';
 import { Card } from './cards.js';
@@ -11,6 +11,8 @@ import { HistoryLink } from './table-history-screen.js';
 import type { LiveDetails } from './saved-tables.js';
 import type { LedgerRow } from './sittings-ledger.js';
 import { handRow, moreHands, sheetRow, type DecisionButton, type HandRow, type SittingRef } from './sitting-sheet.js';
+import { clearedHandFilter, handFilterParams, handFilterSize, matchCount, type HandFilter } from './hand-filters.js';
+import { HandFilterBar } from './hand-filter-bar.js';
 
 /** The ledger row that describes the open Sitting. */
 type SittingLedgerRow = Extract<LedgerRow, { row: 'sitting' }>;
@@ -47,7 +49,7 @@ function HandCards({ row, seen }: { row: HandRow; seen: number | undefined }) {
 function Decisions({ row, mode, tableSessionId, focus }: { row: HandRow; mode: TableMode; tableSessionId: string; focus: (decision: DecisionButton | undefined) => void }) {
   if (!row.decisions.length) return <span className="sheet-no-decision">{row.noDecision}</span>;
   return <ol className="sheet-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key} onPointerEnter={() => focus(decision)} onPointerLeave={() => focus(undefined)} onFocus={() => focus(decision)} onBlur={() => focus(undefined)}>
-    <HistoryLink className="sheet-decision" mode={mode} tableSessionId={tableSessionId} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}. Open the Replay at this decision`}>
+    <HistoryLink className={`sheet-decision${decision.dimmed ? ' is-dimmed' : ''}`} mode={mode} tableSessionId={tableSessionId} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}. Open the Replay at this decision`}>
       <abbr title={decision.title}>{decision.street}</abbr> {decision.action}
     </HistoryLink>
   </li>)}</ol>;
@@ -68,14 +70,19 @@ function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode: TableM
 
 /**
  * A Sitting opened beside the ledger (ADR-0042): its facts, the way back to its table (the latest Sitting only), Open
- * Table History, and its Hands, newest first, fifty at a time. Escape and the close button close it; on a phone it fills
- * the screen and "All Sittings" leads back to the ledger.
+ * Table History, the hand filters, and the Hands they admit, newest first, fifty at a time. The hand filters belong to the
+ * page, not the sheet: they stay set as another Sitting opens. Escape and the close button close it, unless the Escape
+ * closes a filter's menu; on a phone it fills the screen and "All Sittings" leads back to the ledger.
  */
-export function SittingSheet({ mode, sitting, saved, live, now, onClose }: { mode: TableMode; sitting: SittingRef; saved: readonly SavedTable[] | undefined; live?: LiveDetails; now: number; onClose: () => void }) {
+export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHandFilter, onClose }: {
+  mode: TableMode; sitting: SittingRef; saved: readonly SavedTable[] | undefined; live?: LiveDetails; now: number;
+  handFilter: HandFilter; onHandFilter: (filter: HandFilter) => void; onClose: () => void;
+}) {
   const { tableSessionId, number } = sitting;
+  const params = handFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
   const hands = useInfiniteQuery({
-    queryKey: ['sitting-hands', tableSessionId, number], initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.readSittingHands(tableSessionId, number, { offset: pageParam }, signal),
+    queryKey: ['sitting-hands', tableSessionId, number, params], initialPageParam: 0, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam, signal }) => api.readSittingHands(tableSessionId, number, { offset: pageParam, filter: params }, signal),
     getNextPageParam: last => last.offset + last.hands.length < last.total ? last.offset + last.hands.length : undefined,
   });
   const first = hands.data?.pages[0], loaded = hands.data?.pages.flatMap(page => page.hands) ?? [];
@@ -87,7 +94,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, onClose }: { mod
   // Opening a Sitting (the page keys the sheet by it) brings the heading into focus, so the keyboard lands in the sheet.
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose(); };
     addEventListener('keydown', close);
     return () => removeEventListener('keydown', close);
   }, [onClose]);
@@ -110,10 +117,16 @@ export function SittingSheet({ mode, sitting, saved, live, now, onClose }: { mod
         </div>
       </>}
     </header>
+    <div className="sheet-tools">
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} />
+      {first && <p className="sheet-count numeric" role="status">{matchCount(first.total, first.sitting.handCount)}</p>}
+      <p className="sheet-filter-note">These stay set as you move between Sittings; the ledger’s Hands column counts what matches.</p>
+    </div>
     {hands.isPending && <div className="sheet-loading" role="status" aria-label="Loading the Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
     {hands.isError && !hands.isFetchNextPageError && (missing
       ? <div className="sheet-note"><p>This Sitting isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to the ledger</button></div>
       : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Sitting’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
+    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter(clearedHandFilter())}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       <tbody>{rows.map(hand => <HandRowView key={hand.key} row={hand} mode={mode} tableSessionId={tableSessionId} />)}</tbody>

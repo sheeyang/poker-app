@@ -20,6 +20,8 @@ import { usePageTitle, useShell } from './app-shell.js';
 import { CurrentTableRefusal } from './current-table-refusal.js';
 import { HistoryLink } from './table-history-screen.js';
 import { SittingSheet } from './sitting-sheet-view.js';
+import { HandFilterChip } from './hand-filter-bar.js';
+import { clearedHandFilter, handFilterOfSearch, handFilterParams, withHandFilter, type HandFilter } from './hand-filters.js';
 import { openedSitting, sheetOfSearch, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
 import { usePresentation } from './use-presentation.js';
 
@@ -44,10 +46,14 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const filter = useMemo(() => sittingFilterOfSearch(search), [search]);
   const filtered = sittingFilterSize(filter) > 0;
   const setFilter = (next: SittingFilter) => void navigate({ to: mode === 'practice' ? '/practice' : '/online', search: (previous: Record<string, unknown>) => withSittingFilter(previous, next), replace: true });
+  // The hand filters are set in the sheet but belong to the page: they stay as another Sitting opens, and every row counts what they admit.
+  const handFilter = useMemo(() => handFilterOfSearch(search), [search]);
+  const setHandFilter = (next: HandFilter) => void navigate({ to: mode === 'practice' ? '/practice' : '/online', search: (previous: Record<string, unknown>) => withHandFilter(previous, next), replace: true });
+  const params = { ...sittingFilterParams(filter), ...handFilterParams(handFilter) };
   // The mode's Sittings the filters admit, worked out by the server, ten at a time, newest first (ADR-0042).
   const sittings = useInfiniteQuery({
-    queryKey: ['sittings', mode, sittingFilterParams(filter)], enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
-    queryFn: ({ pageParam, signal }) => api.readSittings(mode, { offset: pageParam, filter: sittingFilterParams(filter) }, signal),
+    queryKey: ['sittings', mode, params], enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam, signal }) => api.readSittings(mode, { offset: pageParam, filter: params }, signal),
     getNextPageParam: (last: Sittings) => last.offset + last.sittings.length < last.total ? last.offset + last.sittings.length : undefined,
   });
   const loadedSittings = useMemo(() => sittings.data && joinedPages(sittings.data.pages), [sittings.data]);
@@ -82,7 +88,8 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sittings</h2>
       {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
-      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} />}
+      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
+        handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter(clearedHandFilter())} />} />}
       {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
       {!!rows?.length && <table className="ledger sittings-ledger">
@@ -100,7 +107,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
-  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} onClose={closeSitting} />}
+  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} handFilter={handFilter} onHandFilter={setHandFilter} onClose={closeSitting} />}
   </div>;
 }
 
@@ -151,12 +158,14 @@ function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; r
   // Where today's saved-tables row had its Table History link: Hands opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
   const hands = <button type="button" className={`ledger-history sittings-hands${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Hands: ${name}, ${row.sitting}, ${blinds} blinds`}
     onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="cards" size={15} /><span>Hands</span></button>;
-  return <tr className={`ledger-row is-${seated ? 'seated' : kind}${opened ? ' is-picked' : ''}`}>
+  // Under the hand filters: "3 / 14", the total quieter; a Sitting with no matching Hand is dimmed, not hidden.
+  const [matching, of] = row.hands.split(' / ');
+  return <tr className={`ledger-row is-${seated ? 'seated' : kind}${opened ? ' is-picked' : ''}${row.noMatch ? ' is-no-match' : ''}`}>
     <th scope="row"><span className="ledger-name">{glyph}<RowLink mode={mode} row={row}><span className="sittings-name">{name}</span><span className="sittings-number-label">{row.sitting}</span></RowLink></span></th>
     {blindsCell}
     <td><LedgerStatus row={row} /></td>
     <td className="sittings-played numeric" title={played}>{row.played.day}<span className="sittings-span">, {row.played.span}</span></td>
-    <td className="numeric sittings-number sittings-hands">{row.hands}</td>
+    <td className="numeric sittings-number sittings-hands">{matching}{of && <span className="sittings-hands-of"> / {of}</span>}</td>
     <td className="numeric sittings-number sittings-result">{row.result}</td>
     <td className={`ledger-action${row.actionShows === 'always' ? '' : ' is-quiet'}`}>{hands}{actionText}</td>
   </tr>;
