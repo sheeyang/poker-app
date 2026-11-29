@@ -12,6 +12,7 @@ import { MySettings } from './my-settings.js';
 import { OverlayScroll } from './overlay-scroll.js';
 import { CurrentTableBanner } from './current-table-banner.js';
 import type { UserChannelListener } from './request-progress.js';
+import { readAgainAfterHandCompleted, readAgainAfterReconnect } from './live-sittings.js';
 
 type TableConsumers = Pick<LiveConsumers, 'onReady' | 'onAnalysisUpdate'>;
 interface Shell {
@@ -73,7 +74,13 @@ export function AppShell() {
       void queryClient.invalidateQueries({ queryKey: ['table-sessions'] });
       setNotice(ended.closed ? 'That table closed, so you are no longer at it.' : 'You are no longer at that table.');
     },
-    onReady: lifecycle => { consumers.current?.onReady?.(lifecycle); for (const listener of requestListeners.current) listener.ready(); },
+    onReady: lifecycle => {
+      consumers.current?.onReady?.(lifecycle); for (const listener of requestListeners.current) listener.ready();
+      // Hands may have completed while the user channel was down, unheard: the Sitting reads are read again.
+      if (lifecycle.reconnected) void queryClient.invalidateQueries({ predicate: query => readAgainAfterReconnect(query.queryKey) });
+    },
+    // A Hand the User was dealt into completed: the ledger row, an open sheet and Find hands of that mode read again (they keep showing what they have meanwhile).
+    onHandCompleted: update => { const readAgain = readAgainAfterHandCompleted(update); void queryClient.invalidateQueries({ predicate: query => readAgain(query.queryKey) }); },
     // A table summary's notice is also the followed request's: the table's own analysis resources hear it as before.
     onAnalysisUpdate: (update, lifecycle) => { consumers.current?.onAnalysisUpdate?.(update, lifecycle); for (const listener of requestListeners.current) listener.notice(update); },
     onProgress: update => { for (const listener of requestListeners.current) listener.progress(update); },

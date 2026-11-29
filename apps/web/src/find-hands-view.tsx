@@ -12,6 +12,7 @@ import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle, moreFoun
 import type { SittingRef } from './sitting-sheet.js';
 import { scoredDecisions } from './sitting-summaries.js';
 import { HandRowView, useSheetKeys } from './sitting-sheet-view.js';
+import { foundHandsKey } from './live-sittings.js';
 
 /**
  * Find hands (ADR-0042) beside the ledger: every Hand of the Sittings the ledger lists, newest first and grouped under the
@@ -28,7 +29,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
 }) {
   const params = { ...sittingParams, ...handFilterParams(handFilter) }, filtered = handFilterSize(handFilter) > 0;
   const found = useInfiniteQuery({
-    queryKey: ['found-hands', mode, params], initialPageParam: 0, placeholderData: keepPreviousData,
+    queryKey: foundHandsKey(mode, params), initialPageParam: 0, placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) => api.readFoundHands(mode, { offset: pageParam, filter: params }, signal),
     getNextPageParam: last => last.offset + last.groups.reduce((count, group) => count + group.hands.length, 0) < last.total ? last.offset + last.groups.reduce((count, group) => count + group.hands.length, 0) : undefined,
   });
