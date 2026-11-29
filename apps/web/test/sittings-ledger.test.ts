@@ -15,12 +15,12 @@ describe('the ledger of Sittings', () => {
     const rows = ledgerRows([saved('p', 'practice')], list('practice', [sitting('p', 2, { latest: true }), sitting('p', 1)]), 'practice', now);
     expect(rows).toEqual([
       {
-        row: 'sitting', key: 'p/2', kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 2', blinds: '10 / 20',
+        row: 'sitting', key: 'p/2', number: 2, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 2', blinds: '10 / 20',
         latest: true, status: 'Practice', action: 'Continue', actionShows: 'always', label: 'Continue: 6-max Hold’em, Sitting 2, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
       {
-        row: 'sitting', key: 'p/1', kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 1', blinds: '10 / 20',
+        row: 'sitting', key: 'p/1', number: 1, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 1', blinds: '10 / 20',
         latest: false, action: 'Continue', actionShows: 'on-hover-or-focus', label: 'Continue: 6-max Hold’em, Sitting 1, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
