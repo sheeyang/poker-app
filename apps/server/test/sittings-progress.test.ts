@@ -2,15 +2,15 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryBreakdown, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type OverallHistorySummary, type OverallHistoryUpdate, type ProgressUpdate, type ScoredOverallHistory, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type SittingBreakdown, type Sittings, type SittingsScoreAnalysis, type SittingsSummary, type OverallHistoryUpdate, type ProgressUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
-// Overall History on the user channel (ADR-0026, ADR-0041): a pending request's count travels as `progress`, at most
-// once a second per User, and each summary and score-filtered list publishes its completion or failure. Every
+// Sittings on the user channel (ADR-0026, ADR-0042): a pending request's count travels as `progress`, at most
+// once a second per User, and each summary and score analysis publishes its completion or failure. Every
 // Presentation Phase ends at once; only the spacing of `progress` messages waits for the clock, which the tests move.
 const clock = new InstantClock();
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -88,18 +88,22 @@ async function fixture() {
     await playerAct(t, { type: 'fold' });
   }
   const configure = async (cookie: string, referenceStrategy: StrategyDescriptor) => expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { ...defaultTrainerConfiguration, referenceStrategy } }) })).status).toBe(200);
-  async function summarize(cookie: string, filter: HistoryFilter = {}, breakdown?: HistoryBreakdown): Promise<OverallHistorySummary> {
-    const response = await post('/overall-history/summaries', cookie, { filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}) });
+  async function summarize(cookie: string, filter: HistoryFilter = {}, breakdown?: SittingBreakdown): Promise<SittingsSummary> {
+    const response = await post('/sittings/summaries', cookie, { mode: 'practice', filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}) });
     expect(response.status).toBe(200);
     return response.json();
   }
-  async function ask(cookie: string, filter: HistoryFilter): Promise<ScoredOverallHistory> {
-    const response = await post('/overall-history/scored', cookie, { filter: historyFilterParams(filter) });
+  /** The Practice ledger under `filter`: a score range in it starts the score analysis the read waits on, whose state it reports. */
+  const filters = new Map<string, HistoryFilter>();
+  async function ask(cookie: string, filter: HistoryFilter): Promise<SittingsScoreAnalysis> {
+    const response = await get('/sittings?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
     expect(response.status).toBe(200);
-    return response.json();
+    const { scoreAnalysis } = await response.json() as Sittings;
+    filters.set(scoreAnalysis!.requestId, filter);
+    return scoreAnalysis!;
   }
-  const summary = async (cookie: string, requestId: string): Promise<OverallHistorySummary> => (await get('/overall-history/summaries/' + requestId, cookie)).json();
-  const scored = async (cookie: string, requestId: string): Promise<ScoredOverallHistory> => (await get('/overall-history/scored/' + requestId, cookie)).json();
+  const summary = async (cookie: string, requestId: string): Promise<SittingsSummary> => (await get('/sittings/summaries/' + requestId, cookie)).json();
+  const scored = async (cookie: string, requestId: string): Promise<SittingsScoreAnalysis> => ask(cookie, filters.get(requestId)!);
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
   const waiting = () => evaluations.filter(evaluation => !evaluation.answered && evaluation.descriptor.policy.id === highestProbabilityPlayingStrategy.policy.id);
   /** Answers one held evaluation, once one is waiting. */
@@ -108,8 +112,8 @@ async function fixture() {
     answer(waiting()[0]!);
   }
   return { base, guest, practice, checkDown, foldPreflop, configure, summarize, ask, summary, scored, idle, answerOne,
-    summaryRetry: (cookie: string, requestId: string) => post('/overall-history/summaries/' + requestId + '/retry', cookie, {}),
-    scoredRetry: (cookie: string, requestId: string) => post('/overall-history/scored/' + requestId + '/retry', cookie, {}),
+    summaryRetry: (cookie: string, requestId: string) => post('/sittings/summaries/' + requestId + '/retry', cookie, {}),
+    scoredRetry: (cookie: string, requestId: string) => post('/sittings/score-analyses/' + requestId + '/retry', cookie, {}),
     hold() { holding = true; },
     release() { holding = false; for (const evaluation of evaluations) if (!evaluation.answered) answer(evaluation); },
     fail(count: number) { failing = count; },
@@ -154,7 +158,7 @@ test('a User hears at most one progress message a second, each with the latest c
   const cookie = await fiveDecisions();
   const tab = await listen(cookie);
   f.hold();
-  let whole: OverallHistorySummary, preflop: OverallHistorySummary, list: ScoredOverallHistory;
+  let whole: SittingsSummary, preflop: SittingsSummary, list: SittingsScoreAnalysis;
   try {
     whole = await f.summarize(cookie); preflop = await f.summarize(cookie, { street: ['preflop'] });
     list = await f.ask(cookie, { decisionScore: { min: 0.5 } });
@@ -166,8 +170,8 @@ test('a User hears at most one progress message a second, each with the latest c
     const latest = async () => {
       const [w, p, l] = [await f.summary(cookie, whole.requestId), await f.summary(cookie, preflop.requestId), await f.scored(cookie, list.requestId)];
       return Object.fromEntries([
-        ...[w, p].filter(each => each.summary.status === 'pending').map(each => [each.requestId, ['overall-history-summary', each.summary.progress.succeeded, each.summary.progress.total]]),
-        ...l.status === 'pending' ? [[l.requestId, ['overall-history-scored', l.progress.succeeded, l.progress.total]]] : [],
+        ...[w, p].filter(each => each.summary.status === 'pending').map(each => [each.requestId, ['sittings-summary', each.summary.progress.succeeded, each.summary.progress.total]]),
+        ...l.status === 'pending' ? [[l.requestId, ['sittings-scored', l.progress.succeeded, l.progress.total]]] : [],
       ]);
     };
     // The first analysis to finish is told at once, with every pending request's count.
@@ -177,8 +181,8 @@ test('a User hears at most one progress message a second, each with the latest c
     expect(Object.keys(first).sort()).toEqual(['progress', 'type']);
     for (const entry of first.progress) expect(Object.keys(entry).sort()).toEqual(['requestId', 'resource', 'succeeded', 'total']);
     expect(counts(first)).toEqual(await latest());
-    expect(counts(first)[whole.requestId]).toEqual(['overall-history-summary', 1, 5]);
-    expect(counts(first)[list.requestId]).toEqual(['overall-history-scored', 1, 5]);
+    expect(counts(first)[whole.requestId]).toEqual(['sittings-summary', 1, 5]);
+    expect(counts(first)[list.requestId]).toEqual(['sittings-scored', 1, 5]);
     // Two more finish within the second: both wait for it to end, and go together.
     await f.answerOne();
     await expect.poll(async () => (await f.summary(cookie, whole.requestId)).summary.progress.succeeded).toBe(2);
@@ -192,7 +196,7 @@ test('a User hears at most one progress message a second, each with the latest c
     clock.advance(1);
     await expect.poll(() => tab.progress().length).toBe(2);
     expect(counts(tab.progress()[1]!)).toEqual(await latest());
-    expect(counts(tab.progress()[1]!)[whole.requestId]).toEqual(['overall-history-summary', 3, 5]);
+    expect(counts(tab.progress()[1]!)[whole.requestId]).toEqual(['sittings-summary', 3, 5]);
     // A second without any analysis finishing sends nothing.
     clock.advance(1000);
     await pause();
@@ -200,7 +204,7 @@ test('a User hears at most one progress message a second, each with the latest c
     // The next goes out at once, more than a second after the last.
     await f.answerOne();
     await expect.poll(() => tab.progress().length).toBe(3);
-    expect(counts(tab.progress()[2]!)[whole.requestId]).toEqual(['overall-history-summary', 4, 5]);
+    expect(counts(tab.progress()[2]!)[whole.requestId]).toEqual(['sittings-summary', 4, 5]);
     // Each request's counts rose as its analyses finished, and none ever fell.
     for (const requestId of [whole.requestId, preflop.requestId, list.requestId]) {
       const seen = tab.progress().flatMap(message => message.progress.filter(entry => entry.requestId === requestId).map(entry => entry.succeeded));
@@ -229,18 +233,18 @@ test('every summary of a request, a bucket\'s included, and every score-filtered
   // A breakdown by street: the whole set's summary and four buckets', each telling of its completion.
   const byStreet = await f.summarize(cookie, {}, 'street');
   await expect.poll(() => noticesOf(byStreet.requestId).length).toBe(5);
-  expect(noticesOf(byStreet.requestId).every(notice => notice.resource === 'overall-history-summary' && notice.status === 'complete' && notice.attemptId === byStreet.attemptId)).toBe(true);
+  expect(noticesOf(byStreet.requestId).every(notice => notice.resource === 'sittings-summary' && notice.status === 'complete' && notice.attemptId === byStreet.attemptId)).toBe(true);
   const read = await f.summary(cookie, byStreet.requestId);
   expect([read.summary, ...read.buckets!.map(bucket => bucket.summary)].map(each => each.status)).toEqual(['complete', 'complete', 'complete', 'complete', 'complete']);
   expect(Object.keys(noticesOf(byStreet.requestId)[0]!).sort()).toEqual(['attemptId', 'requestId', 'resource', 'status', 'type']);
   // A score range that admits nothing leaves the summary empty: that is its completion too.
   const none = await f.summarize(cookie, { decisionScore: { min: 0.2, max: 0.8 } });
-  await expect.poll(() => noticesOf(none.requestId)).toEqual([{ type: 'overall-history-update', resource: 'overall-history-summary', requestId: none.requestId, attemptId: none.attemptId, status: 'complete' }]);
+  await expect.poll(() => noticesOf(none.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-summary', requestId: none.requestId, attemptId: none.attemptId, status: 'complete' }]);
   expect((await f.summary(cookie, none.requestId)).summary.status).toBe('empty');
   // The score-filtered list.
   const list = await f.ask(cookie, { decisionScore: { min: 0.5 } });
-  await expect.poll(() => noticesOf(list.requestId)).toEqual([{ type: 'overall-history-update', resource: 'overall-history-scored', requestId: list.requestId, attemptId: list.attemptId, status: 'complete' }]);
-  expect(await f.scored(cookie, list.requestId)).toMatchObject({ status: 'complete', total: 4 });
+  await expect.poll(() => noticesOf(list.requestId)).toEqual([{ type: 'overall-history-update', resource: 'sittings-scored', requestId: list.requestId, attemptId: list.attemptId, status: 'complete' }]);
+  expect(await f.scored(cookie, list.requestId)).toMatchObject({ status: 'complete' });
 
   // Failures, then each Retry's completion, under a Strategy nothing has been analyzed with yet.
   await f.configure(cookie, baselinePlayingStrategy);
@@ -249,7 +253,7 @@ test('every summary of a request, a bucket\'s included, and every score-filtered
   await expect.poll(() => noticesOf(failing.requestId).map(notice => notice.status)).toEqual(['error']);
   expect((await f.summary(cookie, failing.requestId)).summary.status).toBe('error');
   await f.idle();
-  const retried: OverallHistorySummary = await (await f.summaryRetry(cookie, failing.requestId)).json();
+  const retried: SittingsSummary = await (await f.summaryRetry(cookie, failing.requestId)).json();
   expect(retried.attemptId).not.toBe(failing.attemptId);
   await expect.poll(() => noticesOf(failing.requestId).map(notice => [notice.status, notice.attemptId])).toEqual([['error', failing.attemptId], ['complete', retried.attemptId]]);
   expect((await f.summary(cookie, failing.requestId)).summary.status).toBe('complete');
@@ -260,9 +264,9 @@ test('every summary of a request, a bucket\'s included, and every score-filtered
   await expect.poll(() => noticesOf(failingList.requestId).map(notice => notice.status)).toEqual(['error']);
   expect((await f.scored(cookie, failingList.requestId)).status).toBe('error');
   await f.idle();
-  const retriedList: ScoredOverallHistory = await (await f.scoredRetry(cookie, failingList.requestId)).json();
-  await expect.poll(() => noticesOf(failingList.requestId).map(notice => [notice.resource, notice.status, notice.attemptId])).toEqual([['overall-history-scored', 'error', failingList.attemptId], ['overall-history-scored', 'complete', retriedList.attemptId]]);
-  expect(await f.scored(cookie, failingList.requestId)).toMatchObject({ status: 'complete', total: 1 });
+  const retriedList: SittingsScoreAnalysis = await (await f.scoredRetry(cookie, failingList.requestId)).json();
+  await expect.poll(() => noticesOf(failingList.requestId).map(notice => [notice.resource, notice.status, notice.attemptId])).toEqual([['sittings-scored', 'error', failingList.attemptId], ['sittings-scored', 'complete', retriedList.attemptId]]);
+  expect(await f.scored(cookie, failingList.requestId)).toMatchObject({ status: 'complete' });
 });
 
 test("a User's connections receive progress and notices for their own requests only, never another User's", async () => {

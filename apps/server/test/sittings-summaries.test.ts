@@ -255,3 +255,44 @@ test("a Sittings summary is only its User's, and a request names a mode, a filte
     expect((await fetch(f.base + '/api/sittings/summaries', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) })).status).toBe(400);
   await finished(cookie, asked);
 });
+
+test("a large summary never has more than 8 history-analysis jobs outstanding for its User, while another User's summary proceeds, and both complete", async () => {
+  // Enough running slots that every submitted job runs at once, so the jobs waiting on the fake Strategy are all the outstanding ones.
+  const g = await fixture(32);
+  fixtures.push(g);
+  const heavy = await g.guest('Ann'), light = await g.guest('Ben');
+  // The smallest sets past the cap: two checked-down Hands (4 decisions each) and a preflop fold make 9 decisions.
+  const tables = [await g.practice(heavy), await g.practice(heavy)];
+  const other = await g.practice(light);
+  await Promise.all([
+    (async () => { await g.checkDown(tables[0]!); await g.checkDown(tables[0]!); })(),
+    g.foldPreflop(tables[1]!),
+    (async () => { await g.checkDown(other); await g.checkDown(other); await g.foldPreflop(other); })(),
+  ]);
+  await g.idle();
+  await g.configure(heavy, highestProbabilityPlayingStrategy);
+  await g.configure(light, highestProbabilityPlayingStrategy);
+  g.hold();
+  const large = await g.summarize(heavy);
+  expect(large.summary).toMatchObject({ status: 'pending', decisionCount: 9, progress: { succeeded: 0, total: 9 } });
+  const small = await g.summarize(light);
+  expect(small.summary).toMatchObject({ status: 'pending', decisionCount: 9 });
+  const of = (userTables: { player: string }[]) => () => g.waiting(highestProbabilityPlayingStrategy).filter(evaluation => userTables.some(t => t.player === evaluation.view.state.actorId)).length;
+  await expect.poll(of(tables)).toBe(8);
+  await expect.poll(of([other])).toBe(8);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(of(tables)()).toBe(8);
+  // As jobs finish, the rest of the set goes in, never past the bound.
+  for (let round = 0; round < 3; round++) {
+    g.answer(g.waiting(highestProbabilityPlayingStrategy).find(evaluation => tables.some(t => t.player === evaluation.view.state.actorId))!);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(of(tables)()).toBeLessThanOrEqual(8);
+    // The ninth job goes in as the first one finishes, back to exactly 8 outstanding.
+    if (round === 0) await expect.poll(of(tables)).toBe(8);
+  }
+  g.release();
+  await finished(heavy, large, g);
+  await finished(light, small, g);
+  // Eight decisions scoring 1 and the fold scoring 0.
+  expect((await g.current(heavy, large.requestId)).summary).toMatchObject({ progress: { succeeded: 9, total: 9 }, averages: { decisionScore: expect.closeTo(8 / 9, 12), actionRankScore: expect.closeTo(8 / 9, 12) } });
+});

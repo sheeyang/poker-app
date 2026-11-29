@@ -42,8 +42,6 @@ test('a retry for a request ID that is not UUID-shaped is 404 before its body is
   await nameGuest(base, cookie, 'Ada');
   const table = randomUUID(), notAnId = 'not-a-request-id';
   const retries = [
-    `/api/overall-history/scored/${notAnId}/retry`,
-    `/api/overall-history/summaries/${notAnId}/retry`,
     `/api/table-sessions/${table}/summaries/${notAnId}/retry`,
     `/api/table-sessions/${table}/analysis/${notAnId}/retry`,
   ];
@@ -64,4 +62,23 @@ test('a player’s accepted mutation is remembered under a fingerprint whose sou
   const { rows } = await administration.query(`SELECT fingerprint FROM "${schema}".processed_requests WHERE table_session_id = $1 AND request_id = $2`, [id, requestId]);
   const expected = createHash('sha256').update('poker-mutation-v1:' + canonical({ source: 'player', kind: 'seat-participant', contents })).digest('hex');
   expect(rows).toEqual([{ fingerprint: expected }]);
+});
+
+test('the Overall History endpoints are gone: each is not found, for a Guest who has opened the Trainer (ADR-0042)', async () => {
+  const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!;
+  await nameGuest(base, cookie, 'Cy');
+  const request = randomUUID();
+  const gone = [
+    ['GET', '/api/overall-history'],
+    ['POST', '/api/overall-history/summaries'],
+    ['GET', `/api/overall-history/summaries/${request}`],
+    ['POST', `/api/overall-history/summaries/${request}/retry`],
+    ['POST', '/api/overall-history/scored'],
+    ['GET', `/api/overall-history/scored/${request}`],
+    ['POST', `/api/overall-history/scored/${request}/retry`],
+  ] as const;
+  for (const [method, path] of gone) {
+    const refused = await send(method, path, cookie);
+    expect({ method, path, status: refused.status }).toEqual({ method, path, status: 404 });
+  }
 });

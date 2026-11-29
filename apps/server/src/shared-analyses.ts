@@ -69,9 +69,9 @@ export const scoresOfMember = (member: SharedAnalysis): ScoreAverages | undefine
  * The analyses every Score Summary shares: one coordinator over the application's existing runner, so a decision that
  * more than one request needs is analyzed once. A table's summaries from play are admitted under this coordinator's
  * own small bound as `summary-analysis`. A summary from history, Table History's (a compared Strategy's and a former
- * Participant's included) and every Overall History summary, has its analyses submitted at once as the User's
+ * Participant's included) and every Sittings summary, has its analyses submitted at once as the User's
  * `history-analysis`, whose per-User bound (`history`) holds back the rest of a large set without a capacity
- * error, so its progress covers the whole set. The table summaries, the Overall History summaries and the
+ * error, so its progress covers the whole set. The table summaries, the Sittings summaries and the
  * score-filtered list are built on it. Each entry keeps a running total of its succeeded members, moved as each one
  * settles, which its owner hears of (`Owner.progress`) and every count is read from.
  */
