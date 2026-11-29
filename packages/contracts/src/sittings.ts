@@ -1,4 +1,4 @@
-import type { ChipAmount, Stakes, TableMode, TableSessionId } from './index.js';
+import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, Street, TableMode, TableSessionId } from './index.js';
 
 /**
  * Sittings (ADR-0042): a User's history on the Practice and Online pages, grouped by when and where they played. A
@@ -46,3 +46,51 @@ export interface Sittings {
 }
 /** How many Sittings the ledger shows at a time. */
 export const sittingsPageSize = 10;
+
+/** How many Hands a Sitting's sheet reads at a time. */
+export const sittingHandsPageSize = 50;
+
+/** One of the viewer's own decisions in a Hand of a Sitting. Opening it is `step` of its Hand's Replay (`/history/{handId}`). */
+export interface SittingDecision {
+  readonly decisionId: DecisionId;
+  /** The Replay Step the decision opens at: `decision-N`. */
+  readonly step: string;
+  readonly street: Street;
+  readonly action: ConcreteAction;
+  /** The pot as faced, in chips and in big blinds at the table's big blind. */
+  readonly pot: ChipAmount;
+  readonly potBigBlinds: number;
+}
+
+/**
+ * One Hand of a Sitting, as its sheet lists it: a Hand the viewer was dealt into, with a Hand in which they made no
+ * decision (a walk) listed too, its `decisions` empty. The cards are the viewer's own hole cards and the Hand's final
+ * board; a decision's street says how much of the board was out when they decided.
+ */
+export interface SittingHand {
+  readonly handId: HandId;
+  /** The table-wide Hand number. */
+  readonly handNumber: number;
+  readonly completedAt: number;
+  readonly position: Position;
+  readonly holeCards: readonly Card[];
+  readonly board: readonly Card[];
+  /** Every decision of the viewer's in the Hand, in the order they made them. */
+  readonly decisions: readonly SittingDecision[];
+  /** The viewer's net result in the Hand, in chips (`TableHistoryHand.viewerNet`). */
+  readonly net: ChipAmount;
+}
+
+/**
+ * `GET /api/table-sessions/{id}/sittings/{number}/hands`: a page (`limit`, 1–50, default `sittingHandsPageSize`; `offset`)
+ * of one of the User's Sittings' Hands, the most recently completed first. Anyone who was ever a Participant reads
+ * their own Sittings there; a Sitting that is not the User's, or that does not exist, is `not-found`.
+ */
+export interface SittingHands {
+  /** The Sitting, as the ledger lists it: its facts and totals cover every Hand, whatever the page. */
+  readonly sitting: Sitting;
+  /** How many Hands it lists, over every page. */
+  readonly total: number;
+  readonly offset: number;
+  readonly hands: readonly SittingHand[];
+}

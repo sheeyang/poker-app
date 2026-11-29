@@ -17,7 +17,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest } from '@poker/contracts';
+import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, sittingHandsPageSize, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest } from '@poker/contracts';
 import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
@@ -390,6 +390,22 @@ export async function createServer(options: ServerOptions) {
     try { return await sittings.readSittings(userId, mode, page); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your Sittings could not be read. Try again.' } });
+    }
+  });
+  /**
+   * One Sitting's Hands (ADR-0042), the most recently completed first, paged by `limit` (1–50, default fifty) and `offset`.
+   * The Sitting is named by its table and its number there, as the Sittings list gives them. Whoever was ever a
+   * Participant at the table reads their own; any other table or Sitting is `not-found`.
+   */
+  app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/table-sessions/:id/sittings/:number/hands', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This Sitting is unavailable to this local identity.' } });
+    if (!tableSessionIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
+    const page = { limit: count(request.query.limit, sittingHandsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    try { return (await sittings.readSittingHands(userId, request.params.id, Number(request.params.number), page)) ?? notFound(); }
+    catch (error) {
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Sitting could not be read. Try again.' } });
     }
   });
   /**

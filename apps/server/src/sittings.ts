@@ -1,7 +1,7 @@
-import type { Sitting, Sittings, TableMode } from '@poker/contracts';
-import { newestSittingsFirst, tableSittings } from '@poker/research';
+import type { Sitting, SittingHands, Sittings, TableMode } from '@poker/contracts';
+import { newestSittingsFirst, sittingHands, tableSittings } from '@poker/research';
 import { TableSessionRestorationError } from './mutations.js';
-import { completedHands, seatsAndStakes, type ReadableTable } from './readable-table.js';
+import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
 
 /** What the Sittings read uses: the User's tables of one mode, and how a User may read one. */
 export interface SittingsSources {
@@ -9,7 +9,7 @@ export interface SittingsSources {
   participationsIn(userId: string, mode: TableMode): Promise<readonly { readonly tableSessionId: string }[]>;
   readableTable(id: string, userId: string): Promise<ReadableTable | undefined>;
 }
-/** Which Sittings of the whole list to return. */
+/** Which items of the whole list to return. */
 export interface SittingsPage { readonly limit: number; readonly offset: number }
 
 /**
@@ -34,6 +34,19 @@ export function createSittings({ participationsIn, readableTable }: SittingsSour
     async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage): Promise<Sittings> {
       const sittings = await allSittings(userId, mode);
       return { mode, total: sittings.length, offset, sittings: sittings.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))] };
+    },
+    /**
+     * One of the User's Sittings and a page of its Hands, newest first. The table is read through `readableTable`, so only
+     * someone who has been a Participant there reads it, and only their own Hands; undefined when the table or the
+     * Sitting is not the User's to read.
+     */
+    async readSittingHands(userId: string, tableSessionId: string, number: number, { limit, offset }: SittingsPage): Promise<SittingHands | undefined> {
+      const table = await readableTable(tableSessionId, userId);
+      if (!table) return undefined;
+      const hands = completedHands(table), sitting = tableSittings(hands, table.participantId).find(candidate => candidate.number === number);
+      const listed = sittingHands(hands, historyViewer(table), number);
+      if (!sitting || !listed) return undefined;
+      return { sitting: { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate), ...sitting }, total: listed.length, offset, hands: listed.slice(offset, offset + limit) };
     },
   };
 }
