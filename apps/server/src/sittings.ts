@@ -1,4 +1,4 @@
-import type { HistoryFilter, Sitting, SittingHands, Sittings, TableMode } from '@poker/contracts';
+import type { FoundHands, FoundSittingHands, HistoryFilter, Sitting, SittingHands, Sittings, TableMode } from '@poker/contracts';
 import { newestSittingsFirst, sittingAdmitted, sittingHands, tableSittings } from '@poker/research';
 import { TableSessionRestorationError } from './mutations.js';
 import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
@@ -19,12 +19,20 @@ export interface SittingsPage { readonly limit: number; readonly offset: number 
  * A saved table whose record cannot be restored adds no Sitting: the saved-tables list shows it as unreadable.
  */
 export function createSittings({ participationsIn, readableTable }: SittingsSources) {
+  /** Every table of `mode` the User may read, with what a Sitting is worked out from; one that cannot be restored is skipped. */
+  async function readTables(userId: string, mode: TableMode) {
+    const tables: { readonly tableSessionId: string; readonly table: ReadableTable }[] = [];
+    for (const { tableSessionId } of await participationsIn(userId, mode)) {
+      try {
+        const table = await readableTable(tableSessionId, userId);
+        if (table) tables.push({ tableSessionId, table });
+      } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
+    }
+    return tables;
+  }
   async function allSittings(userId: string, mode: TableMode, filter: HistoryFilter): Promise<Sitting[]> {
     const sittings: Sitting[] = [];
-    for (const { tableSessionId } of await participationsIn(userId, mode)) {
-      let table: ReadableTable | undefined;
-      try { table = await readableTable(tableSessionId, userId); } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
-      if (!table) continue;
+    for (const { tableSessionId, table } of await readTables(userId, mode)) {
       const facts = { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) };
       for (const sitting of tableSittings(completedHands(table), historyViewer(table), filter)) sittings.push({ ...facts, ...sitting });
     }
@@ -49,6 +57,35 @@ export function createSittings({ participationsIn, readableTable }: SittingsSour
       const listed = sittingHands(hands, viewer, number, filter);
       if (!sitting || !listed) return undefined;
       return { sitting: { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate), ...sitting }, total: listed.length, offset, hands: listed.slice(offset, offset + limit) };
+    },
+    /**
+     * Find hands: the Hands of every Sitting `readSittings` lists under the same Sitting filters, newest first, grouped
+     * under their Sittings, a page of Hands (not Sittings). A Sitting's Hands are `sittingHands`', so the hand filters
+     * apply exactly as they do in a Sitting's own sheet.
+     */
+    async readFoundHands(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<FoundHands> {
+      const found: (FoundSittingHands & Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>)[] = [];
+      let listedSittings = 0;
+      for (const { tableSessionId, table } of await readTables(userId, mode)) {
+        const hands = completedHands(table), viewer = historyViewer(table), facts = { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) };
+        for (const sitting of tableSittings(hands, viewer, filter)) {
+          if (!sittingAdmitted({ tableSessionId, ...sitting }, filter)) continue;
+          listedSittings++;
+          const listed = sittingHands(hands, viewer, sitting.number, filter) ?? [];
+          if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableSessionId, number: sitting.number, endedAt: sitting.endedAt });
+        }
+      }
+      const ordered = newestSittingsFirst(found);
+      const total = ordered.reduce((count, group) => count + group.hands.length, 0);
+      const groups: FoundSittingHands[] = [];
+      let before = 0, room = limit;
+      for (const { sitting, hands } of ordered) {
+        const from = Math.max(0, offset - before), page = hands.slice(from, from + room);
+        before += hands.length;
+        if (page.length) { groups.push({ sitting, hands: page }); room -= page.length; }
+        if (room === 0) break;
+      }
+      return { mode, listedSittings, total, sittings: ordered.length, offset, groups };
     },
   };
 }
