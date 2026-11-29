@@ -71,15 +71,23 @@ export function viewerNet(entry: CompletedHand['entry'], participantId: Particip
 /** One of the viewer's Sittings at a table, as `tableSittings` works it out. */
 export type TableSitting = Omit<Sitting, 'tableSessionId' | 'mode' | 'seatCount' | 'stakes'>;
 /**
+ * The analysed scores of the viewer's decisions at one table, by Decision ID, once every analysis a score range waits on
+ * has succeeded. A decision without scores passes no score range.
+ */
+export type DecisionScores = (decisionId: DecisionId) => ScoreAverages | undefined;
+/** Whether `filter` holds a decision-level hand filter, its score ranges counting only once `scores` decides them. */
+const decisionLevel = (filter: HistoryFilter, scores: DecisionScores | undefined) => hasDecisionFilter(filter) || !!scores && hasScoreFilter(filter);
+/**
  * The viewer's Sittings at one table (ADR-0042): the completed Hands given (oldest first) that they were dealt into,
  * split wherever `sittingGapMs` or more passes between two consecutive ones, and numbered oldest first. Hands they were
  * not dealt into, while they had left or sat out, neither belong to a Sitting nor split one. The last is the latest.
+ * Each counts the Hands the hand filters admit (`admittedHand`), the score ranges only once `scores` is given.
  */
-export function tableSittings(hands: readonly CompletedHand[], viewer: HistoryViewer, filter: HistoryFilter = {}): TableSitting[] {
-  const runs = sittingRuns(hands, viewer.participantId), filtered = hasHandFilter(filter);
+export function tableSittings(hands: readonly CompletedHand[], viewer: HistoryViewer, filter: HistoryFilter = {}, scores?: DecisionScores): TableSitting[] {
+  const runs = sittingRuns(hands, viewer.participantId), filtered = hasHandFilter(filter) || decisionLevel(filter, scores);
   return runs.map((run, index) => ({
     number: index + 1, startedAt: run.startedAt, endedAt: run.endedAt, handCount: run.hands.length,
-    matchingHandCount: filtered ? runHands(run, viewer).filter(hand => admittedHand(hand, filter)).length : run.hands.length,
+    matchingHandCount: filtered ? runHands(run, viewer).filter(hand => admittedHand(hand, filter, scores)).length : run.hands.length,
     net: run.net, latest: index === runs.length - 1,
   }));
 }
@@ -97,31 +105,40 @@ function sittingRuns(hands: readonly CompletedHand[], participantId: Participant
 }
 /**
  * The Hands of the viewer's Sitting `number` at one table, as its sheet lists them: the Hands `tableSittings` counts,
- * every Hand they were dealt into (a walk included), that the hand filters of `filter` admit (`admittedHand`), the most
- * recently completed first. Undefined when the table has no such Sitting.
+ * every Hand they were dealt into (a walk included), that the hand filters of `filter` admit (`admittedHand`, the score
+ * ranges only once `scores` is given), the most recently completed first. Undefined when the table has no such Sitting.
  */
-export function sittingHands(hands: readonly CompletedHand[], viewer: HistoryViewer, number: number, filter: HistoryFilter = {}): SittingHand[] | undefined {
+export function sittingHands(hands: readonly CompletedHand[], viewer: HistoryViewer, number: number, filter: HistoryFilter = {}, scores?: DecisionScores): SittingHand[] | undefined {
   const run = sittingRuns(hands, viewer.participantId)[number - 1];
   if (!run) return undefined;
   const listed = runHands(run, viewer);
-  return hasHandFilter(filter) ? listed.flatMap(hand => admittedHand(hand, filter) ?? []) : listed;
+  return hasHandFilter(filter) || decisionLevel(filter, scores) ? listed.flatMap(hand => admittedHand(hand, filter, scores) ?? []) : listed;
 }
+/**
+ * The decisions a score range waits on in the Hands given, as `sittingHands` lists them without `scores`: every one
+ * that passes the other hand filters (`matches`), so that its analysis decides whether it passes the score ranges too.
+ */
+export const scoreCandidates = (hands: readonly SittingHand[]): DecisionId[] => hands.flatMap(hand => hand.decisions.flatMap(decision => decision.matches ? [decision.decisionId] : []));
 /**
  * A Hand as the hand filters of `filter` admit it (ADR-0042), or undefined when they don't: its Position must pass and,
  * if any decision-level filter (street, action, pot faced) is set, at least one of the viewer's decisions must pass them
- * all, so such a filter drops a Hand with no decision. Each decision says whether it passed (`matches`). The score ranges
- * and the Sitting filters are not hand filters here.
+ * all, so such a filter drops a Hand with no decision. Each decision says whether it passed (`matches`). The score
+ * ranges are decision-level filters too once `scores` decides them, and are ignored without it. The Sitting filters
+ * are not hand filters here.
  */
-export function admittedHand(hand: SittingHand, filter: HistoryFilter): SittingHand | undefined {
+export function admittedHand(hand: SittingHand, filter: HistoryFilter, scores?: DecisionScores): SittingHand | undefined {
   if (filter.position?.length && !filter.position.includes(hand.position)) return undefined;
-  if (!hasDecisionFilter(filter)) return hand;
-  const decisions = hand.decisions.map(decision => ({ ...decision, matches: decisionPasses(decision, filter) }));
+  if (!decisionLevel(filter, scores)) return hand;
+  const decisions = hand.decisions.map(decision => ({ ...decision, matches: decisionPasses(decision, filter, scores) }));
   return decisions.some(decision => decision.matches) ? { ...hand, decisions } : undefined;
 }
-const decisionPasses = (decision: SittingHand['decisions'][number], filter: HistoryFilter): boolean =>
+const decisionPasses = (decision: SittingHand['decisions'][number], filter: HistoryFilter, scores: DecisionScores | undefined): boolean =>
   (!filter.street?.length || filter.street.includes(decision.street))
   && (!filter.action?.length || filter.action.includes(decision.action.type))
-  && within(filter.pot, decision.potBigBlinds);
+  && within(filter.pot, decision.potBigBlinds)
+  && (!scores || !hasScoreFilter(filter) || scored(filter, scores(decision.decisionId)));
+/** Whether analysed scores pass the score ranges; a decision with none passes no range. */
+const scored = (filter: HistoryFilter, score: ScoreAverages | undefined) => !!score && matchesScoreFilter(filter, score);
 /** A Sitting's Hands as its sheet lists them, newest first, every decision matching. */
 function runHands(run: ReturnType<typeof sittingRuns>[number], viewer: HistoryViewer): SittingHand[] {
   const { participantId, stakes } = viewer;

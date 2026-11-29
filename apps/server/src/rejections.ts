@@ -16,6 +16,7 @@ export const unauthenticated = () => reject('unauthenticated', 'Open the Trainer
  * again. One per kind of request.
  */
 export const scoredRequestNotFound = () => reject('not-found', 'This transient request is unavailable. Ask for the filtered list again.');
+export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your Sittings again to ask for it.');
 export const overallSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new summary explicitly.');
 export const tableSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new snapshot explicitly.');
 export const analysisNotFound = () => reject('not-found', 'This analysis is unavailable.');

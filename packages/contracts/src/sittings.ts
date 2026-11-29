@@ -1,5 +1,5 @@
-import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
-import type { HistoryFilter, HistoryScoreSummary } from './overall-history.js';
+import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
+import type { HistoryFilter, HistoryScoreSummary, HistorySummaryProgress } from './overall-history.js';
 
 /**
  * Sittings (ADR-0042): a User's history on the Practice and Online pages, grouped by when and where they played. A
@@ -40,7 +40,9 @@ export interface Sitting {
  * `GET /api/sittings?mode=…`, optionally with the Sitting filters in the History filter's flat encoding
  * (`historyFilterParams`): `tables`, `windowFrom`/`windowTo` and `result`. They choose which Sittings are listed, before
  * paging; `total` and `hands` follow them, and `tableSessionIds` does not, so the Table filter always offers every table.
- * The hand filters, in the same encoding (`street`, `position`, `action`, `potMin`/`potMax`), list no fewer Sittings:
+ * The hand filters, in the same encoding (`street`, `position`, `action`, `potMin`/`potMax`, and the score ranges
+ * `decisionScoreMin`/`decisionScoreMax` and `actionRankScoreMin`/`actionRankScoreMax`, once their `scoreAnalysis` is
+ * complete), list no fewer Sittings:
  * each Sitting counts the Hands they admit (`matchingHandCount`) and `matchingHands` sums them.
  * One mode's Sittings for the User, newest first (the latest `endedAt` first), a page of
  * them (`limit`, 1–50, default `sittingsPageSize`; `offset`). Every table the User has ever been a Participant at
@@ -58,6 +60,11 @@ export interface Sittings {
   readonly sittings: readonly Sitting[];
   /** Every table of the mode with at least one Sitting, whatever the page and the filters: the others have no Hands yet. */
   readonly tableSessionIds: readonly TableSessionId[];
+  /**
+   * Only with a score range: how far the analysis of the listed Sittings' decisions the other filters admit has got.
+   * Until it is `complete` the counts follow the other filters alone.
+   */
+  readonly scoreAnalysis?: SittingsScoreAnalysis;
 }
 /** How many Sittings the ledger shows at a time. */
 export const sittingsPageSize = 10;
@@ -100,7 +107,8 @@ export interface SittingHand {
 
 /**
  * `GET /api/table-sessions/{id}/sittings/{number}/hands`, optionally with the hand filters in the History filter's flat
- * encoding (`street`, `position`, `action`, `potMin`/`potMax`; the Sitting filters and mode are ignored), lists the Hands
+ * encoding (`street`, `position`, `action`, `potMin`/`potMax`, and the score ranges once their `scoreAnalysis` is
+ * complete; the Sitting filters and mode are ignored), lists the Hands
  * they admit (`HandFilter`): a page (`limit`, 1–50, default `sittingHandsPageSize`; `offset`)
  * of one of the User's Sittings' Hands, the most recently completed first. Anyone who was ever a Participant reads
  * their own Sittings there; a Sitting that is not the User's, or that does not exist, is `not-found`.
@@ -112,7 +120,32 @@ export interface SittingHands {
   readonly total: number;
   readonly offset: number;
   readonly hands: readonly SittingHand[];
+  /**
+   * Only with a score range: how far the analysis of this Sitting's decisions the other filters admit has got. Until
+   * it is `complete` the Hands, their `matches` and the counts follow the other filters alone.
+   */
+  readonly scoreAnalysis?: SittingsScoreAnalysis;
 }
+
+/**
+ * The score ranges on the Sittings reads (ADR-0042, keeping ADR-0041's rule). A Decision Score or Action Rank Score
+ * range is decided by analysis under the User's Reference Strategy, so it narrows a read only once every analysis of
+ * the decisions the other filters admit there has succeeded. Until then the read answers under the other filters
+ * alone, reporting Analyzing (`pending`) with how many have succeeded, or Error once one has failed, kept until a Retry
+ * succeeds. Reading the same set again follows the same request: its count travels on the user channel (resource
+ * `sittings-scored`), which also carries its completion or failure notice, after which the client reads again.
+ * `POST /api/sittings/score-analyses/{requestId}/retry` asks again for its failed analyses only, and answers with this.
+ */
+export type SittingsScoreAnalysis = {
+  readonly requestId: string;
+  readonly attemptId: string;
+  readonly referenceStrategy: StrategyDescriptor;
+  /** How many of the decisions the other filters admit have been analysed, out of all of them. */
+  readonly progress: HistorySummaryProgress;
+} & (
+  | { readonly status: 'pending' | 'complete' }
+  | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
+);
 
 /**
  * The dimensions a Score Summary over Sittings can be broken down by, one at a time (ADR-0042): street, Position, the
@@ -168,10 +201,14 @@ export interface SittingsSummary {
 /**
  * The hand filters (ADR-0042): the part of the History filter that chooses which of a Sitting's Hands show. A Hand passes
  * when its Position passes and, if any decision-level filter (street, action, pot) is set, at least one of the viewer's
- * decisions passes them all; any decision-level filter drops a Hand with no decision. The score ranges join them in #141.
+ * decisions passes them all; any decision-level filter drops a Hand with no decision. The Decision Score and Action Rank
+ * Score ranges are decision-level too, but only once analysis has decided them (`SittingsScoreAnalysis`).
  */
-export type HandFilter = Pick<HistoryFilter, 'street' | 'position' | 'action' | 'pot'>;
-/** Whether a filter sets a decision-level hand filter, one a Hand passes only through a decision of the viewer's. */
+export type HandFilter = Pick<HistoryFilter, 'street' | 'position' | 'action' | 'pot' | 'decisionScore' | 'actionRankScore'>;
+/**
+ * Whether a filter sets a recorded-fact decision-level hand filter, one a Hand passes only through a decision of the
+ * viewer's. The score ranges are not recorded facts: they join only once analysis has decided them.
+ */
 export const hasDecisionFilter = (filter: HistoryFilter): boolean => !!filter.street?.length || !!filter.action?.length || filter.pot !== undefined;
 /** Whether a filter sets any hand filter. */
 export const hasHandFilter = (filter: HistoryFilter): boolean => !!filter.position?.length || hasDecisionFilter(filter);
