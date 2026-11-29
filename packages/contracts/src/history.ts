@@ -36,6 +36,12 @@ export interface TableHistoryOutcome {
 export interface TableHistoryHand extends TableHistoryHandHead, TableHistoryOutcome {
   /** Everyone dealt into the Hand, in seat order, with the hole cards the viewer may see. */
   readonly dealtIn: readonly TableHistoryParticipant[];
+  /**
+   * The viewer's net result, in chips, present exactly when they were dealt in: what the payouts gave them and the
+   * uncalled part of their bets that came back, less every chip they put in, antes and blinds included. Below zero when
+   * they lost chips. In big blinds it is worked out at the table's big blind.
+   */
+  readonly viewerNet?: ChipAmount;
 }
 /**
  * The Table History list: every completed Hand of the Table Session, oldest first. Anyone who has ever been a

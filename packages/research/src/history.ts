@@ -1,4 +1,4 @@
-import { hasScoreFilter, historyBreakdownValues, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
+import { hasScoreFilter, historyBreakdownValues, sittingGapMs, type Sitting, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
 import { decisionSituation } from './decision-facts.js';
 
 /**
@@ -41,16 +41,53 @@ export function tableHistoryHands(hands: readonly CompletedHand[], viewer: Histo
   return hands.map(({ entry, handNumber, completedAt }): TableHistoryHand => {
     const { result } = entry;
     const dealt = result.participants.filter(participant => participant.inHand).sort((a, b) => a.handSeat! - b.handSeat!);
+    const net = viewerNet(entry, viewer.participantId);
     return {
       handId: entry.handId, handNumber, completedAt,
       dealtIn: dealt.map(participant => ({ participantId: participant.participantId, name: viewer.names.get(participant.participantId) ?? '', ...(participant.holeCards ? { holeCards: [...participant.holeCards] } : {}) })),
-      viewerDealtIn: dealt.some(participant => participant.participantId === viewer.participantId),
+      viewerDealtIn: net !== undefined,
       board: [...result.board],
       showdown: dealt.filter(participant => !participant.folded).length > 1,
       payouts: (result.payouts ?? []).map(payout => ({ participantId: payout.participantId, amount: payout.amount })),
+      ...(net !== undefined ? { viewerNet: net } : {}),
     };
   });
 }
+
+const received = (transfers: readonly { readonly participantId: ParticipantId; readonly amount: ChipAmount }[] | undefined, participantId: ParticipantId) =>
+  (transfers ?? []).reduce((total, transfer) => total + (transfer.participantId === participantId ? transfer.amount : 0), 0);
+/**
+ * The viewer's net result in a completed Hand, in chips: the payouts they won and the uncalled part of their bets that
+ * came back, less every chip they put in. `undefined` when they were not dealt in.
+ */
+export function viewerNet(entry: CompletedHand['entry'], participantId: ParticipantId): ChipAmount | undefined {
+  const { result } = entry;
+  const own = result.participants.find(participant => participant.participantId === participantId && participant.inHand);
+  if (!own) return undefined;
+  return received(result.payouts, participantId) + received(result.returns, participantId) - (own.contribution ?? 0);
+}
+
+/** One of the viewer's Sittings at a table, as `tableSittings` works it out. */
+export type TableSitting = Omit<Sitting, 'tableSessionId' | 'mode' | 'seatCount' | 'stakes'>;
+/**
+ * The viewer's Sittings at one table (ADR-0042): the completed Hands given (oldest first) that they were dealt into,
+ * split wherever `sittingGapMs` or more passes between two consecutive ones, and numbered oldest first. Hands they were
+ * not dealt into, while they had left or sat out, neither belong to a Sitting nor split one. The last is the latest.
+ */
+export function tableSittings(hands: readonly CompletedHand[], participantId: ParticipantId): TableSitting[] {
+  const runs: { startedAt: number; endedAt: number; handCount: number; net: number }[] = [];
+  for (const { entry, completedAt } of hands) {
+    const net = viewerNet(entry, participantId);
+    if (net === undefined) continue;
+    const run = runs.at(-1);
+    if (run && completedAt - run.endedAt < sittingGapMs) { run.endedAt = completedAt; run.handCount++; run.net += net; }
+    else runs.push({ startedAt: completedAt, endedAt: completedAt, handCount: 1, net });
+  }
+  return runs.map((run, index) => ({ number: index + 1, ...run, latest: index === runs.length - 1 }));
+}
+/** Sittings in the ledger's order: the latest `endedAt` first; at the same time, by table, and the later Sitting first. */
+export const newestSittingsFirst = <T extends Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>>(sittings: readonly T[]): T[] =>
+  [...sittings].sort((a, b) => b.endedAt - a.endedAt || (a.tableSessionId < b.tableSessionId ? -1 : a.tableSessionId > b.tableSessionId ? 1 : 0) || b.number - a.number);
 
 /**
  * One completed Hand replayed for the viewer: the engine's Replay Steps as they may see them, with the Hand's number,

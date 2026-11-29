@@ -119,3 +119,9 @@ export async function participations(db: Database, userId: string): Promise<{ ta
   return db.select({ tableSessionId: tableMemberships.tableSessionId, participantId: tableMemberships.participantId }).from(tableMemberships)
     .where(eq(tableMemberships.userId, userId));
 }
+/** The User's `participations` at tables of one mode only, from the index and the stored mode: it loads nothing. */
+export async function participationsIn(db: Database, userId: string, mode: TableMode): Promise<{ tableSessionId: string; participantId: string }[]> {
+  return db.select({ tableSessionId: tableMemberships.tableSessionId, participantId: tableMemberships.participantId })
+    .from(tableMemberships).innerJoin(tableSessions, eq(tableSessions.id, tableMemberships.tableSessionId))
+    .where(and(eq(tableMemberships.userId, userId), sql`coalesce(${tableSessions.aggregate}->>'mode', ${legacyTableMode}) = ${mode}`));
+}
