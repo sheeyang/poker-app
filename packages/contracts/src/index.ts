@@ -504,6 +504,12 @@ export interface RequestProgress { readonly resource: ProgressResource; readonly
  * once its completion or failure notice is sent.
  */
 export interface ProgressUpdate { readonly type: 'progress'; readonly progress: readonly RequestProgress[] }
+/**
+ * A Hand the User was dealt into completed at a table, sent on their user channel only, once the Hand is readable. Like
+ * every notice it carries no result: a page showing that mode's Sittings (the ledger, an open Sitting sheet, Find
+ * hands) reads them again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap.
+ */
+export interface HandCompletedUpdate { readonly type: 'hand-completed'; readonly tableSessionId: TableSessionId; readonly mode: TableMode }
 export interface UserChannelReady { readonly type: 'user-channel-ready' }
 /**
  * The User's Trainer Configuration changed, sent on their user channel to every one of their connections once the
@@ -535,7 +541,7 @@ export interface TableMembershipEnded {
  */
 export interface TablePresence { readonly type: 'table-presence'; readonly tableSessionId: TableSessionId; readonly connectedParticipantIds: readonly ParticipantId[] }
 export type TableLiveMessage = ObservableTableUpdate | TableRuntimeStatus | AnalysisUpdate | TableMembershipEnded | TablePresence;
-export type ServerLiveMessage = UserChannelReady | TrainerConfigurationChanged | ProgressUpdate | OverallHistoryUpdate | TableSubscriptionResult | TableLiveMessage;
+export type ServerLiveMessage = UserChannelReady | TrainerConfigurationChanged | ProgressUpdate | OverallHistoryUpdate | HandCompletedUpdate | TableSubscriptionResult | TableLiveMessage;
 export const defaultConfiguration: Readonly<ObservableGameConfiguration> = Object.freeze({
   seatCount: 6, smallBlind: 10, bigBlind: 20, ante: 0,
   minimumBuyIn: 1000, defaultBuyIn: 1000, maximumBuyIn: 1000,
