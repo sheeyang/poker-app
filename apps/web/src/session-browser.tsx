@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { actionTimeLimits, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type TableMode } from '@poker/contracts';
+import { actionTimeLimits, decodeHistoryFilter, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type SittingsSummary, type TableMode } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { api } from '@poker/client';
@@ -22,6 +22,8 @@ import { HistoryLink } from './table-history-screen.js';
 import { SittingSheet } from './sitting-sheet-view.js';
 import { openedSitting, sheetOfSearch, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
 import { usePresentation } from './use-presentation.js';
+import { SittingsSummaryPanel } from './sitting-summary-view.js';
+import { summaryFilter, summaryOfSearch, withSummaryBreakdown, withSummaryCompare, withSummaryOpen, type SummaryScope } from './sitting-summaries.js';
 
 const copy = {
   practice: { title: 'Practice tables', lead: 'Your practice history. Every table waits exactly where you left it.', create: 'New practice table', empty: 'No practice tables yet.', emptyHint: 'Start practice to play your first hand against Bots.' },
@@ -61,6 +63,20 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const showSitting = (sitting: SittingRef | undefined) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: (previous: Record<string, unknown>) => withSitting(previous as SheetSearch, sitting) });
   // Closing gives the keyboard back to the Hands button that opened the sheet.
   const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands.is-on'); showSitting(undefined); opener?.focus(); };
+  // The Score Summaries (ADR-0042): which are open, each one's breakdown and the compared Strategies live in the address too.
+  const summaries = useMemo(() => summaryOfSearch(search), [search]);
+  const summaryOver = useMemo(() => summaryFilter(decodeHistoryFilter(search)), [search]);
+  const changeSummary = (change: (previous: Record<string, unknown>) => Record<string, unknown>) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: change, replace: true });
+  const summaryControls = (scope: SummaryScope) => ({
+    breakdown: summaries[scope].breakdown, compared: summaries.compared,
+    onBreakdown: (next: Parameters<typeof withSummaryBreakdown>[2]) => changeSummary(previous => withSummaryBreakdown(previous, scope, next)),
+    onCompare: (next: Parameters<typeof withSummaryCompare>[1]) => changeSummary(previous => withSummaryCompare(previous, next)),
+    onOpen: (open: boolean) => changeSummary(previous => withSummaryOpen(previous, scope, open)),
+  });
+  // Summarize all's Reference Strategy summary: once finished, the sheet shows each decision's Decision Score it covers.
+  const [allSummary, setAllSummary] = useState<SittingsSummary>();
+  const tableName = (tableSessionId: string) => tableChoices.find(choice => choice.tableSessionId === tableSessionId)?.label;
+  const all = summaryControls('all');
   const { displayName } = useDisplayName(), [awaitingName, setAwaitingName] = useState<CreateTableSessionRequest | null>(null);
   // Until the User decides, the form is open exactly when there is nothing to pick up instead.
   const [composing, setComposing] = useState<boolean>();
@@ -82,7 +98,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sittings</h2>
       {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
-      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} />}
+      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands}
+        trailing={<button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button>} />}
+      {summaries.all.open && <SittingsSummaryPanel mode={mode} scope="all" filter={summaryOver} breakdown={all.breakdown} compared={all.compared} tableName={tableName} onBreakdown={all.onBreakdown} onCompare={all.onCompare} onClose={() => all.onOpen(false)} onReference={setAllSummary} />}
       {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
       {!!rows?.length && <table className="ledger sittings-ledger">
@@ -100,7 +118,8 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
-  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} onClose={closeSitting} />}
+  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} onClose={closeSitting}
+    summary={{ ...summaryControls('sitting'), open: summaries.sitting.open, filter: summaryOver, scored: summaries.all.open ? allSummary : undefined, tableName }} />}
   </div>;
 }
 

@@ -1,5 +1,5 @@
 import { historyFilterParams } from '@poker/contracts';
-import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableSessionRequest, CreationAcknowledgement, ApplicationRejection, ObservableTableSession, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryBreakdown, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, OverallHistory, OverallHistorySummary, SavedTables, ScoreSummary, ScoredOverallHistory, SetTableOptionsRequest, SittingHands, Sittings, TableMode, SetTablePasswordRequest, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
+import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableSessionRequest, CreationAcknowledgement, ApplicationRejection, ObservableTableSession, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryBreakdown, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, OverallHistory, OverallHistorySummary, SavedTables, ScoreSummary, ScoredOverallHistory, SetTableOptionsRequest, SittingHands, Sittings, TableMode, SetTablePasswordRequest, SittingBreakdown, SittingsSummary, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
 export class RequestFailure extends Error {
   /** With `current-table-elsewhere`: the User's Current Table, which they must leave first. */
   readonly currentTableId?: string;
@@ -53,6 +53,15 @@ export const api = {
   /** Says the User opened a table: the server times it, and it orders their saved lists. */
   markOpened: (id: string) => request<{ ok: true }>('/table-sessions/' + encodeURIComponent(id) + '/opened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** The table's completed Hands, as this Participant may see them. */
+  /**
+   * A Score Summary over Sittings (Summarize all, or Summarize this Sitting by its table and span) in one mode, with the
+   * hand filters, optionally broken down and under a named Strategy; it answers at once and runs in the background.
+   */
+  requestSittingsSummary: (mode: TableMode, filter: HistoryFilter, breakdown?: SittingBreakdown, strategy?: StrategyDescriptor) => request<SittingsSummary>('/sittings/summaries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}), ...(strategy ? { strategy } : {}) }) }),
+  /** A Sittings summary request's current state, with its progress. */
+  readSittingsSummary: (requestId: string, signal?: AbortSignal) => request<SittingsSummary>('/sittings/summaries/' + encodeURIComponent(requestId), { signal }),
+  /** Retries every failed analysis of a Sittings summary request. */
+  retrySittingsSummary: (requestId: string) => request<SittingsSummary>('/sittings/summaries/' + encodeURIComponent(requestId) + '/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** Overall History: the User's own decisions across every table they can read, filtered by the declared non-score set and paged. */
   readOverallHistory: (filter: HistoryFilter, page: { readonly limit?: number; readonly offset?: number } = {}, signal?: AbortSignal) => request<OverallHistory>('/overall-history?' + new URLSearchParams({ ...historyFilterParams(filter), ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
   /** A Score Summary over Overall History's filtered decisions, optionally broken down by one dimension; it answers at once and runs in the background. */
