@@ -471,9 +471,10 @@ export interface AnalysisUpdate {
 }
 /**
  * A User-scoped request the user channel reports on, named by its HTTP resource: an Overall History Score Summary
- * request (`/api/overall-history/summaries`) or a score-filtered Overall History list (`/api/overall-history/scored`).
+ * request (`/api/overall-history/summaries`), a score-filtered Overall History list (`/api/overall-history/scored`), or
+ * a Score Summary over Sittings (`/api/sittings/summaries`).
  */
-export type OverallHistoryResource = 'overall-history-summary' | 'overall-history-scored';
+export type OverallHistoryResource = 'overall-history-summary' | 'overall-history-scored' | 'sittings-summary';
 /**
  * One of the User's Overall History requests reached a terminal state: one of its summaries completed (or its score
  * ranges left it empty), the score-filtered list was decided, or it failed. Sent on the User's user channel only, once

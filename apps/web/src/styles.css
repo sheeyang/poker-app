@@ -1180,6 +1180,8 @@ fieldset.composer-field { display: block; }
 .sheet-decision { position: relative; z-index: 1; display: inline-block; padding: 2px 5px; border-radius: 4px; color: var(--text); font-size: .86rem; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color 150ms, color 150ms; }
 .sheet-decision:hover { background: var(--raised); color: var(--gold-hover); }
 .sheet-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+/* A decision's Decision Score, once a Score Summary covering it has finished: small brass figures beside its text. */
+.sheet-decision-score { margin-left: 6px; color: var(--gold); font-size: .78rem; font-weight: 600; }
 .sheet-decision abbr { color: var(--muted); font-size: .76rem; text-decoration: none; }
 .sheet-no-decision { color: var(--muted); font-size: .84rem; font-style: italic; }
 .sheet-more { padding: 10px 24px 24px; }
@@ -1710,6 +1712,11 @@ a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hov
 .history-summary-breakdown legend { padding: 0; margin-bottom: 8px; color: #c1cfc3; font-size: .86rem; font-weight: 600; }
 .history-summary-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-ask p { max-width: 52ch; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+/* The Practice and Online pages' Score Summaries: Summarize all between the filters and the ledger, and Summarize
+   this Sitting under the sheet's head, drawn flush with the sheet rather than as a card. */
+.sittings-summary-controls { display: flex; align-items: flex-start; gap: 12px; }
+.sittings-summary-close { min-width: 34px; min-height: 34px; padding: 6px; margin: -4px -6px 0 0; color: var(--muted); }
+.sittings-summary.is-sitting .history-summary { margin: 0; border-width: 0 0 1px; border-radius: 0; background: #17221d; padding: 14px 16px; }
 .history-summary-ask .primary { min-height: 42px; padding-inline: 18px; }
 .history-summary-means { display: grid; grid-template-columns: max-content max-content 1fr; grid-template-rows: auto auto; align-items: end; gap: 6px 40px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-mean { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: end; min-width: 0; }

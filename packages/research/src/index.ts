@@ -2,7 +2,7 @@ import { CashGame } from '@poker/engine';
 export { handPositions } from './position.js';
 export { decisionSituation, type DecisionSituation } from './decision-facts.js';
 export {
-  admittedByScores, filteredDecisions, historyBreakdownValue, inListOrder, matchesHistoryFilter, matchesScoreFilter, newestFirst, ownDecisionIds, ownDecisions,
+  admittedByScores, filteredDecisions, historyBreakdownValue, type SummaryBreakdown, inListOrder, matchesHistoryFilter, matchesScoreFilter, newestFirst, ownDecisionIds, ownDecisions,
   scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, tableSittings, sittingHands, newestSittingsFirst, sittingAdmitted, viewerNet,
   type CompletedHand, type HistoryViewer, type SummarySets, type TableSitting,
 } from './history.js';

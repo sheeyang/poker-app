@@ -3,6 +3,7 @@ import { chips, actionLabel } from './table-model.js';
 import { savedRows, type LiveDetails } from './saved-tables.js';
 import { sittingsSearch, type SittingsSearch } from './sitting-filters.js';
 import { clock, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
+import { summarySearch, type SummarySearch } from './sitting-summaries.js';
 
 /**
  * A Sitting's sheet (ADR-0042), pure: the Sitting open beside the ledger, as the page's address holds it, and the rows of
@@ -64,6 +65,9 @@ export interface DecisionButton {
   /** How many of the Hand's board cards were out; the rest are still to come at this decision. */
   readonly boardSeen: number;
   readonly title: string;
+  /** Its Decision Score out of 100, "92", once a summary covering it has finished; `scoreLabel` says it in words. */
+  readonly score?: string;
+  readonly scoreLabel?: string;
 }
 /** One Hand of the sheet's list. Opening it, or one of its decisions, is the Replay of `handId` in the table's Table History. */
 export interface HandRow {
@@ -82,11 +86,13 @@ export interface HandRow {
   /** The net result in big blinds at the table's big blind, signed and styled alike up or down. */
   readonly result: string;
 }
-export function handRow(hand: SittingHand, bigBlind: number): HandRow {
+/** A Hand's row; `score` gives a decision's Decision Score (0 to 1) when a finished summary covers it. */
+export function handRow(hand: SittingHand, bigBlind: number, score: (decisionId: string) => number | undefined = () => undefined): HandRow {
   return {
     key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clock(new Date(hand.completedAt)), position: hand.position,
     holeCards: hand.holeCards, board: hand.board,
     decisions: hand.decisions.map(decision => ({
+      ...scoreOf(score(decision.decisionId)),
       key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
       boardSeen: boardSeen(decision.street), title: `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`,
     })),
@@ -95,11 +101,18 @@ export function handRow(hand: SittingHand, bigBlind: number): HandRow {
   };
 }
 
+const scoreOf = (score: number | undefined) => {
+  if (score === undefined) return {};
+  const shown = String(Math.round(score * 100));
+  return { score: shown, scoreLabel: `Decision Score ${shown} out of 100` };
+};
+
 /** What pages in more Hands says: all that are left; nothing once every Hand of the Sitting is loaded. */
 export const moreHands = (total: number, loaded: number): string | undefined => total > loaded ? `Show the remaining ${chips(total - loaded)}` : undefined;
 
 /**
- * The mode pages' search validation, the one both routes declare: the Sitting filters (ADR-0042) and the open Sitting
- * side by side, each as its own parser reads it, so neither strips the other and anything else in the address is dropped.
+ * The mode pages' search validation, the one both routes declare: the Sitting filters (ADR-0042), the open Sitting and
+ * the Score Summaries side by side, each as its own parser reads it, so none strips another and anything else in the
+ * address is dropped.
  */
-export const modePageSearch = (search: Record<string, unknown>): SittingsSearch & SheetSearch => ({ ...sittingsSearch(search), ...sheetOfSearch(search) });
+export const modePageSearch = (search: Record<string, unknown>): SittingsSearch & SheetSearch & SummarySearch => ({ ...sittingsSearch(search), ...sheetOfSearch(search), ...summarySearch(search) });
