@@ -1,6 +1,6 @@
 import type { FoundHands, SavedTable, TableMode } from '@poker/contracts';
 import type { LiveDetails } from './saved-tables.js';
-import { chips } from './table-model.js';
+import { plural } from './table-model.js';
 import { handRow, sheetRow, type HandRow, type SittingRef } from './sitting-sheet.js';
 import { matchCount } from './hand-filters.js';
 
@@ -10,7 +10,6 @@ import { matchCount } from './hand-filters.js';
  * with the Sitting's sheet (`find=hands`), and the Hands come from `GET /api/sittings/hands`.
  */
 
-const plural = (count: number, one: string) => `${chips(count)} ${count === 1 ? one : one + 's'}`;
 
 /** What follows the sheet's name: the Sittings the ledger shows, "in 3 Sittings shown". */
 export const foundHandsTitle = (listedSittings: number): string => `in ${plural(listedSittings, 'Sitting')} shown`;
@@ -19,8 +18,6 @@ export const foundHandsCount = (hands: number, sittings: number): string => `${p
 /** Which Sittings it covers: all of them, or only those the Sitting filters (Table, Played, Result) list. */
 export const foundHandsNote = (sittingFiltered: boolean): string =>
   sittingFiltered ? 'Only the Sittings your Table, Played and Result filters list.' : 'Every Sitting. Table, Played and Result on the ledger narrow which.';
-/** What paging in more found Hands says: all that are left; nothing once every found Hand is loaded. */
-export const moreFoundHands = (total: number, loaded: number): string | undefined => total > loaded ? `Show the remaining ${chips(total - loaded)}` : undefined;
 
 /** One Sitting's group of found Hands: its header, which opens that Sitting, and its Hands. */
 export interface FoundGroup {

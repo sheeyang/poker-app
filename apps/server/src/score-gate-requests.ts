@@ -27,7 +27,7 @@ interface GateRequest { readonly input: FrozenScoreGate; readonly requestId: str
  * from the same running total. While it is pending its count travels on the User's progress channel, and it publishes
  * its completion or failure.
  */
-export function createScoreAnalysisRequests({ reduce, forUser, retryEntry, analysisKey }: SharedAnalysisCoordinator, delivery: UserDelivery) {
+export function createScoreGateRequests({ reduce, forUser, retryEntry, analysisKey }: SharedAnalysisCoordinator, delivery: UserDelivery) {
   /** Every score gate, by request and by the set it waits on, so reading the same set again follows the same request. */
   const gates = new Map<string, GateRequest>(), gatesBySet = new Map<string, GateRequest>();
   /** A gate's state as the Sittings reads report it: Error ahead of Analyzing, and complete once every analysis succeeded. */

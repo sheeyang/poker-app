@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { decisionActionTypes, decisionStreets, positions } from '@poker/contracts';
 import { Popover } from './sitting-filter-bar.js';
-import { actionNames, clearedHandFilter, handFilterChip, handFilterLabels, handFilterSize, potText, scoreText, streetNames, toggledHand, withPot, withScore, type HandFilter, type ScoreField } from './hand-filters.js';
+import { actionNames, handFilterChip, handFilterLabels, handFilterSize, potText, scoreText, streetNames, toggledHand, withPot, withScore, type HandFilter, type ScoreField } from './hand-filters.js';
 
 /** One dimension's choices as checkboxes, in their declared order. */
 function Checks<V extends string>({ values, chosen, label, onToggle }: { values: readonly V[]; chosen: readonly V[] | undefined; label: (value: V) => string; onToggle: (value: V) => void }) {
@@ -63,7 +63,7 @@ export function HandFilterBar({ filter, onChange }: { filter: HandFilter; onChan
         {more && <button type="button" className="text-button" onClick={() => { const { pot: _pot, decisionScore: _decision, actionRankScore: _rank, ...rest } = filter; onChange(rest); }}>Clear these</button>}
       </div>
     </Popover>
-    {handFilterSize(filter) > 0 && <button type="button" className="text-button" onClick={() => onChange(clearedHandFilter())}>Clear</button>}
+    {handFilterSize(filter) > 0 && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}
   </fieldset>;
 }
 

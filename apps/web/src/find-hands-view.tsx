@@ -1,15 +1,16 @@
 import { useMemo, useRef } from 'react';
+import { historyFilterParams } from '@poker/contracts';
 import type { SavedTable, SittingsSummary, TableMode } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@poker/client';
 import { Icon } from './icons.js';
 import { Skeleton } from './loading-skeleton.js';
 import type { LiveDetails } from './saved-tables.js';
-import { clearedHandFilter, handFilterParams, handFilterSize, type HandFilter } from './hand-filters.js';
+import { handFilterSize, type HandFilter } from './hand-filters.js';
 import { HandFilterBar } from './hand-filter-bar.js';
 import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
-import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle, moreFoundHands } from './find-hands.js';
-import type { SittingRef } from './sitting-sheet.js';
+import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle } from './find-hands.js';
+import { moreHands, type SittingRef } from './sitting-sheet.js';
 import { scoredDecisions } from './sitting-summaries.js';
 import { HandRowView, useSheetKeys } from './sitting-sheet-view.js';
 import { foundHandsKey } from './live-sittings.js';
@@ -27,7 +28,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
   sittingParams: Readonly<Record<string, string>>; sittingFiltered: boolean;
   handFilter: HandFilter; onHandFilter: (filter: HandFilter) => void; onOpen: (sitting: SittingRef) => void; onClose: () => void; scored: SittingsSummary | undefined;
 }) {
-  const params = { ...sittingParams, ...handFilterParams(handFilter) }, filtered = handFilterSize(handFilter) > 0;
+  const params = { ...sittingParams, ...historyFilterParams(handFilter) }, filtered = handFilterSize(handFilter) > 0;
   const found = useInfiniteQuery({
     queryKey: foundHandsKey(mode, params), initialPageParam: 0, placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) => api.readFoundHands(mode, { offset: pageParam, filter: params }, signal),
@@ -38,7 +39,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
   const score = useMemo(() => scoredDecisions([scored]), [scored]);
   const groups = useMemo(() => pages && saved ? foundGroups(pages, saved, mode, now, live, score) : [], [pages, saved, mode, now, live, score]);
   const loaded = pages?.reduce((count, page) => count + page.groups.reduce((hands, group) => hands + group.hands.length, 0), 0) ?? 0;
-  const more = first ? moreFoundHands(first.total, loaded) : undefined;
+  const more = first ? moreHands(first.total, loaded) : undefined;
   const heading = useRef<HTMLHeadingElement>(null), scroller = useRef<HTMLElement>(null);
   useSheetKeys(onClose, scroller, heading);
   return <aside id="find-sheet" className="sitting-sheet find-sheet" ref={scroller} aria-labelledby="find-sheet-title">
@@ -56,7 +57,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
     </div>
     {found.isPending && <div className="sheet-loading" role="status" aria-label="Finding Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
     {found.isError && !found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t find Hands.</p><button type="button" onClick={() => void found.refetch()}>Retry</button></div>}
-    {first && first.total === 0 && <div className="sheet-note"><p>{first.listedSittings === 0 ? 'No Sittings shown, so there are no Hands to find.' : 'No Hands match.'}</p>{filtered && <button type="button" className="quiet-button small-button" onClick={() => onHandFilter(clearedHandFilter())}>Clear hand filters</button>}</div>}
+    {first && first.total === 0 && <div className="sheet-note"><p>{first.listedSittings === 0 ? 'No Sittings shown, so there are no Hands to find.' : 'No Hands match.'}</p>{filtered && <button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button>}</div>}
     {!!groups.length && <table className="ledger sheet-hands found-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       {groups.map(group => <tbody key={group.key} aria-label={group.label}>

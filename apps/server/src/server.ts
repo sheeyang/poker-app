@@ -2,7 +2,7 @@ import { createSharedAnalyses } from './shared-analyses.js';
 import { createTableSummaries } from './table-summaries.js';
 import { createSittingsSummaries } from './sitting-summaries.js';
 import { createSittingsCapture } from './sittings-capture.js';
-import { createScoreAnalysisRequests } from './score-analysis-requests.js';
+import { createScoreGateRequests } from './score-gate-requests.js';
 import { createProgressChannel } from './progress.js';
 import { createTableHistoryReads } from './table-history.js';
 import { participationsIn } from './membership.js';
@@ -18,7 +18,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { decodeHistoryFilter, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type SittingBreakdown } from '@poker/contracts';
+import { decodeHistoryFilter, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type SittingBreakdown, type TableMode } from '@poker/contracts';
 import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
@@ -130,7 +130,7 @@ export async function createServer(options: ServerOptions) {
   // Score Summary requests are the User's own: their notices and pending counts reach that User's connections only.
   const userDelivery = { publish: deliverToUser, progress: createProgressChannel(clock, deliverToUser) };
   const summaries = createTableSummaries(analysis, sharedAnalyses, publishUserUpdate, mutations.acceptJobResult, userDelivery.progress);
-  const scoreRequests = createScoreAnalysisRequests(sharedAnalyses, userDelivery);
+  const scoreRequests = createScoreGateRequests(sharedAnalyses, userDelivery);
   const tableHistory = createTableHistoryReads(mutations.readableTable);
   const sittingSummaries = createSittingsSummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
   const sittingsCapture = createSittingsCapture({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, trainerConfigurations });
@@ -361,6 +361,9 @@ export async function createServer(options: ServerOptions) {
     }
   });
   const count = (value: unknown, fallback: number, minimum: number, maximum: number) => { const number = typeof value === 'string' && /^[0-9]{1,9}$/.test(value) ? Number(value) : fallback; return Math.min(maximum, Math.max(minimum, number)); };
+  /** The page a Sittings read asks for: `limit` (1–50, `fallback` when not given) and `offset`. */
+  const pageOf = (query: Record<string, unknown>, fallback: number) => ({ limit: count(query.limit, fallback, 1, 50), offset: count(query.offset, 0, 0, Number.MAX_SAFE_INTEGER) });
+  const isTableMode = (value: unknown): value is TableMode => value === 'practice' || value === 'online';
   /**
    * The User's Sittings in one mode (ADR-0042), newest first, paged by `limit` (1–50, default ten) and `offset`. `mode`
    * is required: each page is one mode's history, and Practice and Online never mix. The Sitting filters (`tables`,
@@ -371,8 +374,8 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const { mode } = request.query;
-    if (mode !== 'practice' && mode !== 'online') return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Sittings to read: practice or online.' } });
-    const page = { limit: count(request.query.limit, sittingsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Sittings to read: practice or online.' } });
+    const page = pageOf(request.query, sittingsPageSize);
     try { return await sittings.readSittings(userId, mode, page, decodeHistoryFilter(request.query)); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your Sittings could not be read. Try again.' } });
@@ -388,8 +391,8 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const { mode } = request.query;
-    if (mode !== 'practice' && mode !== 'online') return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Hands to find: practice or online.' } });
-    const page = { limit: count(request.query.limit, sittingHandsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Hands to find: practice or online.' } });
+    const page = pageOf(request.query, sittingHandsPageSize);
     try { return await sittings.readFoundHands(userId, mode, page, decodeHistoryFilter(request.query)); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Hands could not be found. Try again.' } });
@@ -407,7 +410,7 @@ export async function createServer(options: ServerOptions) {
     if (!userId) return reply.code(401).send(unauthenticated());
     const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This Sitting is unavailable to this local identity.' } });
     if (!tableSessionIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
-    const page = { limit: count(request.query.limit, sittingHandsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    const page = pageOf(request.query, sittingHandsPageSize);
     try { return (await sittings.readSittingHands(userId, request.params.id, Number(request.params.number), page, decodeHistoryFilter(request.query))) ?? notFound(); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Sitting could not be read. Try again.' } });
@@ -422,7 +425,7 @@ export async function createServer(options: ServerOptions) {
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(scoreAnalysisNotFound());
     if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-scored-request', message: 'Retry uses the analysis already asked for. Supply an empty request.' } });
-    return scoreGate.retry(request.params.requestId, userId) ?? reply.code(404).send(scoreAnalysisNotFound());
+    return scoreRequests.retryGate(request.params.requestId, userId) ?? reply.code(404).send(scoreAnalysisNotFound());
   });
   /**
    * A Score Summary over Sittings (ADR-0042): Summarize all, over the decisions in the Sittings of `mode` that the
@@ -434,13 +437,13 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const body: unknown = request.body ?? {};
-    if (!plain(body) || Object.keys(body).some(key => key !== 'mode' && key !== 'filter' && key !== 'breakdown' && key !== 'strategy') || body.mode !== 'practice' && body.mode !== 'online' || body.filter !== undefined && (!plain(body.filter) || Object.values(body.filter).some(value => typeof value !== 'string' && typeof value !== 'number' || String(value).length > 512)) || body.breakdown !== undefined && !isSittingBreakdown(body.breakdown))
+    if (!plain(body) || Object.keys(body).some(key => key !== 'mode' && key !== 'filter' && key !== 'breakdown' && key !== 'strategy') || !isTableMode(body.mode) || body.filter !== undefined && (!plain(body.filter) || Object.values(body.filter).some(value => typeof value !== 'string' && typeof value !== 'number' || String(value).length > 512)) || body.breakdown !== undefined && !isSittingBreakdown(body.breakdown))
       return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply a mode, practice or online; an optional filter, in the Sittings address encoding; an optional breakdown: street, position, action or table; and an optional Strategy.' } });
     const unsupported = unsupportedStrategy(body, reply);
     if (unsupported) return unsupported;
     try {
       const input = await sittingsCapture.captureSittingsSummary(userId, body.mode, decodeHistoryFilter(body.filter ?? {}), body.breakdown as SittingBreakdown | undefined, body.strategy as StrategyDescriptor | undefined);
-      return sittingSummaries.createHistory(input);
+      return sittingSummaries.createScoreSummary(input);
     } catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } });
     }
@@ -449,14 +452,14 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(summaryNotFound());
-    return sittingSummaries.readHistory(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
+    return sittingSummaries.readScoreSummary(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
   });
   app.post<{ Params: { requestId: string }; Body: Record<string, never> }>('/api/sittings/summaries/:requestId/retry', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(summaryNotFound());
     if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Retry uses the captured summary. Supply an empty request.' } });
-    return sittingSummaries.retryHistory(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
+    return sittingSummaries.retryScoreSummary(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
   });
   /** One completed Hand of Table History, replayed: its Replay Steps as the viewer may see them (ADR-0041). */
   app.get<{ Params: { id: string; handId: string } }>('/api/table-sessions/:id/history/:handId', async (request, reply) => {

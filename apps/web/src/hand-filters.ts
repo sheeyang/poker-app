@@ -1,4 +1,5 @@
 import { decodeHistoryFilter, historyFilterParams, type DecisionActionType, type HandFilter, type Position, type Street } from '@poker/contracts';
+import { plural } from './table-model.js';
 
 /**
  * The hand filters of the Practice and Online pages (ADR-0042), pure: Street, Position, Action and Pot faced, which choose
@@ -30,9 +31,6 @@ export function withHandFilter(search: Readonly<Record<string, unknown>>, filter
   const { street: _street, position: _position, action: _action, potMin: _min, potMax: _max, decisionScoreMin: _dsMin, decisionScoreMax: _dsMax, actionRankScoreMin: _arsMin, actionRankScoreMax: _arsMax, ...rest } = search;
   return { ...rest, ...handsSearchOf(filter) };
 }
-/** The query both Sitting reads take the hand filters in: the same encoding as the address. */
-export const handFilterParams = (filter: HandFilter): Record<string, string> => historyFilterParams(filter);
-export const clearedHandFilter = (): HandFilter => ({});
 
 type ChoiceField = 'street' | 'position' | 'action';
 type Choice<F extends ChoiceField> = F extends 'street' ? Street : F extends 'position' ? Position : DecisionActionType;
@@ -95,6 +93,5 @@ export function handFilterLabels(filter: HandFilter): { street: string; position
   };
 }
 
-const plural = (count: number, one: string) => `${count.toLocaleString('en')} ${count === 1 ? one : one + 's'}`;
 /** How many of a set of Hands the hand filters admit: "3 of 14 hands", or just "14 hands" when every one does. */
 export const matchCount = (matching: number, total: number): string => matching < total ? `${matching.toLocaleString('en')} of ${plural(total, 'hand')}` : plural(total, 'hand');

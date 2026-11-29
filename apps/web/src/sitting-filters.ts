@@ -1,4 +1,5 @@
 import { decodeHistoryFilter, historyFilterParams, type HandFilter, type HistoryFilter, type SittingResult, type TableMode } from '@poker/contracts';
+import { plural } from './table-model.js';
 
 /**
  * The Sitting filters of the Practice and Online pages (ADR-0042), pure: Table, Played and Result, which choose which
@@ -28,8 +29,6 @@ export function withSittingFilter(search: Readonly<Record<string, unknown>>, fil
   const { tables: _tables, result: _result, windowFrom: _from, windowTo: _to, ...rest } = search;
   return { ...rest, ...sittingsSearchOf(filter) };
 }
-/** The query a Sittings read takes the filters in: the same encoding as the address. */
-export const sittingFilterParams = (filter: SittingFilter): Record<string, string> => historyFilterParams(filter);
 /** The page's address holding `filter`, the Sitting filters and the hand filters alike. Commas stay readable. */
 export function sittingsPath(mode: TableMode, filter: SittingFilter & HandFilter): string {
   const query = Object.entries(historyFilterParams(filter)).map(([key, value]) => `${key}=${encodeURIComponent(value).replaceAll('%2C', ',')}`).join('&');
@@ -64,7 +63,6 @@ export function withPlayedDay(filter: SittingFilter, edge: 'min' | 'max', day: s
 }
 /** The calendar day an edge of Played falls on, for a date field; empty for none. */
 export const playedDay = (filter: SittingFilter, edge: 'min' | 'max'): string => dateInputValue(filter.window?.[edge]);
-export const clearedSittingFilter = (): SittingFilter => ({});
 /** How many dimensions are set. */
 export const sittingFilterSize = (filter: SittingFilter): number => (filter.tables?.length ? 1 : 0) + (filter.window ? 1 : 0) + (filter.result ? 1 : 0);
 
@@ -78,7 +76,6 @@ export function filterLabels(filter: SittingFilter, tableName: (tableSessionId: 
   };
 }
 
-const plural = (count: number, one: string) => `${count.toLocaleString('en')} ${count === 1 ? one : one + 's'}`;
 /**
  * The count line over the ledger: "12 Sittings · 136 hands", following the filters, and "12 Sittings · 46 of 136 hands"
  * while the hand filters admit fewer than every Hand. When Sitting filters are set and pass nothing it reads "No hands

@@ -84,7 +84,8 @@ export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extr
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const clock = (at: Date) => `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+/** A time of day as HH:MM, by the browser's clock. */
+export const clockTime = (at: Date) => `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 const dayOf = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 function dayLabel(at: Date, today: Date): string {
   const days = Math.round((dayOf(today) - dayOf(at)) / 86_400_000);
@@ -105,8 +106,8 @@ export function playedLabel(startedAt: number, endedAt: number, now: number): Pl
   const start = new Date(startedAt), end = new Date(endedAt);
   const minutes = Math.floor((endedAt - startedAt) / 60_000);
   const day = dayLabel(start, new Date(now));
-  if (clock(start) === clock(end) && minutes < 1) return { day, span: clock(start) };
-  return { day, span: `${clock(start)}–${clock(end)} · ${lengthLabel(Math.max(1, minutes))}` };
+  if (clockTime(start) === clockTime(end) && minutes < 1) return { day, span: clockTime(start) };
+  return { day, span: `${clockTime(start)}–${clockTime(end)} · ${lengthLabel(Math.max(1, minutes))}` };
 }
 
 /**

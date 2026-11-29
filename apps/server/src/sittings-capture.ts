@@ -1,18 +1,15 @@
 import { normalizeHistoryFilter, type HistoryFilter, type HistoryDecision, type SittingBreakdown, type StrategyDescriptor, type TableMode } from '@poker/contracts';
-import { filteredDecisions, ownDecisions, sittingAdmitted, summarySets, tableSittings } from '@poker/research';
+import { filteredDecisions, ownDecisions, summarySets } from '@poker/research';
 import { immutableData } from '@poker/strategies';
 import type { TrainerConfigurations } from './trainer-configuration.js';
 import type { FrozenSittingsSummary } from './sitting-summaries.js';
-import type { StudiedDecision } from './score-analysis-requests.js';
+import type { StudiedDecision } from './score-gate-requests.js';
 import { captureEvaluation } from './capture-evaluation.js';
-import { TableSessionRestorationError } from './mutations.js';
 import { completedHands, historyViewer, type ReadableTable } from './readable-table.js';
+import { admittedSittings, readableTablesOf, type TableSources } from './sitting-tables.js';
 
 /** What a Sittings summary's capture reads: the User's tables of a mode, how a User may read one, and their Trainer Configuration. */
-export interface SittingsCaptureSources {
-  /** The tables of `mode` the User has ever been a Participant at, in any status. */
-  participationsIn(userId: string, mode: TableMode): Promise<readonly { readonly tableSessionId: string }[]>;
-  readableTable(id: string, userId: string): Promise<ReadableTable | undefined>;
+export interface SittingsCaptureSources extends TableSources {
   trainerConfigurations: Pick<TrainerConfigurations, 'studyStrategy'>;
 }
 
@@ -21,7 +18,8 @@ export interface SittingsCaptureSources {
  * frozen for analysis under their Reference Strategy. Each table is read through `readableTable`, the one rule for
  * reading a table's history, so nothing is loaded and no decision of anyone else's is shown.
  */
-export function createSittingsCapture({ participationsIn, readableTable, trainerConfigurations }: SittingsCaptureSources) {
+export function createSittingsCapture(sources: SittingsCaptureSources) {
+  const { trainerConfigurations } = sources;
   /** The decisions of `tables` that the hand filters of `filter` admit, each frozen for analysis under `referenceStrategy`. */
   async function studiedDecisions(filter: HistoryFilter, referenceStrategy: StrategyDescriptor, tables: AsyncIterable<{ readonly table: ReadableTable; readonly decisions: HistoryDecision[] }>): Promise<StudiedDecision[]> {
     const decisions: StudiedDecision[] = [];
@@ -39,14 +37,10 @@ export function createSittingsCapture({ participationsIn, readableTable, trainer
    * ledger lists. A table whose saved record cannot be restored lists no Sitting, so it adds no decision either.
    */
   async function* sittingDecisionsAtTables(userId: string, mode: TableMode, filter: HistoryFilter): AsyncGenerator<{ readonly table: ReadableTable; readonly decisions: HistoryDecision[] }> {
-    for (const { tableSessionId } of await participationsIn(userId, mode)) {
-      let table: ReadableTable | undefined;
-      try { table = await readableTable(tableSessionId, userId); } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
-      if (!table) continue;
-      const hands = completedHands(table);
+    for await (const table of readableTablesOf(sources, userId, mode)) {
       // Sittings at one table never overlap, so a decision belongs to the admitted Sitting whose span holds its Hand.
-      const viewer = historyViewer(table), admitted = tableSittings(hands, viewer).filter(sitting => sittingAdmitted({ tableSessionId, ...sitting }, filter));
-      const decisions = ownDecisions(hands, viewer).filter(decision => admitted.some(sitting => sitting.startedAt <= decision.completedAt && decision.completedAt <= sitting.endedAt));
+      const admitted = admittedSittings(table, filter);
+      const decisions = ownDecisions(completedHands(table), historyViewer(table)).filter(decision => admitted.some(sitting => sitting.startedAt <= decision.completedAt && decision.completedAt <= sitting.endedAt));
       if (decisions.length) yield { table, decisions };
     }
   }

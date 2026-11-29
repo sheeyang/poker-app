@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type SittingHands, type TableHandReplay, type TableHistory } from '@poker/contracts';
+import type { SittingHands, TableHandReplay, TableHistory } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import type { TableSessionControllerCommands } from '../src/mutations.js';
-import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
+import { practiceScripts } from './fixtures/practice-scripts.js';
 
 // A Sitting's Hands (ADR-0042), read through the server's HTTP API, against a real PostgreSQL test database. Time stands
 // still until a test moves it, so each script says when its Hand completes.
@@ -24,78 +24,15 @@ beforeAll(async () => {
 });
 afterAll(async () => { await server?.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); await administration.end(); });
 
-/** Each cookie is a separate Guest. */
-async function guest(name: string) {
-  const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!;
-  await nameGuest(base, cookie, name);
-  return cookie;
-}
-const get = (path: string, cookie: string) => fetch(base + path, { headers: { cookie } });
-const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 const tableHistory = async (id: string, cookie: string): Promise<TableHistory> => (await get('/api/table-sessions/' + id + '/history', cookie)).json();
 /** One page of a Sitting's Hands, as the response came. */
 const sittingHands = (id: string, number: number, cookie: string, page: { limit?: number; offset?: number } = {}) =>
   get(`/api/table-sessions/${id}/sittings/${number}/hands?` + new URLSearchParams({ ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), cookie);
 const sittingHandsOk = async (...args: Parameters<typeof sittingHands>): Promise<SittingHands> => { const response = await sittingHands(...args); expect(response.status).toBe(200); return response.json(); };
 
-// ---- Practice Tables played by script -------------------------------------------------------------------------------
-type Table = { id: string; owner: string; player: string; bots: string[] };
-/** A Practice Table at blinds 10/20, three-handed, the User in seat 1; the button starts at seat 1 and moves one seat a Hand. */
-async function practice(owner: string): Promise<Table> {
-  const response = await post('/api/table-sessions', owner, { requestId: randomUUID(), configuration: { seatCount: 3, smallBlind: 10, bigBlind: 20 }, bots: [1, 2].map(index => ({ name: 'Bot' + index, playingStrategy: baselinePlayingStrategy })) });
-  expect(response.status).toBe(201);
-  const created = await response.json();
-  const t: Table = { id: created.tableSessionId, owner, player: created.bindings[0].participantId, bots: created.bindings.slice(1).map((binding: { participantId: string }) => binding.participantId) };
-  for (const [index, participantId] of [t.player, ...t.bots].entries()) await command(t, 'seat-participant', { participantId, seat: index + 1 });
-  return t;
-}
-const read = async (t: Table): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, t.owner)).json();
-async function command(t: Table, kind: string, contents: object = {}) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, t.owner, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
-  expect(response.status).toBe(200);
-}
-/** The next decision is `who`'s (a Bot's index, or `'player'`) and they take `action`, at server time `at` when given. */
-async function turn(t: Table, who: 'player' | number, action: ConcreteAction, at?: number) {
-  clock.settle();
-  if (at !== undefined) clock.advanceTo(at);
-  const participantId = who === 'player' ? t.player : t.bots[who]!;
-  expect((await read(t)).view.state.actorId).toBe(participantId);
-  if (who === 'player') await command(t, 'act', { participantId, action });
-  else expect(await controller.submitAction(t.id, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, participantId, action })).toMatchObject({ ok: true });
-}
-const deal = async (t: Table) => { clock.settle(); await command(t, 'start-hand'); clock.settle(); };
+const { guest, get, practice, threeBet, walk, smallBlindFold, steal } = practiceScripts({ base: () => base, clock, controller: () => controller });
 const minute = 60_000;
 
-/** The User is the button: they raise to 60, Bot2 re-raises to 180 and they call; they bet 100 on the flop and Bot2 folds. They win 190. */
-async function threeBet(t: Table, at?: number) {
-  await deal(t);
-  await turn(t, 'player', { type: 'raise', raiseTo: 60 });
-  await turn(t, 0, { type: 'fold' });
-  await turn(t, 1, { type: 'raise', raiseTo: 180 });
-  await turn(t, 'player', { type: 'call' });
-  await turn(t, 1, { type: 'check' });
-  await turn(t, 'player', { type: 'bet', betTo: 100 });
-  await turn(t, 1, { type: 'fold' }, at);
-}
-/** The User is the big blind and both Bots fold to them: a walk. They make no decision and win the small blind, 10. */
-async function walk(t: Table, at?: number) {
-  await deal(t);
-  await turn(t, 0, { type: 'fold' });
-  await turn(t, 1, { type: 'fold' }, at);
-}
-/** The User is the small blind, the button folds and so does the User. They lose the small blind, 10. */
-async function smallBlindFold(t: Table, at?: number) {
-  await deal(t);
-  await turn(t, 1, { type: 'fold' });
-  await turn(t, 'player', { type: 'fold' }, at);
-}
-/** The User, on the button again, raises to 60 and both blinds fold. They win the blinds, 30. */
-async function steal(t: Table, at?: number) {
-  await deal(t);
-  await turn(t, 'player', { type: 'raise', raiseTo: 60 });
-  await turn(t, 0, { type: 'fold' });
-  await turn(t, 1, { type: 'fold' }, at);
-}
 
 test("a Sitting's Hands come newest first, each with its Position, the User's hole cards, the board, every decision, the net result and where its Replay opens; a walk is listed with no decisions", async () => {
   const t = await practice(await guest('Ann'));

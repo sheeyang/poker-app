@@ -3,7 +3,7 @@ import { scoreCandidates, sittingHands, type DecisionScores } from '@poker/resea
 import type { FrozenEvaluationInput } from './analysis.js';
 import { captureEvaluation } from './capture-evaluation.js';
 import { completedHands, historyViewer, type ReadableTable } from './readable-table.js';
-import type { createScoreAnalysisRequests } from './score-analysis-requests.js';
+import type { createScoreGateRequests } from './score-gate-requests.js';
 import type { TrainerConfigurations } from './trainer-configuration.js';
 
 /** One table a Sittings read covers: the table as read, and the numbers of its Sittings whose Hands the read lists or counts. */
@@ -18,6 +18,8 @@ export interface ScoreGated {
    */
   scoresAt(tableSessionId: string): DecisionScores | undefined;
 }
+/** What a read reports of its gate: the score analysis its range waits on, when it has one. */
+export const scoreAnalysisOf = (gated: ScoreGated): { readonly scoreAnalysis?: SittingsScoreAnalysis } => gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {};
 /** The gate, as the Sittings reads use it. */
 export type ScoreGate = ReturnType<typeof createScoreGate>;
 
@@ -26,10 +28,10 @@ export type ScoreGate = ReturnType<typeof createScoreGate>;
  * filters apply at once, and a Decision Score or Action Rank Score range only once every analysis of the decisions the
  * other filters admit in the Sittings the read covers has succeeded. Those decisions are frozen for analysis under the
  * User's Reference Strategy now, and followed as one score analysis request
- * (`createScoreAnalysisRequests`'s gate), reused for as long as the set stays the same. A read calls `gate` with the
+ * (`createScoreGateRequests`'s gate), reused for as long as the set stays the same. A read calls `gate` with the
  * tables and Sittings it covers, then passes `scoresAt` to Research and reports `scoreAnalysis`.
  */
-export function createScoreGate({ scoreRequests, trainerConfigurations }: { readonly scoreRequests: Pick<ReturnType<typeof createScoreAnalysisRequests>, 'gate' | 'retryGate'>; readonly trainerConfigurations: Pick<TrainerConfigurations, 'studyStrategy'> }) {
+export function createScoreGate({ scoreRequests, trainerConfigurations }: { readonly scoreRequests: Pick<ReturnType<typeof createScoreGateRequests>, 'gate'>; readonly trainerConfigurations: Pick<TrainerConfigurations, 'studyStrategy'> }) {
   return {
     async gate(userId: string, filter: HistoryFilter, tables: readonly GatedTable[]): Promise<ScoreGated> {
       if (!hasScoreFilter(filter)) return { scoresAt: () => undefined };
@@ -47,7 +49,5 @@ export function createScoreGate({ scoreRequests, trainerConfigurations }: { read
       const { state, scores } = scoreRequests.gate({ userId, referenceStrategy, members });
       return { scoreAnalysis: state, scoresAt: tableSessionId => scores && (decisionId => scores(tableSessionId, decisionId)) };
     },
-    /** Retries the failed analyses of a gate of the User's; undefined when it is not theirs, or not known. */
-    retry: (requestId: string, userId: string): SittingsScoreAnalysis | undefined => scoreRequests.retryGate(requestId, userId),
   };
 }

@@ -3,7 +3,7 @@ import { chips, actionLabel } from './table-model.js';
 import { savedRows, type LiveDetails } from './saved-tables.js';
 import { sittingsSearch, type SittingsSearch } from './sitting-filters.js';
 import { handsSearch, type HandsSearch } from './hand-filters.js';
-import { clock, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
+import { clockTime, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
 import { summarySearch, withSummaryBreakdown, withSummaryOpen, type SummarySearch } from './sitting-summaries.js';
 
 /**
@@ -110,7 +110,7 @@ export interface HandRow {
 /** A Hand's row; `score` gives a decision's Decision Score (0 to 1) when a finished summary covers it. */
 export function handRow(hand: SittingHand, bigBlind: number, score: (decisionId: string) => number | undefined = () => undefined): HandRow {
   return {
-    key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clock(new Date(hand.completedAt)), position: hand.position,
+    key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clockTime(new Date(hand.completedAt)), position: hand.position,
     holeCards: hand.holeCards, board: hand.board,
     decisions: hand.decisions.map(decision => ({
       ...scoreOf(score(decision.decisionId)),

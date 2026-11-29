@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { actionTimeLimits, decodeHistoryFilter, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type SittingsSummary, type TableMode } from '@poker/contracts';
+import { actionTimeLimits, decodeHistoryFilter, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type SittingsSummary, type TableMode, historyFilterParams } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { api } from '@poker/client';
@@ -9,7 +9,7 @@ import { chips, tableFormat } from './table-model.js';
 import { liveDetails, savedRows } from './saved-tables.js';
 import { joinedPages, ledgerRows, type LedgerRow } from './sittings-ledger.js';
 import { SittingFilterBar } from './sitting-filter-bar.js';
-import { clearedSittingFilter, sittingFilterOfSearch, sittingFilterParams, sittingFilterSize, withSittingFilter, type SittingFilter } from './sitting-filters.js';
+import { sittingFilterOfSearch, sittingFilterSize, withSittingFilter, type SittingFilter } from './sitting-filters.js';
 import { defaultOnlineSetup, onlineCreationRequest, onlineSetupProblem, tablePasswordProblem } from './online-setup.js';
 import { PasswordField } from './password-input.js';
 import type { Command } from './session.js';
@@ -22,7 +22,7 @@ import { HistoryLink } from './table-history-screen.js';
 import { SittingSheet } from './sitting-sheet-view.js';
 import { HandFilterChip } from './hand-filter-bar.js';
 import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
-import { clearedHandFilter, handFilterOfSearch, handFilterParams, withHandFilter, type HandFilter } from './hand-filters.js';
+import { handFilterOfSearch, withHandFilter, type HandFilter } from './hand-filters.js';
 import { openedSheet, sheetOfSearch, withFindHands, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
 import { FindHandsSheet } from './find-hands-view.js';
 import { usePresentation } from './use-presentation.js';
@@ -54,7 +54,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   // The hand filters are set in the sheet but belong to the page: they stay as another Sitting opens, and every row counts what they admit.
   const handFilter = useMemo(() => handFilterOfSearch(search), [search]);
   const setHandFilter = (next: HandFilter) => void navigate({ to: mode === 'practice' ? '/practice' : '/online', search: (previous: Record<string, unknown>) => withHandFilter(previous, next), replace: true });
-  const params = { ...sittingFilterParams(filter), ...handFilterParams(handFilter) };
+  const params = { ...historyFilterParams(filter), ...historyFilterParams(handFilter) };
   // The mode's Sittings the filters admit, worked out by the server, ten at a time, newest first (ADR-0042).
   const sittings = useInfiniteQuery({
     queryKey: sittingsKey(mode, params), enabled: ready, initialPageParam: 0, placeholderData: keepPreviousData,
@@ -113,11 +113,11 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
       {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
-        handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter(clearedHandFilter())} />}
+        handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter({})} />}
         trailing={<span className="sittings-tools"><button type="button" className={`quiet-button small-button sittings-find${finding ? ' is-on' : ''}`} aria-expanded={finding} aria-controls={finding ? 'find-sheet' : undefined} onClick={toggleFind}><Icon name="cards" size={16} />Find hands</button><button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button></span>} />}
       {loadedSittings && <ScoreAnalysisLine followed={scoring} />}
       {summaries.all.open && <SittingsSummaryPanel mode={mode} scope="all" filter={summaryOver} breakdown={all.breakdown} compared={all.compared} tableName={tableName} onBreakdown={all.onBreakdown} onCompare={all.onCompare} onClose={() => all.onOpen(false)} onReference={setAllSummary} />}
-      {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
+      {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter({})}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
       {!!rows?.length && <table className="ledger sittings-ledger">
         <thead><tr>
@@ -134,7 +134,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
-  {finding && <FindHandsSheet mode={mode} saved={sessions.data?.tables} live={live} now={Date.now()} sittingParams={sittingFilterParams(filter)} sittingFiltered={filtered} handFilter={handFilter} onHandFilter={setHandFilter}
+  {finding && <FindHandsSheet mode={mode} saved={sessions.data?.tables} live={live} now={Date.now()} sittingParams={historyFilterParams(filter)} sittingFiltered={filtered} handFilter={handFilter} onHandFilter={setHandFilter}
     onOpen={sitting => showSitting(sitting, true)} onClose={closeSitting} scored={summaries.all.open ? allSummary : undefined} />}
   {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} handFilter={handFilter} onHandFilter={setHandFilter} onClose={closeSitting}
     {...(sheetState?.kind === 'sitting' && sheetState.fromFind ? { onFoundHands: () => showSheet(withFindHands) } : {})}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { historyFilterParams } from '@poker/contracts';
 import type { HistoryFilter, SavedTable, SittingBreakdown, SittingsSummary, StrategyDescriptor, TableMode } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -28,7 +29,7 @@ export interface SheetSummary extends SummaryOptions {
   readonly onBreakdown: (next: SittingBreakdown | undefined) => void;
   readonly onCompare: (next: readonly StrategyDescriptor[]) => void;
 }
-import { clearedHandFilter, handFilterParams, handFilterSize, matchCount, type HandFilter } from './hand-filters.js';
+import { handFilterSize, matchCount, type HandFilter } from './hand-filters.js';
 import { HandFilterBar } from './hand-filter-bar.js';
 import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
 import { sittingHandsKey } from './live-sittings.js';
@@ -113,7 +114,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   onFoundHands?: () => void; summary: SheetSummary;
 }) {
   const { tableSessionId, number } = sitting;
-  const params = handFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
+  const params = historyFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
   const hands = useInfiniteQuery({
     queryKey: sittingHandsKey(tableSessionId, number, params), initialPageParam: 0, placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) => api.readSittingHands(tableSessionId, number, { offset: pageParam, filter: params }, signal),
@@ -164,7 +165,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
     {hands.isError && !hands.isFetchNextPageError && (missing
       ? <div className="sheet-note"><p>This Sitting isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to the ledger</button></div>
       : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Sitting’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
-    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter(clearedHandFilter())}>Clear hand filters</button></div>}
+    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       <tbody>{rows.map(hand => <HandRowView key={hand.key} row={hand} mode={mode} tableSessionId={tableSessionId} />)}</tbody>

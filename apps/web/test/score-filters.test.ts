@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { highestProbabilityPlayingStrategy, type SittingsScoreAnalysis } from '@poker/contracts';
-import { handFilterLabels, handFilterOfSearch, handFilterParams, handFilterSize, handsSearchOf, scoreText, withHandFilter, withScore } from '../src/hand-filters.js';
+import { highestProbabilityPlayingStrategy, type SittingsScoreAnalysis, historyFilterParams } from '@poker/contracts';
+import { handFilterLabels, handFilterOfSearch, handFilterSize, handsSearchOf, scoreText, withHandFilter, withScore } from '../src/hand-filters.js';
 import { followedScoreAnalysis, scoreAnalysisLine } from '../src/score-analysis.js';
 import { afterProgress } from '../src/request-progress.js';
 import { modePageSearch } from '../src/sitting-sheet.js';
@@ -15,7 +15,7 @@ describe('the score ranges in the address', () => {
     const filter = { street: ['river'], decisionScore: { min: 0.5 }, actionRankScore: { min: 0.2, max: 0.8 } } as const;
     expect(handsSearchOf(filter)).toEqual({ street: 'river', decisionScoreMin: 0.5, actionRankScoreMin: 0.2, actionRankScoreMax: 0.8 });
     expect(handFilterOfSearch(handsSearchOf(filter))).toEqual(filter);
-    expect(handFilterParams(filter)).toEqual({ street: 'river', decisionScoreMin: '0.5', actionRankScoreMin: '0.2', actionRankScoreMax: '0.8' });
+    expect(historyFilterParams(filter)).toEqual({ street: 'river', decisionScoreMin: '0.5', actionRankScoreMin: '0.2', actionRankScoreMax: '0.8' });
   });
 
   it('round-trip in the mode page address beside the Sitting filters and the open Sitting, and clear with the hand filters', () => {

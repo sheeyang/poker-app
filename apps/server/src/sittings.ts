@@ -1,14 +1,11 @@
 import type { FoundHands, FoundSittingHands, HistoryFilter, Sitting, SittingHands, Sittings, TableMode } from '@poker/contracts';
 import { newestSittingsFirst, sittingAdmitted, sittingHands, tableSittings } from '@poker/research';
-import { TableSessionRestorationError } from './mutations.js';
 import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
-import type { ScoreGate } from './score-gate.js';
+import { scoreAnalysisOf, type ScoreGate } from './score-gate.js';
+import { admittedSittings, readableTablesOf, type TableSources } from './sitting-tables.js';
 
 /** What the Sittings read uses: the User's tables of one mode, how a User may read one, and the score gate. */
-export interface SittingsSources {
-  /** The tables of `mode` the User has ever been a Participant at, in any status. */
-  participationsIn(userId: string, mode: TableMode): Promise<readonly { readonly tableSessionId: string }[]>;
-  readableTable(id: string, userId: string): Promise<ReadableTable | undefined>;
+export interface SittingsSources extends TableSources {
   /** How the reads apply a score range: only once every analysis it waits on has succeeded. */
   scoreGate: Pick<ScoreGate, 'gate'>;
 }
@@ -22,24 +19,21 @@ export interface SittingsPage { readonly limit: number; readonly offset: number 
  * A saved table whose record cannot be restored adds no Sitting: the saved-tables list shows it as unreadable. Both
  * reads apply their hand filters through the score gate, so a score range narrows them only once decided.
  */
-export function createSittings({ participationsIn, readableTable, scoreGate }: SittingsSources) {
+export function createSittings(sources: SittingsSources) {
+  const { readableTable, scoreGate } = sources;
   /** Every table of the mode the User may read. */
-  async function readableTables(userId: string, mode: TableMode): Promise<ReadableTable[]> {
+  const readableTables = async (userId: string, mode: TableMode): Promise<ReadableTable[]> => {
     const tables: ReadableTable[] = [];
-    for (const { tableSessionId } of await participationsIn(userId, mode)) {
-      let table: ReadableTable | undefined;
-      try { table = await readableTable(tableSessionId, userId); } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
-      if (table) tables.push(table);
-    }
+    for await (const table of readableTablesOf(sources, userId, mode)) tables.push(table);
     return tables;
-  }
+  };
   const factsOf = (table: ReadableTable) => ({ tableSessionId: historyViewer(table).tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) });
   return {
     async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<Sittings> {
       const tables = await readableTables(userId, mode);
       // A score range waits on the decisions of the Sittings the Sitting filters list, the other hand filters admit.
       const gated = await scoreGate.gate(userId, filter, tables.map(table => ({
-        table, sittings: () => tableSittings(completedHands(table), historyViewer(table)).filter(sitting => sittingAdmitted({ tableSessionId: historyViewer(table).tableSessionId, ...sitting }, filter)).map(sitting => sitting.number),
+        table, sittings: () => admittedSittings(table, filter).map(sitting => sitting.number),
       })));
       const sittings: Sitting[] = newestSittingsFirst(tables.flatMap(table => {
         const facts = factsOf(table);
@@ -50,7 +44,7 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
       return {
         mode, total: listed.length, hands: listed.reduce((hands, sitting) => hands + sitting.handCount, 0), matchingHands: listed.reduce((hands, sitting) => hands + sitting.matchingHandCount, 0),
         offset, sittings: listed.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))],
-        ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}),
+        ...scoreAnalysisOf(gated),
       };
     },
     /**
@@ -70,7 +64,7 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
       const listed = sittingHands(hands, viewer, number, filter, scores)!;
       return {
         sitting: { ...factsOf(table), ...sitting }, total: listed.length, offset, hands: listed.slice(offset, offset + limit),
-        ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}),
+        ...scoreAnalysisOf(gated),
       };
     },
     /**
@@ -81,8 +75,7 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
     async readFoundHands(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<FoundHands> {
       const tables = await readableTables(userId, mode);
       // The Sittings the Sitting filters list; a score range waits on the decisions of those, the other hand filters admit.
-      const listedAt = (table: ReadableTable) => tableSittings(completedHands(table), historyViewer(table)).filter(sitting => sittingAdmitted({ tableSessionId: historyViewer(table).tableSessionId, ...sitting }, filter)).map(sitting => sitting.number);
-      const gated = await scoreGate.gate(userId, filter, tables.map(table => ({ table, sittings: () => listedAt(table) })));
+      const gated = await scoreGate.gate(userId, filter, tables.map(table => ({ table, sittings: () => admittedSittings(table, filter).map(sitting => sitting.number) })));
       const found: (FoundSittingHands & Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>)[] = [];
       let listedSittings = 0;
       for (const table of tables) {
@@ -104,7 +97,7 @@ export function createSittings({ participationsIn, readableTable, scoreGate }: S
         if (page.length) { groups.push({ sitting, hands: page }); room -= page.length; }
         if (room === 0) break;
       }
-      return { mode, listedSittings, total, sittings: ordered.length, offset, groups, ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}) };
+      return { mode, listedSittings, total, sittings: ordered.length, offset, groups, ...scoreAnalysisOf(gated) };
     },
   };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons.js';
-import { clearedSittingFilter, countLine, filterLabels, playedDay, sittingFilterSize, toggledTable, withPlayedDay, withResult, type SittingFilter } from './sitting-filters.js';
+import { countLine, filterLabels, playedDay, sittingFilterSize, toggledTable, withPlayedDay, withResult, type SittingFilter } from './sitting-filters.js';
 
 /** A table the Table filter offers: one with at least one Sitting. */
 export interface TableChoice { readonly tableSessionId: string; readonly label: string }
@@ -65,7 +65,7 @@ export function SittingFilterBar({ filter, onChange, tables, total, hands, match
           <p className="sitting-pop-note">A Sitting that broke exactly even shows only with this off.</p>
         </fieldset>
       </Popover>
-      {filtered && <button type="button" className="text-button" onClick={() => onChange(clearedSittingFilter())}>Clear</button>}
+      {filtered && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}
       {handChip}
     </div>
     <p className="sitting-count numeric" role="status">{count.empty ? count.text : <><strong>{first}</strong>{rest.map(part => <span key={part}> · {part}</span>)}</>}</p>

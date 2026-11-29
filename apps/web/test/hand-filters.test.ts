@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { historyFilterParams } from '@poker/contracts';
 import type { SavedTable, Sitting, SittingHand, Sittings } from '@poker/contracts';
-import { clearedHandFilter, handFilterChip, handFilterLabels, handFilterOfSearch, handFilterParams, handFilterSize, handsSearchOf, matchCount, toggledHand, withHandFilter, withPot } from '../src/hand-filters.js';
+import { handFilterChip, handFilterLabels, handFilterOfSearch, handFilterSize, handsSearchOf, matchCount, toggledHand, withHandFilter, withPot } from '../src/hand-filters.js';
 import { countLine, sittingFilterOfSearch, sittingsPath, withSittingFilter } from '../src/sitting-filters.js';
 import { ledgerRows } from '../src/sittings-ledger.js';
 import { handRow, modePageSearch, openedSitting, sheetOfSearch, withSitting } from '../src/sitting-sheet.js';
@@ -23,7 +24,7 @@ describe('the hand filters in the address', () => {
     const search = handsSearchOf(hands);
     expect(search).toEqual({ street: 'turn,river', position: 'BTN', action: 'call', potMin: 10, potMax: 40.5 });
     expect(handFilterOfSearch(search)).toEqual(hands);
-    expect(handFilterParams(hands)).toEqual({ street: 'turn,river', position: 'BTN', action: 'call', potMin: '10', potMax: '40.5' });
+    expect(historyFilterParams(hands)).toEqual({ street: 'turn,river', position: 'BTN', action: 'call', potMin: '10', potMax: '40.5' });
   });
 
   it('round-trip beside the Sitting filters and the open Sitting, each read by its own parser', () => {
@@ -38,7 +39,7 @@ describe('the hand filters in the address', () => {
   it('change on their own: setting the hand filters keeps the Sitting filters and the open Sitting, and the other way round', () => {
     const address = { tables: table, result: 'lost', sitting: `${table}:2`, street: 'flop' };
     expect(withHandFilter(address, { action: ['raise'], pot: { max: 8 } })).toEqual({ tables: table, result: 'lost', sitting: `${table}:2`, action: 'raise', potMax: 8 });
-    expect(withHandFilter(address, clearedHandFilter())).toEqual({ tables: table, result: 'lost', sitting: `${table}:2` });
+    expect(withHandFilter(address, {})).toEqual({ tables: table, result: 'lost', sitting: `${table}:2` });
     expect(withSittingFilter(address, {})).toEqual({ sitting: `${table}:2`, street: 'flop' });
     // Opening another Sitting keeps them: they carry between Sittings.
     expect(withSitting(address, { tableSessionId: table, number: 1 })).toEqual({ ...address, sitting: `${table}:1` });

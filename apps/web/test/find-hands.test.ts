@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FoundHands, SavedTable, Sitting, SittingHand } from '@poker/contracts';
 import { modePageSearch, openedSheet, sheetOfSearch, withFindHands, withSitting } from '../src/sitting-sheet.js';
-import { withSittingFilter, clearedSittingFilter } from '../src/sitting-filters.js';
+import { withSittingFilter } from '../src/sitting-filters.js';
 import { withHandFilter } from '../src/hand-filters.js';
-import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle, moreFoundHands } from '../src/find-hands.js';
+import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle } from '../src/find-hands.js';
 
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const six = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10', nine = '9a1e3c77-5d2b-4e88-8c10-7e2f0b6d4a21';
@@ -57,7 +57,7 @@ describe('Find hands in the page address', () => {
     expect(modePageSearch(withSitting(fromFind, { tableSessionId: six, number: 2 }))).toMatchObject({ position: 'BB', sitting: `${six}:2` });
     const fromSheet = withHandFilter(modePageSearch({ sitting: `${six}:2` }), { position: ['BB'] });
     expect(modePageSearch(withFindHands(fromSheet))).toMatchObject({ position: 'BB', find: 'hands' });
-    expect(modePageSearch(withSittingFilter(found, clearedSittingFilter()))).toEqual({ find: 'hands', sitting: `${six}:1` });
+    expect(modePageSearch(withSittingFilter(found, {}))).toEqual({ find: 'hands', sitting: `${six}:1` });
   });
 });
 
@@ -80,11 +80,6 @@ describe('what Find hands says', () => {
     expect(foundHandsNote(true)).toBe('Only the Sittings your Table, Played and Result filters list.');
   });
 
-  it('offers the Hands not yet loaded, and nothing once every one is', () => {
-    expect(moreFoundHands(52, 50)).toBe('Show the remaining 2');
-    expect(moreFoundHands(1_200, 50)).toBe('Show the remaining 1,150');
-    expect(moreFoundHands(50, 50)).toBeUndefined();
-  });
 });
 
 describe('the found Hands, grouped under their Sittings', () => {

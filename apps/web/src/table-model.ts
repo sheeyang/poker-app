@@ -1,6 +1,8 @@
 import type { ConcreteAction, LegalAction, ObservableCashGameState, ObservableTableSession, ParticipantBinding, TableMode } from '@poker/contracts';
 
 export const chips = (value: number) => new Intl.NumberFormat('en').format(value);
+/** A count with its noun: "1 hand", "12 hands" (`one` is the singular), the count grouped as `chips` does. */
+export const plural = (count: number, one: string) => `${chips(count)} ${count === 1 ? one : one + 's'}`;
 export const actionLabel = (action: ConcreteAction) => action.type === 'bet' ? 'Bet-to ' + chips(action.betTo) : action.type === 'raise' ? 'Raise-to ' + chips(action.raiseTo) : action.type[0]!.toUpperCase() + action.type.slice(1);
 export const potTotal = (state: ObservableCashGameState) => state.status === 'active-hand' ? state.participants.reduce((total, p) => total + (p.contribution ?? 0), 0) : state.pots.reduce((total, p) => total + p.amount, 0);
 /** A table's format by its seat count, by its Seat count. */

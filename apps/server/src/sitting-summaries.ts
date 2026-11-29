@@ -1,20 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { HistoryFilter, HistoryScoreSummary, HistoryAnalysisResource, SittingBreakdown, SittingsSummary, StrategyDescriptor, SummarizedDecision, TableMode } from '@poker/contracts';
 import { immutableData } from '@poker/strategies';
-import { scoreAdmission, type SummaryBreakdown } from '@poker/research';
+import { scoreAdmission } from '@poker/research';
 import type { FrozenEvaluationInput } from './analysis.js';
 import type { AcceptTableJobResult } from './mutations.js';
 import { pendingRequest, type UserDelivery } from './pending-request.js';
 import { progressOf, scoresOfMember, type Entry, type SharedAnalysisCoordinator } from './shared-analyses.js';
 /**
- * A summary request, frozen: the User's own decisions across the tables of one mode they may read, as
- * `filter` declared them under one Strategy, and, with a breakdown, the same decisions in one set per bucket. Only that
- * User reads or retries it. Its members may come from many tables: each carries its own table and Participant.
+ * A Sittings Score Summary request, frozen (ADR-0042): the User's own decisions across the tables of one mode they may
+ * read, as `filter` declared them under one Strategy, and, with a breakdown, the same decisions in one set per bucket.
+ * Only that User reads or retries it. Its members may come from many tables: each carries its own table and Participant.
  */
-export interface FrozenHistorySummary {
+export interface FrozenSittingsSummary {
   readonly userId: string;
+  readonly mode: TableMode;
   readonly filter: HistoryFilter;
-  readonly breakdown?: SummaryBreakdown;
+  readonly breakdown?: SittingBreakdown;
   readonly referenceStrategy: StrategyDescriptor;
   readonly members: readonly FrozenEvaluationInput[];
   readonly buckets?: readonly { readonly value: string; readonly members: readonly FrozenEvaluationInput[] }[];
@@ -27,44 +28,45 @@ function membershipsOf(members: readonly FrozenEvaluationInput[]): Membership[] 
   for (const { identity } of members) byTable.set(identity.tableSessionId, (byTable.get(identity.tableSessionId) ?? new Set()).add(identity.participantId));
   return [...byTable].flatMap(([tableSessionId, participants]) => [...participants].map(participantId => ({ tableSessionId, participantId })));
 }
-/** A Sittings summary request, frozen (ADR-0042): the same, over the Sittings of one mode, under its own breakdowns. */
-export interface FrozenSittingsSummary extends FrozenHistorySummary { readonly mode: TableMode; readonly breakdown?: SittingBreakdown }
-interface HistoryRequest { readonly input: FrozenHistorySummary; readonly requestId: string; attemptId: string; follow: () => void; whole: Entry; buckets: readonly { readonly value: string; readonly entry: Entry }[] }
-/** What a summary request reads as, whatever its kind: the request, and the whole set's and each bucket's summary. */
-interface HistorySummaryState { readonly requestId: string; readonly attemptId: string; readonly summary: HistoryScoreSummary; readonly buckets?: readonly { readonly value: string; readonly summary: HistoryScoreSummary }[]; readonly whole: Entry }
+interface HistoryRequest { readonly input: FrozenSittingsSummary; readonly requestId: string; attemptId: string; follow: () => void; whole: Entry; buckets: readonly { readonly value: string; readonly entry: Entry }[] }
 /**
- * Score Summaries over the User's own decisions across the tables they may read (ADR-0041, ADR-0042), under their
- * own `resource` and read as `present` shapes it. Every analysis they need
- * is asked for as the User's `history-analysis`; the shared analyses are reused. While the whole set's summary is
- * pending its count travels on the User's progress channel, and each summary of the request, the whole set's and every
- * bucket's, publishes its completion or failure.
+ * Sittings Score Summaries (ADR-0042): Summarize all and Summarize this Sitting, over the User's own decisions across the
+ * tables they may read, broken down by street, Position, action or table, on the user channel as `sittings-summary`. Every
+ * analysis they need is asked for as the User's `history-analysis`; the shared analyses are reused. While the whole set's
+ * summary is pending its count travels on the User's progress channel, and each summary of the request, the whole set's
+ * and every bucket's, publishes its completion or failure. A complete one lists each decision it covers with its scores.
  */
-function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: SharedAnalysisCoordinator, acceptJobResult: AcceptTableJobResult, delivery: UserDelivery, resource: HistoryAnalysisResource, present: (input: I, state: HistorySummaryState) => O) {
+export function createSittingsSummaries(shared: SharedAnalysisCoordinator, acceptJobResult: AcceptTableJobResult, delivery: UserDelivery) {
+  const resource: HistoryAnalysisResource = 'sittings-summary';
   const { reduce, forUser, retryEntry } = shared;
   const historyRequests = new Map<string, HistoryRequest>();
   const historySummary = (entry: Entry): HistoryScoreSummary => {
     const decisionCount = entry.admits ? entry.admitted : entry.members.length;
     return immutableData({ ...(decisionCount === undefined ? {} : { decisionCount }), progress: progressOf(entry), ...entry.outcome } as HistoryScoreSummary);
   };
-  const summaryOf = (request: HistoryRequest): O => immutableData(present(request.input as I, {
-    requestId: request.requestId, attemptId: request.attemptId, whole: request.whole, summary: historySummary(request.whole),
-    ...(request.input.breakdown ? { buckets: request.buckets.map(bucket => ({ value: bucket.value, summary: historySummary(bucket.entry) })) } : {}),
-  }));
+  const summaryOf = ({ input, requestId, attemptId, whole, buckets }: HistoryRequest): SittingsSummary => {
+    const decisions = summarizedDecisions(whole);
+    return immutableData({
+      ok: true as const, requestId, attemptId, filter: input.filter, ...(input.breakdown ? { breakdown: input.breakdown } : {}), referenceStrategy: input.referenceStrategy,
+      summary: historySummary(whole), ...(input.breakdown ? { buckets: buckets.map(bucket => ({ value: bucket.value, summary: historySummary(bucket.entry) })) } : {}),
+      mode: input.mode, ...(decisions ? { decisions } : {}),
+    }) as SittingsSummary;
+  };
   return {
     /**
      * Starts a summary request. Every analysis it needs is asked for as the User's `history-analysis`,
      * reusing any matching analysis or stored result; the per-User bound holds back the rest. It answers at once; its
      * count travels on the User's progress channel while it runs, each of its summaries publishes its completion or
-     * failure, and `readHistory` reads it. Its results are accepted only while every table its decisions come from still
+     * failure, and `readScoreSummary` reads it. Its results are accepted only while every table its decisions come from still
      * accepts its Participant's results, each checked as `acceptJobResult` checks one table's. With score ranges, every
      * summary of it waits for all of its set's analyses and then covers only the decisions the ranges admit.
      */
-    createHistory(input: I): O {
+    createScoreSummary(input: FrozenSittingsSummary): SittingsSummary {
       const admits = scoreAdmission(input.filter);
       const memberships = membershipsOf(input.members);
       const userId = input.userId;
       // Readable before its sets are followed, so every notice names a request that can be read.
-      const request = { input: input as FrozenHistorySummary, requestId: randomUUID(), attemptId: randomUUID() } as HistoryRequest;
+      const request = { input, requestId: randomUUID(), attemptId: randomUUID() } as HistoryRequest;
       historyRequests.set(request.requestId, request);
       // The request's count is the whole set's summary's, which every bucket's analyses are part of.
       const { owner, follow } = pendingRequest({
@@ -82,12 +84,12 @@ function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: Share
       request.follow();
       return summaryOf(request);
     },
-    readHistory(requestId: string, userId: string): O | undefined {
+    readScoreSummary(requestId: string, userId: string): SittingsSummary | undefined {
       const request = historyRequests.get(requestId);
       return request?.input.userId === userId ? summaryOf(request) : undefined;
     },
     /** Retries every failed summary of the request, asking again for each failed analysis it needs; its count is followed again. */
-    retryHistory(requestId: string, userId: string): O | undefined {
+    retryScoreSummary(requestId: string, userId: string): SittingsSummary | undefined {
       const request = historyRequests.get(requestId);
       if (request?.input.userId !== userId) return undefined;
       const entries = [request.whole, ...request.buckets.map(bucket => bucket.entry)];
@@ -99,12 +101,6 @@ function createHistorySummaries<I extends FrozenHistorySummary, O>(shared: Share
   };
 }
 
-/** The request's own facts, as every kind reads them. */
-const identity = (input: FrozenHistorySummary, state: HistorySummaryState) => ({
-  ok: true as const, requestId: state.requestId, attemptId: state.attemptId, filter: input.filter,
-  ...(input.breakdown ? { breakdown: input.breakdown } : {}), referenceStrategy: input.referenceStrategy,
-  summary: state.summary, ...(state.buckets ? { buckets: state.buckets } : {}),
-});
 /**
  * The decisions a complete summary covers, with their scores: every member's, or with score ranges those the ranges
  * admit. Nothing until the whole set's summary is complete, so no score shows before its summary has finished.
@@ -116,12 +112,3 @@ function summarizedDecisions(whole: Entry): SummarizedDecision[] | undefined {
     return scores && (!whole.admits || whole.admits(scores)) ? [{ tableSessionId: member.input.identity.tableSessionId, decisionId: member.input.identity.decisionId, decisionScore: scores.decisionScore, actionRankScore: scores.actionRankScore }] : [];
   });
 }
-/**
- * Sittings Score Summaries (ADR-0042): Summarize all and Summarize this Sitting, broken down by street, Position, action
- * or table, on the user channel as `sittings-summary`. A complete one lists each decision it covers with its scores.
- */
-export const createSittingsSummaries = (shared: SharedAnalysisCoordinator, acceptJobResult: AcceptTableJobResult, delivery: UserDelivery) =>
-  createHistorySummaries<FrozenSittingsSummary, SittingsSummary>(shared, acceptJobResult, delivery, 'sittings-summary', (input, state) => {
-    const decisions = summarizedDecisions(state.whole);
-    return { ...identity(input, state), mode: input.mode, ...(decisions ? { decisions } : {}) } as SittingsSummary;
-  });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SavedTable, Sitting, Sittings } from '@poker/contracts';
-import { clearedSittingFilter, countLine, sittingFilterOfSearch, sittingFilterSize, sittingsPath, sittingsSearchOf, sittingsSearch, toggledTable, withPlayedDay, playedDay, withResult, filterLabels, withSittingFilter } from '../src/sitting-filters.js';
+import { countLine, sittingFilterOfSearch, sittingFilterSize, sittingsPath, sittingsSearchOf, sittingsSearch, toggledTable, withPlayedDay, playedDay, withResult, filterLabels, withSittingFilter } from '../src/sitting-filters.js';
 import { ledgerRows } from '../src/sittings-ledger.js';
 
 describe('the address of the Sitting filters', () => {
@@ -52,7 +52,7 @@ describe('choosing the filters', () => {
   it('counts the dimensions set, and Clear restores none', () => {
     const filter = withResult(withPlayedDay(toggledTable({}, 't1'), 'min', '2026-11-22'), 'won');
     expect(sittingFilterSize(filter)).toBe(3);
-    expect(sittingFilterSize(clearedSittingFilter())).toBe(0);
+    expect(sittingFilterSize({})).toBe(0);
   });
 
   it('labels each filter button by what it holds', () => {
