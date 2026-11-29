@@ -7,6 +7,7 @@ import { createProgressChannel } from './progress.js';
 import { createTableHistoryReads } from './table-history.js';
 import { participations, participationsIn } from './membership.js';
 import { createSittings } from './sittings.js';
+import { createScoreGate } from './score-gate.js';
 import { createAnalysis } from './analysis.js';
 import { JobRunner, type JobRunnerOptions } from './job-runner.js';
 import { createHistoryAnalysisScheduler } from './history-analysis.js';
@@ -33,7 +34,7 @@ import { guestCookieSeconds, guestSeenIntervalMs, startGuestSweep } from './gues
 import { AcceptanceTransactions } from './db/acceptance.js';
 import { systemClock, type ServerClock } from './clock.js';
 import { createRateLimiter, waitText, type RateLimitKind, type RateLimits } from './rate-limit.js';
-import { analysisNotFound, invalidRequestId, notFound, outcomeStatus, overallSummaryNotFound, reject, scoredRequestNotFound, tableSummaryNotFound, unauthenticated } from './rejections.js';
+import { analysisNotFound, invalidRequestId, notFound, outcomeStatus, overallSummaryNotFound, reject, scoreAnalysisNotFound, scoredRequestNotFound, tableSummaryNotFound, unauthenticated } from './rejections.js';
 
 export interface ServerOptions { readonly databaseUrl: string; readonly schema?: string;
   /** How long the acceptance journal waits to open a connection. Defaults to 2 seconds; test fixtures on a loaded machine raise it. Journal statements stay bounded at 2 seconds regardless. */
@@ -134,7 +135,9 @@ export async function createServer(options: ServerOptions) {
   const tableHistory = createTableHistoryReads(mutations.readableTable);
   const sittingSummaries = createSittingsSummaries(sharedAnalyses, mutations.acceptJobResult, userDelivery);
   const overallHistory = createOverallHistory({ participations: userId => participations(db, userId), participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, trainerConfigurations });
-  const sittings = createSittings({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable });
+  // The Sittings reads' score ranges wait on Overall History's kind of score-filtered request.
+  const scoreGate = createScoreGate({ scoredHistory, trainerConfigurations });
+  const sittings = createSittings({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable, scoreGate });
   app.addHook('preClose', async () => { closing = true; acceptance.stop(); mutations.stop(); sharedAnalyses.stop(); userDelivery.progress.stop(); analysis.stop(); });
   app.addHook('onClose', async () => { await mutations.close(); await analysis.close(); await pool.end(); await acceptance.close(); });
   const socketOwners = new WeakMap<FastifyRequest, string>();
@@ -381,7 +384,8 @@ export async function createServer(options: ServerOptions) {
   /**
    * The User's Sittings in one mode (ADR-0042), newest first, paged by `limit` (1–50, default ten) and `offset`. `mode`
    * is required: each page is one mode's history, and Practice and Online never mix. The Sitting filters (`tables`,
-   * `windowFrom`, `windowTo`, `result`) choose which are listed.
+   * `windowFrom`, `windowTo`, `result`) choose which are listed; the hand filters count, a score range only once its
+   * `scoreAnalysis` is complete (`createScoreGate`).
    */
   app.get<{ Querystring: Record<string, unknown> }>('/api/sittings', async (request, reply) => {
     const userId = await authenticatedUser(request);
@@ -415,7 +419,8 @@ export async function createServer(options: ServerOptions) {
    * One Sitting's Hands (ADR-0042), the most recently completed first, paged by `limit` (1–50, default fifty) and `offset`.
    * The Sitting is named by its table and its number there, as the Sittings list gives them. Whoever was ever a
    * Participant at the table reads their own; any other table or Sitting is `not-found`. The hand filters (`street`,
-   * `position`, `action`, `potMin`/`potMax`) choose which of its Hands are listed, each decision saying whether it matched.
+   * `position`, `action`, `potMin`/`potMax`, and the score ranges once their `scoreAnalysis` is complete) choose which of
+   * its Hands are listed, each decision saying whether it matched.
    */
   app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/table-sessions/:id/sittings/:number/hands', async (request, reply) => {
     const userId = await authenticatedUser(request);
@@ -427,6 +432,17 @@ export async function createServer(options: ServerOptions) {
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Sitting could not be read. Try again.' } });
     }
+  });
+  /**
+   * Retries the score analysis a Sittings read with a score range waits on (ADR-0042): its failed analyses only, in a
+   * new attempt. The answer is its state; the reads answer under the score range once it is complete again.
+   */
+  app.post<{ Params: { requestId: string }; Body: Record<string, never> }>('/api/sittings/score-analyses/:requestId/retry', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(scoreAnalysisNotFound());
+    if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-scored-request', message: 'Retry uses the analysis already asked for. Supply an empty request.' } });
+    return scoreGate.retry(request.params.requestId, userId) ?? reply.code(404).send(scoreAnalysisNotFound());
   });
   /**
    * A Score Summary over Sittings (ADR-0042): Summarize all, over the decisions in the Sittings of `mode` that the

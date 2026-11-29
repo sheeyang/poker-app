@@ -21,6 +21,7 @@ import { CurrentTableRefusal } from './current-table-refusal.js';
 import { HistoryLink } from './table-history-screen.js';
 import { SittingSheet } from './sitting-sheet-view.js';
 import { HandFilterChip } from './hand-filter-bar.js';
+import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
 import { clearedHandFilter, handFilterOfSearch, handFilterParams, withHandFilter, type HandFilter } from './hand-filters.js';
 import { openedSheet, sheetOfSearch, withFindHands, withSitting, type SheetSearch, type SittingRef } from './sitting-sheet.js';
 import { FindHandsSheet } from './find-hands-view.js';
@@ -60,6 +61,8 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     getNextPageParam: (last: Sittings) => last.offset + last.sittings.length < last.total ? last.offset + last.sittings.length : undefined,
   });
   const loadedSittings = useMemo(() => sittings.data && joinedPages(sittings.data.pages), [sittings.data]);
+  // A score range counts once its analysis has finished; until then the Hands column follows the other filters and a line says so.
+  const scoring = useScoreAnalysis(loadedSittings?.scoreAnalysis, () => void sittings.refetch());
   const tables = sessions.data && savedRows(sessions.data.tables, mode);
   const rows = sessions.data && loadedSittings && ledgerRows(sessions.data.tables, loadedSittings, mode, Date.now(), live, filtered);
   // The Table filter offers every table with a Sitting, whatever the filters admit.
@@ -111,6 +114,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
         handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter(clearedHandFilter())} />}
         trailing={<span className="sittings-tools"><button type="button" className={`quiet-button small-button sittings-find${finding ? ' is-on' : ''}`} aria-expanded={finding} aria-controls={finding ? 'find-sheet' : undefined} onClick={toggleFind}><Icon name="cards" size={16} />Find hands</button><button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button></span>} />}
+      {loadedSittings && <ScoreAnalysisLine followed={scoring} />}
       {summaries.all.open && <SittingsSummaryPanel mode={mode} scope="all" filter={summaryOver} breakdown={all.breakdown} compared={all.compared} tableName={tableName} onBreakdown={all.onBreakdown} onCompare={all.onCompare} onClose={() => all.onOpen(false)} onReference={setAllSummary} />}
       {loadedSittings && filtered && loadedSittings.total === 0 && <div className="ledger-empty sitting-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter(clearedSittingFilter())}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}

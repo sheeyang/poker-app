@@ -248,6 +248,8 @@ export function createSharedAnalyses(analysis: ReturnType<typeof createAnalysis>
   }
   return {
     succeeded, ask, watch, reduce, pump, dependenciesOf, entryOf, forUser, retryEntry,
+    /** The key two inputs share exactly when they are one analysis, so a set of them can be named by its members. */
+    analysisKey: (input: FrozenEvaluationInput) => analysis.canonicalAnalysisKey(input),
     stop() { stopped = true; waiting.length = 0; },
   };
 }

@@ -2,12 +2,15 @@ import type { FoundHands, FoundSittingHands, HistoryFilter, Sitting, SittingHand
 import { newestSittingsFirst, sittingAdmitted, sittingHands, tableSittings } from '@poker/research';
 import { TableSessionRestorationError } from './mutations.js';
 import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
+import type { ScoreGate } from './score-gate.js';
 
-/** What the Sittings read uses: the User's tables of one mode, and how a User may read one. */
+/** What the Sittings read uses: the User's tables of one mode, how a User may read one, and the score gate. */
 export interface SittingsSources {
   /** The tables of `mode` the User has ever been a Participant at, in any status. */
   participationsIn(userId: string, mode: TableMode): Promise<readonly { readonly tableSessionId: string }[]>;
   readableTable(id: string, userId: string): Promise<ReadableTable | undefined>;
+  /** How the reads apply a score range: only once every analysis it waits on has succeeded. */
+  scoreGate: Pick<ScoreGate, 'gate'>;
 }
 /** Which items of the whole list to return. */
 export interface SittingsPage { readonly limit: number; readonly offset: number }
@@ -16,34 +19,39 @@ export interface SittingsPage { readonly limit: number; readonly offset: number 
  * The Sittings of one mode for a User (ADR-0042): at every table of that mode they have ever been a Participant at, a
  * table they left and a Closed Table included, their Hands grouped into Sittings by Research (`tableSittings`), newest
  * first. Each table is read through `readableTable`, the one rule for reading a table's history, so nothing is loaded.
- * A saved table whose record cannot be restored adds no Sitting: the saved-tables list shows it as unreadable.
+ * A saved table whose record cannot be restored adds no Sitting: the saved-tables list shows it as unreadable. Both
+ * reads apply their hand filters through the score gate, so a score range narrows them only once decided.
  */
-export function createSittings({ participationsIn, readableTable }: SittingsSources) {
-  /** Every table of `mode` the User may read, with what a Sitting is worked out from; one that cannot be restored is skipped. */
-  async function readTables(userId: string, mode: TableMode) {
-    const tables: { readonly tableSessionId: string; readonly table: ReadableTable }[] = [];
+export function createSittings({ participationsIn, readableTable, scoreGate }: SittingsSources) {
+  /** Every table of the mode the User may read. */
+  async function readableTables(userId: string, mode: TableMode): Promise<ReadableTable[]> {
+    const tables: ReadableTable[] = [];
     for (const { tableSessionId } of await participationsIn(userId, mode)) {
-      try {
-        const table = await readableTable(tableSessionId, userId);
-        if (table) tables.push({ tableSessionId, table });
-      } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
+      let table: ReadableTable | undefined;
+      try { table = await readableTable(tableSessionId, userId); } catch (error) { if (error instanceof TableSessionRestorationError) continue; throw error; }
+      if (table) tables.push(table);
     }
     return tables;
   }
-  async function allSittings(userId: string, mode: TableMode, filter: HistoryFilter): Promise<Sitting[]> {
-    const sittings: Sitting[] = [];
-    for (const { tableSessionId, table } of await readTables(userId, mode)) {
-      const facts = { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) };
-      for (const sitting of tableSittings(completedHands(table), historyViewer(table), filter)) sittings.push({ ...facts, ...sitting });
-    }
-    return newestSittingsFirst(sittings);
-  }
+  const factsOf = (table: ReadableTable) => ({ tableSessionId: historyViewer(table).tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) });
   return {
     async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<Sittings> {
-      const sittings = await allSittings(userId, mode, filter);
+      const tables = await readableTables(userId, mode);
+      // A score range waits on the decisions of the Sittings the Sitting filters list, the other hand filters admit.
+      const gated = await scoreGate.gate(userId, filter, tables.map(table => ({
+        table, sittings: () => tableSittings(completedHands(table), historyViewer(table)).filter(sitting => sittingAdmitted({ tableSessionId: historyViewer(table).tableSessionId, ...sitting }, filter)).map(sitting => sitting.number),
+      })));
+      const sittings: Sitting[] = newestSittingsFirst(tables.flatMap(table => {
+        const facts = factsOf(table);
+        return tableSittings(completedHands(table), historyViewer(table), filter, gated.scoresAt(facts.tableSessionId)).map(sitting => ({ ...facts, ...sitting }));
+      }));
       // The Sitting filters choose what is listed; the tables on offer are every table with a Sitting. The hand filters only count.
       const listed = sittings.filter(sitting => sittingAdmitted(sitting, filter));
-      return { mode, total: listed.length, hands: listed.reduce((hands, sitting) => hands + sitting.handCount, 0), matchingHands: listed.reduce((hands, sitting) => hands + sitting.matchingHandCount, 0), offset, sittings: listed.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))] };
+      return {
+        mode, total: listed.length, hands: listed.reduce((hands, sitting) => hands + sitting.handCount, 0), matchingHands: listed.reduce((hands, sitting) => hands + sitting.matchingHandCount, 0),
+        offset, sittings: listed.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))],
+        ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}),
+      };
     },
     /**
      * One of the User's Sittings and a page of its Hands, newest first. The table is read through `readableTable`, so only
@@ -53,10 +61,17 @@ export function createSittings({ participationsIn, readableTable }: SittingsSour
     async readSittingHands(userId: string, tableSessionId: string, number: number, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<SittingHands | undefined> {
       const table = await readableTable(tableSessionId, userId);
       if (!table) return undefined;
-      const hands = completedHands(table), viewer = historyViewer(table), sitting = tableSittings(hands, viewer, filter).find(candidate => candidate.number === number);
-      const listed = sittingHands(hands, viewer, number, filter);
-      if (!sitting || !listed) return undefined;
-      return { sitting: { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate), ...sitting }, total: listed.length, offset, hands: listed.slice(offset, offset + limit) };
+      const hands = completedHands(table), viewer = historyViewer(table);
+      if (!sittingHands(hands, viewer, number)) return undefined;
+      // A score range waits on this Sitting's decisions the other hand filters admit.
+      const gated = await scoreGate.gate(userId, filter, [{ table, sittings: () => [number] }]);
+      const scores = gated.scoresAt(tableSessionId);
+      const sitting = tableSittings(hands, viewer, filter, scores).find(candidate => candidate.number === number)!;
+      const listed = sittingHands(hands, viewer, number, filter, scores)!;
+      return {
+        sitting: { ...factsOf(table), ...sitting }, total: listed.length, offset, hands: listed.slice(offset, offset + limit),
+        ...(gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {}),
+      };
     },
     /**
      * Find hands: the Hands of every Sitting `readSittings` lists under the same Sitting filters, newest first, grouped
@@ -66,13 +81,13 @@ export function createSittings({ participationsIn, readableTable }: SittingsSour
     async readFoundHands(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<FoundHands> {
       const found: (FoundSittingHands & Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>)[] = [];
       let listedSittings = 0;
-      for (const { tableSessionId, table } of await readTables(userId, mode)) {
-        const hands = completedHands(table), viewer = historyViewer(table), facts = { tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) };
+      for (const table of await readableTables(userId, mode)) {
+        const hands = completedHands(table), viewer = historyViewer(table), facts = factsOf(table);
         for (const sitting of tableSittings(hands, viewer, filter)) {
-          if (!sittingAdmitted({ tableSessionId, ...sitting }, filter)) continue;
+          if (!sittingAdmitted({ tableSessionId: facts.tableSessionId, ...sitting }, filter)) continue;
           listedSittings++;
           const listed = sittingHands(hands, viewer, sitting.number, filter) ?? [];
-          if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableSessionId, number: sitting.number, endedAt: sitting.endedAt });
+          if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableSessionId: facts.tableSessionId, number: sitting.number, endedAt: sitting.endedAt });
         }
       }
       const ordered = newestSittingsFirst(found);
