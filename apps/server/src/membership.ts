@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { SavedTable, TableMode } from '@poker/contracts';
 import { findBinding, playerBindings, isBot, legacyTableMode, type PersistedTableSession, type StoredTableSession } from './aggregate.js';
 import type { openDatabase } from './db/database.js';
@@ -118,4 +118,10 @@ export async function recordOpened(db: Database, userId: string, tableSessionId:
 export async function participations(db: Database, userId: string): Promise<{ tableSessionId: string; participantId: string }[]> {
   return db.select({ tableSessionId: tableMemberships.tableSessionId, participantId: tableMemberships.participantId }).from(tableMemberships)
     .where(eq(tableMemberships.userId, userId));
+}
+/** The User's `participations` at tables of one mode only, from the index and the stored mode: it loads nothing. */
+export async function participationsIn(db: Database, userId: string, mode: TableMode): Promise<{ tableSessionId: string; participantId: string }[]> {
+  return db.select({ tableSessionId: tableMemberships.tableSessionId, participantId: tableMemberships.participantId })
+    .from(tableMemberships).innerJoin(tableSessions, eq(tableSessions.id, tableMemberships.tableSessionId))
+    .where(and(eq(tableMemberships.userId, userId), sql`coalesce(${tableSessions.aggregate}->>'mode', ${legacyTableMode}) = ${mode}`));
 }

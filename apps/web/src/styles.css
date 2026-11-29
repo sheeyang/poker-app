@@ -1055,7 +1055,6 @@ fieldset.composer-field { display: block; }
 .ledger-live { color: #c3d4c7; }
 .ledger-live b { color: var(--gold); font-weight: 600; }
 .ledger-ante { color: var(--muted); }
-.ledger-opened { color: var(--muted); white-space: nowrap; }
 .ledger-row > .ledger-action { text-align: right; color: var(--gold); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .ledger-action > span { margin-right: 6px; }
 .ledger-action > svg { vertical-align: -3px; transition: transform 150ms; }
@@ -1065,6 +1064,32 @@ fieldset.composer-field { display: block; }
 .ledger-history:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 .ledger-history:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .ledger-history svg { margin-right: 6px; vertical-align: -3px; }
+/*
+ * The ledger of Sittings (ADR-0042): one row a Sitting, the same rows as the saved tables were. Its columns are fixed, so
+ * a long Played span trails off instead of running into Hands. The result is a figure like any other: no colour or
+ * weight says whether it went up or down.
+ */
+.sittings-ledger { table-layout: fixed; }
+.sittings-table-col { width: 21%; }
+.sittings-blinds-col { width: 10%; }
+.sittings-status-col { width: 19%; }
+.sittings-played-col { width: 17%; }
+.sittings-number-col { width: 7.5%; }
+.sittings-action-col { width: 18%; }
+.sittings-ledger thead .sittings-number-col, .ledger-row > .sittings-number { text-align: right; }
+.sittings-ledger .ledger-row > * { overflow-wrap: anywhere; }
+.sittings-ledger .ledger-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.sittings-name { font-weight: 600; }
+.sittings-number-label { color: var(--muted); font-size: .84rem; font-weight: 400; white-space: nowrap; }
+.ledger-row > .sittings-played { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+.sittings-span, .is-unplayed .sittings-played { color: var(--muted); }
+.ledger-row > .sittings-hands { color: var(--muted); }
+.ledger-row > .sittings-result { font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
+/* An earlier Sitting opens the same table, and says so only while its row is pointed at or focused. */
+.ledger-action.is-quiet > * { opacity: 0; transition: opacity 150ms; }
+.ledger-row:hover > .ledger-action.is-quiet > *, .ledger-row:focus-within > .ledger-action.is-quiet > * { opacity: 1; }
+.sittings-more { display: flex; justify-content: center; padding-top: 22px; }
+.sittings-more .small-button { gap: 10px; }
 .seat-glyph-felt { fill: var(--felt); stroke: #51826a; stroke-width: 1; }
 .seat-glyph-seat { fill: #7d9686; }
 .seat-glyph-viewer { fill: var(--gold); }
@@ -1107,12 +1132,19 @@ fieldset.composer-field { display: block; }
   .ledger-row > th, .ledger-row > td { grid-column: 1; }
   .ledger-row > td:nth-child(2), .ledger-row > td:nth-child(3), .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
   .ledger-row > td:nth-child(2) { color: var(--muted); }
-  .ledger-row > .ledger-opened::before { content: "Opened "; }
   .ledger-row > .ledger-action { grid-column: 2; grid-row: 1 / span 4; align-self: center; }
   .ledger-action > span { display: none; }
   .ledger-row > .ledger-action { display: flex; align-items: center; }
   .ledger-history { display: inline-flex; align-items: center; min-height: 36px; margin-right: 12px; padding: 6px 10px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); }
   .ledger-history:hover { background: var(--control-hover); text-decoration: none; }
+  /* A Sitting's row on a phone: blinds, status and Played under the name; the result and the way in on the right. */
+  .sittings-ledger .ledger-row > td:nth-child(2), .sittings-ledger .ledger-row > td:nth-child(3), .sittings-ledger .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
+  .sittings-ledger .ledger-row > td:nth-child(3):empty { display: none; }
+  .ledger-row > .sittings-hands, .is-unplayed > .sittings-number { display: none; }
+  .ledger-row > .sittings-result { grid-column: 2; grid-row: 1; align-self: center; text-align: right; }
+  .sittings-ledger .ledger-row > .ledger-action { grid-row: 2 / span 3; justify-content: flex-end; }
+  .sittings-ledger .is-unplayed > .ledger-action { grid-row: 1 / span 4; }
+  .sittings-ledger .ledger-row > .ledger-action.is-quiet { display: none; }
   .address-missing { padding-top: 56px; }
 }
 

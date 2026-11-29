@@ -5,7 +5,8 @@ import { createOverallHistory } from './overall-history.js';
 import { createScoreFilteredHistory } from './score-filtered-history.js';
 import { createProgressChannel } from './progress.js';
 import { createTableHistoryReads } from './table-history.js';
-import { participations } from './membership.js';
+import { participations, participationsIn } from './membership.js';
+import { createSittings } from './sittings.js';
 import { createAnalysis } from './analysis.js';
 import { JobRunner, type JobRunnerOptions } from './job-runner.js';
 import { createHistoryAnalysisScheduler } from './history-analysis.js';
@@ -16,7 +17,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest } from '@poker/contracts';
+import { decodeHistoryFilter, hasScoreFilter, isHistoryBreakdown, sittingsPageSize, type HistoryBreakdown, type OverallHistory, type OverallHistorySummaryRequest } from '@poker/contracts';
 import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
@@ -132,6 +133,7 @@ export async function createServer(options: ServerOptions) {
   const scoredHistory = createScoreFilteredHistory(sharedAnalyses, userDelivery);
   const tableHistory = createTableHistoryReads(mutations.readableTable);
   const overallHistory = createOverallHistory({ participations: userId => participations(db, userId), readableTable: mutations.readableTable, trainerConfigurations });
+  const sittings = createSittings({ participationsIn: (userId, mode) => participationsIn(db, userId, mode), readableTable: mutations.readableTable });
   app.addHook('preClose', async () => { closing = true; acceptance.stop(); mutations.stop(); sharedAnalyses.stop(); userDelivery.progress.stop(); analysis.stop(); });
   app.addHook('onClose', async () => { await mutations.close(); await analysis.close(); await pool.end(); await acceptance.close(); });
   const socketOwners = new WeakMap<FastifyRequest, string>();
@@ -373,6 +375,21 @@ export async function createServer(options: ServerOptions) {
       return history;
     } catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Overall History is unavailable. Refresh to try reading it again.' } });
+    }
+  });
+  /**
+   * The User's Sittings in one mode (ADR-0042), newest first, paged by `limit` (1–50, default ten) and `offset`. `mode`
+   * is required: each page is one mode's history, and Practice and Online never mix.
+   */
+  app.get<{ Querystring: Record<string, unknown> }>('/api/sittings', async (request, reply) => {
+    const userId = await authenticatedUser(request);
+    if (!userId) return reply.code(401).send(unauthenticated());
+    const { mode } = request.query;
+    if (mode !== 'practice' && mode !== 'online') return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Sittings to read: practice or online.' } });
+    const page = { limit: count(request.query.limit, sittingsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
+    try { return await sittings.readSittings(userId, mode, page); }
+    catch (error) {
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your Sittings could not be read. Try again.' } });
     }
   });
   /**
