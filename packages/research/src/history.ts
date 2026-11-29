@@ -85,6 +85,17 @@ export function tableSittings(hands: readonly CompletedHand[], participantId: Pa
   }
   return runs.map((run, index) => ({ number: index + 1, ...run, latest: index === runs.length - 1 }));
 }
+/**
+ * Whether a Sitting passes the Sitting filters of `filter` (ADR-0042): at one of its tables, any part of it inside its
+ * time window (edges included), and its net result the one asked for. Even Sittings pass only with no result filter.
+ */
+export function sittingAdmitted(sitting: Pick<Sitting, 'tableSessionId' | 'startedAt' | 'endedAt' | 'net'>, filter: HistoryFilter): boolean {
+  const { tables, window, result } = filter;
+  if (tables && !tables.includes(sitting.tableSessionId)) return false;
+  if (window?.min !== undefined && sitting.endedAt < window.min) return false;
+  if (window?.max !== undefined && sitting.startedAt > window.max) return false;
+  return result === undefined || (result === 'won' ? sitting.net > 0 : sitting.net < 0);
+}
 /** Sittings in the ledger's order: the latest `endedAt` first; at the same time, by table, and the later Sitting first. */
 export const newestSittingsFirst = <T extends Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>>(sittings: readonly T[]): T[] =>
   [...sittings].sort((a, b) => b.endedAt - a.endedAt || (a.tableSessionId < b.tableSessionId ? -1 : a.tableSessionId > b.tableSessionId ? 1 : 0) || b.number - a.number);

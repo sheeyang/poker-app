@@ -34,7 +34,18 @@ export interface HistoryFilter {
   readonly pot?: NumberRange;
   readonly decisionScore?: NumberRange;
   readonly actionRankScore?: NumberRange;
+  /** Sitting filter (ADR-0042), the Table dimension: the Table Sessions a Sitting must be at. */
+  readonly tables?: readonly TableSessionId[];
+  /**
+   * Sitting filter, Played: a Sitting is admitted when any part of it, from its first Hand's completion to its last,
+   * falls inside this range of server milliseconds (edges included). The browser turns the User's own calendar days into it.
+   */
+  readonly window?: NumberRange;
+  /** Sitting filter, Result: Won is a net above zero, Lost below it; a Sitting that broke even is admitted by neither. */
+  readonly result?: SittingResult;
 }
+export const sittingResults = ['won', 'lost'] as const;
+export type SittingResult = typeof sittingResults[number];
 
 /** The recorded facts a non-score filter reads. */
 export interface DecisionFacts {
@@ -54,18 +65,23 @@ const choiceDimensions = [
   { field: 'mode', param: 'mode', values: historyModes },
 ] as const;
 const rangeDimensions = [
+  { field: 'window', min: 'windowFrom', max: 'windowTo', integer: true },
   { field: 'completed', min: 'completedFrom', max: 'completedTo', integer: true },
   { field: 'pot', min: 'potMin', max: 'potMax', integer: false },
   { field: 'decisionScore', min: 'decisionScoreMin', max: 'decisionScoreMax', integer: false },
   { field: 'actionRankScore', min: 'actionRankScoreMin', max: 'actionRankScoreMax', integer: false },
 ] as const;
+/** Table Session IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
+const tableIdPattern = /^[^,\s]{1,100}$/;
 /** Every address and query parameter a filter uses, in encoding order. */
-export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), ...rangeDimensions.flatMap(d => [d.min, d.max])];
+export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), 'tables', 'result', ...rangeDimensions.flatMap(d => [d.min, d.max])];
 
 const numberOf = (value: unknown, integer: boolean): number | undefined => {
   const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?[0-9]+(?:\.[0-9]+)?$/.test(value) ? Number(value) : Number.NaN;
   return Number.isFinite(number) && number >= 0 && (!integer || Number.isInteger(number)) ? number : undefined;
 };
+
+const listOf = (raw: unknown): string[] => Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? raw.split(',') : raw === undefined || raw === null ? [] : [String(raw)];
 
 /**
  * The filter a set of search parameters (a browser address or an HTTP query) declares, normalized: unknown values
@@ -76,10 +92,14 @@ export function decodeHistoryFilter(params: Readonly<Record<string, unknown>>): 
   const filter: { -readonly [K in keyof HistoryFilter]: HistoryFilter[K] } = {};
   for (const { field, param, values } of choiceDimensions) {
     const raw = params[param];
-    const wanted = new Set(Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? raw.split(',') : raw === undefined || raw === null ? [] : [String(raw)]);
+    const wanted = new Set(listOf(raw));
     const chosen = (values as readonly string[]).filter(value => wanted.has(value));
     if (chosen.length) (filter as Record<string, unknown>)[field] = chosen;
   }
+  const tables = listOf(params.tables).filter(id => tableIdPattern.test(id));
+  if (tables.length) filter.tables = [...new Set(tables)];
+  const result = sittingResults.find(value => value === params.result);
+  if (result) filter.result = result;
   for (const { field, min, max, integer } of rangeDimensions) {
     let low = numberOf(params[min], integer), high = numberOf(params[max], integer);
     if (low !== undefined && high !== undefined && low > high) [low, high] = [high, low];
@@ -91,6 +111,8 @@ export function decodeHistoryFilter(params: Readonly<Record<string, unknown>>): 
 export function historyFilterParams(filter: HistoryFilter): Record<string, string> {
   const params: Record<string, string> = {};
   for (const { field, param } of choiceDimensions) { const chosen = filter[field] as readonly string[] | undefined; if (chosen?.length) params[param] = chosen.join(','); }
+  if (filter.tables?.length) params.tables = filter.tables.join(',');
+  if (filter.result) params.result = filter.result;
   for (const { field, min, max } of rangeDimensions) {
     const range = filter[field];
     if (range?.min !== undefined) params[min] = String(range.min);
@@ -101,7 +123,7 @@ export function historyFilterParams(filter: HistoryFilter): Record<string, strin
 /** The filter in canonical form: what decoding its own encoding gives. Two filters that admit the same decisions by declaration are equal. */
 export const normalizeHistoryFilter = (filter: HistoryFilter): HistoryFilter => decodeHistoryFilter(historyFilterParams(filter));
 /** How many dimensions a filter restricts. */
-export const historyFilterSize = (filter: HistoryFilter): number => choiceDimensions.filter(d => filter[d.field]?.length).length + rangeDimensions.filter(d => filter[d.field]).length;
+export const historyFilterSize = (filter: HistoryFilter): number => choiceDimensions.filter(d => filter[d.field]?.length).length + (filter.tables?.length ? 1 : 0) + (filter.result ? 1 : 0) + rangeDimensions.filter(d => filter[d.field]).length;
 
 const scoreFields = ['decisionScore', 'actionRankScore'] as const;
 /** Whether the filter restricts either score, so that only a finished analysis can say what it admits. */

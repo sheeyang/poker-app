@@ -31,7 +31,10 @@ export interface Sitting {
 }
 
 /**
- * `GET /api/sittings?mode=…`: one mode's Sittings for the User, newest first (the latest `endedAt` first), a page of
+ * `GET /api/sittings?mode=…`, optionally with the Sitting filters in the History filter's flat encoding
+ * (`historyFilterParams`): `tables`, `windowFrom`/`windowTo` and `result`. They choose which Sittings are listed, before
+ * paging; `total` and `hands` follow them, and `tableSessionIds` does not, so the Table filter always offers every table.
+ * One mode's Sittings for the User, newest first (the latest `endedAt` first), a page of
  * them (`limit`, 1–50, default `sittingsPageSize`; `offset`). Every table the User has ever been a Participant at
  * counts, a Closed Table and one they left included.
  */
@@ -39,9 +42,11 @@ export interface Sittings {
   readonly mode: TableMode;
   /** How many Sittings there are, over every page. */
   readonly total: number;
+  /** How many Hands the listed Sittings have between them, over every page: the count line's "136 hands". */
+  readonly hands: number;
   readonly offset: number;
   readonly sittings: readonly Sitting[];
-  /** Every table of the mode with at least one Sitting, whatever the page: the others have no Hands yet. */
+  /** Every table of the mode with at least one Sitting, whatever the page and the filters: the others have no Hands yet. */
   readonly tableSessionIds: readonly TableSessionId[];
 }
 /** How many Sittings the ledger shows at a time. */

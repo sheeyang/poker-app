@@ -379,7 +379,8 @@ export async function createServer(options: ServerOptions) {
   });
   /**
    * The User's Sittings in one mode (ADR-0042), newest first, paged by `limit` (1–50, default ten) and `offset`. `mode`
-   * is required: each page is one mode's history, and Practice and Online never mix.
+   * is required: each page is one mode's history, and Practice and Online never mix. The Sitting filters (`tables`,
+   * `windowFrom`, `windowTo`, `result`) choose which are listed.
    */
   app.get<{ Querystring: Record<string, unknown> }>('/api/sittings', async (request, reply) => {
     const userId = await authenticatedUser(request);
@@ -387,7 +388,7 @@ export async function createServer(options: ServerOptions) {
     const { mode } = request.query;
     if (mode !== 'practice' && mode !== 'online') return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Sittings to read: practice or online.' } });
     const page = { limit: count(request.query.limit, sittingsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
-    try { return await sittings.readSittings(userId, mode, page); }
+    try { return await sittings.readSittings(userId, mode, page, decodeHistoryFilter(request.query)); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your Sittings could not be read. Try again.' } });
     }

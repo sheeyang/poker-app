@@ -36,8 +36,8 @@ const get = (path: string, cookie: string) => fetch(base + path, { headers: { co
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 
 /** The User's Sittings in one mode, a page of them. */
-async function sittings(cookie: string, mode: TableMode, page: { limit?: number; offset?: number } = {}): Promise<Sittings> {
-  const query = new URLSearchParams({ mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) });
+async function sittings(cookie: string, mode: TableMode, page: { limit?: number; offset?: number } = {}, filter: Record<string, string> = {}): Promise<Sittings> {
+  const query = new URLSearchParams({ mode, ...filter,...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) });
   const response = await get('/api/sittings?' + query, cookie);
   expect(response.status).toBe(200);
   return response.json();
@@ -279,3 +279,72 @@ test('Sittings come newest first, ten to a page', async () => {
   expect((await sittings(t.owner, 'practice', { limit: 3, offset: 1 })).sittings.map(sitting => sitting.number)).toEqual([11, 10, 9]);
   expect((await sittings(t.owner, 'practice', { offset: 12 })).sittings).toEqual([]);
 }, 60_000);
+
+// ---- the Sitting filters: Table, Played, Result ----------------------------------------------------------------------
+/**
+ * Ann's Practice Tables. Table A has two Sittings: one won (+200: a three-bet pot and a walk, 20 minutes apart) and one
+ * lost (-10, a small blind folded the next evening). Table B has one won (+30) and one that broke exactly even (+10 and -10).
+ */
+async function filteredLedger() {
+  const ann = await guest('Ann');
+  const a = await practice(ann, 3);
+  await threeBet(a);
+  await walk(a, clock.now() + 20 * minute);
+  clock.advance(22 * hour);
+  await smallBlindFold(a);
+  clock.advance(2 * hour);
+  const b = await practice(ann, 3);
+  await steal(b);
+  clock.advance(3 * hour);
+  await walk(b);
+  clock.advance(minute);
+  await smallBlindFold(b);
+  const byKey = new Map((await sittings(ann, 'practice')).sittings.map(sitting => [`${sitting.tableSessionId === a.id ? 'A' : 'B'}${sitting.number}`, sitting]));
+  return { ann, a, b, sitting: (key: string) => byKey.get(key)! };
+}
+const keysOf = (listed: Sittings, ledger: { a: Table }) => listed.sittings.map(sitting => `${sitting.tableSessionId === ledger.a.id ? 'A' : 'B'}${sitting.number}`).sort();
+
+test('the Table filter admits only the Sittings at the chosen tables, and the count follows it while the choices stay whole', async () => {
+  const ledger = await filteredLedger();
+  const { ann, a, b } = ledger;
+  expect(keysOf(await sittings(ann, 'practice'), ledger)).toEqual(['A1', 'A2', 'B1', 'B2']);
+  const onlyA = await sittings(ann, 'practice', {}, { tables: a.id });
+  expect(keysOf(onlyA, ledger)).toEqual(['A1', 'A2']);
+  // Every table with a Sitting stays on offer, so a chosen table can be unchosen; the totals follow the filter.
+  expect(onlyA).toMatchObject({ total: 2, hands: 3, tableSessionIds: expect.arrayContaining([a.id, b.id]) });
+  expect(keysOf(await sittings(ann, 'practice', {}, { tables: `${a.id},${b.id}` }), ledger)).toEqual(['A1', 'A2', 'B1', 'B2']);
+  expect(await sittings(ann, 'practice', {}, { tables: 'no-such-table' })).toMatchObject({ total: 0, hands: 0, sittings: [] });
+  expect((await sittings(ann, 'practice')).hands).toBe(6);
+});
+
+test('the Played filter admits a Sitting when any part of it falls in the range, at either edge', async () => {
+  const ledger = await filteredLedger();
+  const { ann } = ledger;
+  const a1 = ledger.sitting('A1'), a2 = ledger.sitting('A2');
+  const played = async (from?: number, to?: number) => keysOf(await sittings(ann, 'practice', {}, { ...(from !== undefined ? { windowFrom: String(from) } : {}), ...(to !== undefined ? { windowTo: String(to) } : {}) }), ledger);
+  // A range ending exactly where A1 starts, or starting exactly where it ends, still touches it.
+  expect(await played(undefined, a1.startedAt)).toEqual(['A1']);
+  expect(await played(a1.endedAt, a1.endedAt)).toEqual(['A1']);
+  expect(await played(undefined, a1.startedAt - 1)).toEqual([]);
+  expect(await played(a1.endedAt + 1, a2.startedAt - 1)).toEqual([]);
+  // A range inside A1's span, between its two Hands, admits it though no Hand completed in the range.
+  expect(await played(a1.startedAt + minute, a1.startedAt + 2 * minute)).toEqual(['A1']);
+  // A range that starts inside A1 and runs on reaches the Sittings after it.
+  expect(await played(a1.endedAt - minute, a2.startedAt)).toEqual(['A1', 'A2']);
+  expect(await played(a2.endedAt)).toEqual(['A2', 'B1', 'B2']);
+});
+
+test('Won admits the Sittings with a net above zero, Lost those below it, and a Sitting that broke even is in neither', async () => {
+  const ledger = await filteredLedger();
+  const { ann } = ledger;
+  expect(ledger.sitting('B2').net).toBe(0);
+  expect(keysOf(await sittings(ann, 'practice', {}, { result: 'won' }), ledger)).toEqual(['A1', 'B1']);
+  expect(keysOf(await sittings(ann, 'practice', {}, { result: 'lost' }), ledger)).toEqual(['A2']);
+  expect(keysOf(await sittings(ann, 'practice'), ledger)).toEqual(['A1', 'A2', 'B1', 'B2']);
+  // The filters combine: Won at table B only.
+  expect(keysOf(await sittings(ann, 'practice', {}, { result: 'won', tables: ledger.b.id }), ledger)).toEqual(['B1']);
+  // Paging applies after filtering.
+  const paged = await sittings(ann, 'practice', { limit: 1, offset: 1 }, { result: 'won' });
+  expect(paged).toMatchObject({ total: 2, offset: 1, hands: 3 });
+  expect(paged.sittings).toHaveLength(1);
+});
