@@ -120,8 +120,8 @@ test("a User's Hands at one table on two evenings are two Sittings, numbered 1 a
   const { sittings: listed, total } = await sittings(t.owner, 'practice');
   expect(total).toBe(2);
   expect(listed).toEqual([
-    { tableSessionId: t.id, mode: 'practice', seatCount: 3, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, number: 2, startedAt: times[2], endedAt: times[3], handCount: 2, net: -10 + 30, latest: true },
-    { tableSessionId: t.id, mode: 'practice', seatCount: 3, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, number: 1, startedAt: times[0], endedAt: times[1], handCount: 2, net: 190 + 10, latest: false },
+    { tableSessionId: t.id, mode: 'practice', seatCount: 3, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, number: 2, startedAt: times[2], endedAt: times[3], handCount: 2, matchingHandCount: 2, net: -10 + 30, latest: true },
+    { tableSessionId: t.id, mode: 'practice', seatCount: 3, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, number: 1, startedAt: times[0], endedAt: times[1], handCount: 2, matchingHandCount: 2, net: 190 + 10, latest: false },
   ]);
 });
 

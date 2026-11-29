@@ -396,7 +396,8 @@ export async function createServer(options: ServerOptions) {
   /**
    * One Sitting's Hands (ADR-0042), the most recently completed first, paged by `limit` (1–50, default fifty) and `offset`.
    * The Sitting is named by its table and its number there, as the Sittings list gives them. Whoever was ever a
-   * Participant at the table reads their own; any other table or Sitting is `not-found`.
+   * Participant at the table reads their own; any other table or Sitting is `not-found`. The hand filters (`street`,
+   * `position`, `action`, `potMin`/`potMax`) choose which of its Hands are listed, each decision saying whether it matched.
    */
   app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/table-sessions/:id/sittings/:number/hands', async (request, reply) => {
     const userId = await authenticatedUser(request);
@@ -404,7 +405,7 @@ export async function createServer(options: ServerOptions) {
     const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This Sitting is unavailable to this local identity.' } });
     if (!tableSessionIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
     const page = { limit: count(request.query.limit, sittingHandsPageSize, 1, 50), offset: count(request.query.offset, 0, 0, Number.MAX_SAFE_INTEGER) };
-    try { return (await sittings.readSittingHands(userId, request.params.id, Number(request.params.number), page)) ?? notFound(); }
+    try { return (await sittings.readSittingHands(userId, request.params.id, Number(request.params.number), page, decodeHistoryFilter(request.query))) ?? notFound(); }
     catch (error) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Sitting could not be read. Try again.' } });
     }

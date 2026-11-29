@@ -1,4 +1,4 @@
-import { decisionStep, hasScoreFilter, historyBreakdownValues, sittingGapMs, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
+import { decisionStep, hasDecisionFilter, hasHandFilter, hasScoreFilter, historyBreakdownValues, sittingGapMs, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryBreakdown, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type OverallHistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
 import { decisionSituation } from './decision-facts.js';
 import { handPositions } from './position.js';
 
@@ -75,9 +75,13 @@ export type TableSitting = Omit<Sitting, 'tableSessionId' | 'mode' | 'seatCount'
  * split wherever `sittingGapMs` or more passes between two consecutive ones, and numbered oldest first. Hands they were
  * not dealt into, while they had left or sat out, neither belong to a Sitting nor split one. The last is the latest.
  */
-export function tableSittings(hands: readonly CompletedHand[], participantId: ParticipantId): TableSitting[] {
-  const runs = sittingRuns(hands, participantId);
-  return runs.map((run, index) => ({ number: index + 1, startedAt: run.startedAt, endedAt: run.endedAt, handCount: run.hands.length, net: run.net, latest: index === runs.length - 1 }));
+export function tableSittings(hands: readonly CompletedHand[], viewer: HistoryViewer, filter: HistoryFilter = {}): TableSitting[] {
+  const runs = sittingRuns(hands, viewer.participantId), filtered = hasHandFilter(filter);
+  return runs.map((run, index) => ({
+    number: index + 1, startedAt: run.startedAt, endedAt: run.endedAt, handCount: run.hands.length,
+    matchingHandCount: filtered ? runHands(run, viewer).filter(hand => admittedHand(hand, filter)).length : run.hands.length,
+    net: run.net, latest: index === runs.length - 1,
+  }));
 }
 /** The Hands of each of the viewer's Sittings, in `tableSittings`' order, with the Sitting's span and net result. */
 function sittingRuns(hands: readonly CompletedHand[], participantId: ParticipantId) {
@@ -93,12 +97,33 @@ function sittingRuns(hands: readonly CompletedHand[], participantId: Participant
 }
 /**
  * The Hands of the viewer's Sitting `number` at one table, as its sheet lists them: the Hands `tableSittings` counts,
- * every Hand they were dealt into (a walk included), the most recently completed first. Undefined when the table has no
- * such Sitting.
+ * every Hand they were dealt into (a walk included), that the hand filters of `filter` admit (`admittedHand`), the most
+ * recently completed first. Undefined when the table has no such Sitting.
  */
-export function sittingHands(hands: readonly CompletedHand[], viewer: HistoryViewer, number: number): SittingHand[] | undefined {
+export function sittingHands(hands: readonly CompletedHand[], viewer: HistoryViewer, number: number, filter: HistoryFilter = {}): SittingHand[] | undefined {
   const run = sittingRuns(hands, viewer.participantId)[number - 1];
   if (!run) return undefined;
+  const listed = runHands(run, viewer);
+  return hasHandFilter(filter) ? listed.flatMap(hand => admittedHand(hand, filter) ?? []) : listed;
+}
+/**
+ * A Hand as the hand filters of `filter` admit it (ADR-0042), or undefined when they don't: its Position must pass and,
+ * if any decision-level filter (street, action, pot faced) is set, at least one of the viewer's decisions must pass them
+ * all, so such a filter drops a Hand with no decision. Each decision says whether it passed (`matches`). The score ranges
+ * and the Sitting filters are not hand filters here.
+ */
+export function admittedHand(hand: SittingHand, filter: HistoryFilter): SittingHand | undefined {
+  if (filter.position?.length && !filter.position.includes(hand.position)) return undefined;
+  if (!hasDecisionFilter(filter)) return hand;
+  const decisions = hand.decisions.map(decision => ({ ...decision, matches: decisionPasses(decision, filter) }));
+  return decisions.some(decision => decision.matches) ? { ...hand, decisions } : undefined;
+}
+const decisionPasses = (decision: SittingHand['decisions'][number], filter: HistoryFilter): boolean =>
+  (!filter.street?.length || filter.street.includes(decision.street))
+  && (!filter.action?.length || filter.action.includes(decision.action.type))
+  && within(filter.pot, decision.potBigBlinds);
+/** A Sitting's Hands as its sheet lists them, newest first, every decision matching. */
+function runHands(run: ReturnType<typeof sittingRuns>[number], viewer: HistoryViewer): SittingHand[] {
   const { participantId, stakes } = viewer;
   return run.hands.map(({ hand: { entry, handNumber, completedAt }, net }): SittingHand => {
     const own = entry.result.participants.find(participant => participant.participantId === participantId)!;
@@ -108,7 +133,7 @@ export function sittingHands(hands: readonly CompletedHand[], viewer: HistoryVie
       holeCards: [...own.holeCards ?? []], board: [...entry.result.board],
       decisions: entry.decisions.filter(decision => decision.action.participantId === participantId).map(decision => {
         const { street, pot, potBigBlinds } = decisionSituation(decision, stakes.bigBlind);
-        return { decisionId: decision.decisionId, step: decisionStep(decision.decisionId), street, action: decision.action.action, pot, potBigBlinds };
+        return { decisionId: decision.decisionId, step: decisionStep(decision.decisionId), street, action: decision.action.action, pot, potBigBlinds, matches: true };
       }),
       net,
     };
