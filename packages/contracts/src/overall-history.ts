@@ -19,7 +19,7 @@ export const historyModes: readonly TableMode[] = ['practice', 'online'];
 export interface NumberRange { readonly min?: number; readonly max?: number }
 /**
  * The non-score filters. Every field is a restriction that applies when present; a choice field lists the values it
- * admits. `completed` is in server milliseconds and excludes Hands that carry no completion time whenever it is set.
+ * admits. `completed` is in server milliseconds, matched against when the decision's Hand completed.
  * `pot` is in big blinds, as the decision's actor faced it: every chip committed to the Hand so far, wagers on the
  * current street included. The score ranges are on a 0 to 1 scale, under the Strategy the request names: a decision's
  * Decision Score and Action Rank Score. They are not recorded facts, so only an analysis can decide them; the list and
@@ -42,8 +42,8 @@ export interface DecisionFacts {
   readonly position: Position;
   readonly action: ConcreteAction;
   readonly mode: TableMode;
-  /** Absent for a Hand completed before completion times were recorded. */
-  readonly completedAt?: number;
+  /** Server time the decision's Hand completed. */
+  readonly completedAt: number;
   readonly potBigBlinds: number;
 }
 

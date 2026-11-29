@@ -254,31 +254,23 @@ test('each filter narrows the list to the decisions that meet it, and filters to
   expect(((await response.json()) as OverallHistory).filter).toEqual({ street: ['flop', 'river'], mode: ['practice', 'online'] });
 });
 
-test('a date filter keeps only Hands with a completion time in range, and excludes Hands completed before times were recorded', async () => {
+test('a date filter keeps only Hands completed in range, both ends included', async () => {
   const t = await practice(await guest('Ann'), 3);
   await threeBet(t);
-  await server.close();
-  await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = aggregate - \'handCompletedAt\' WHERE id = $1', [t.id]);
-  await start();
   clock.advance(1000);
-  const before = clock.now();
   await deal(t);
   await checkDown(t);
-  const completedAt = ((await (await get('/api/table-sessions/' + t.id + '/history', t.owner)).json()) as TableHistory).hands[1]!.completedAt!;
-  expect(completedAt).toBeGreaterThanOrEqual(before);
+  const [first, second] = ((await (await get('/api/table-sessions/' + t.id + '/history', t.owner)).json()) as TableHistory).hands.map(hand => hand.completedAt) as [number, number];
+  expect(second).toBeGreaterThan(first);
   const rows = async (filter: HistoryFilter) => (await overall(t.owner, filter)).decisions.map(summary);
   const all = [...checkedDownDecisions, ...threeBetDecisions];
   expect(await rows({})).toEqual(all);
-  // The undated Hand 1 is in neither side of any date filter.
-  expect(await rows({ completed: { min: 0 } })).toEqual(checkedDownDecisions);
-  expect(await rows({ completed: { max: completedAt + 1e9 } })).toEqual(checkedDownDecisions);
-  expect(await rows({ completed: { min: completedAt, max: completedAt } })).toEqual(checkedDownDecisions);
-  expect(await rows({ completed: { min: completedAt + 1 } })).toEqual([]);
-  expect(await rows({ completed: { max: completedAt - 1 } })).toEqual([]);
-  // Undated Hands still list, and pass the other filters.
-  expect(await rows({ street: ['preflop'] })).toEqual([checkedDownDecisions[0], threeBetDecisions[0], threeBetDecisions[1]]);
-  // Undated Hands sort after dated ones.
-  expect((await overall(t.owner)).decisions.map(decision => decision.handNumber)).toEqual([2, 2, 2, 2, 1, 1, 1]);
+  expect(await rows({ completed: { min: 0 } })).toEqual(all);
+  expect(await rows({ completed: { min: first, max: second } })).toEqual(all);
+  expect(await rows({ completed: { min: second, max: second } })).toEqual(checkedDownDecisions);
+  expect(await rows({ completed: { max: first } })).toEqual(threeBetDecisions);
+  expect(await rows({ completed: { min: first + 1, max: second - 1 } })).toEqual([]);
+  expect(await rows({ completed: { min: second + 1 } })).toEqual([]);
 });
 
 test.each([
