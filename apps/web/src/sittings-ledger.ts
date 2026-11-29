@@ -1,4 +1,4 @@
-import type { SavedTable, Sittings, TableMode } from '@poker/contracts';
+import type { SavedTable, Sitting, Sittings, TableMode } from '@poker/contracts';
 import { chips } from './table-model.js';
 import { savedRows, type LiveDetails, type SavedRow } from './saved-tables.js';
 
@@ -23,6 +23,8 @@ export type LedgerRow =
   | TableFacts & {
     readonly row: 'sitting';
     readonly key: string;
+    /** Its number at its table, the oldest Sitting there 1. */
+    readonly number: number;
     /** "Sitting n": its number at its table, oldest first. */
     readonly sitting: string;
     readonly latest: boolean;
@@ -58,21 +60,25 @@ export function ledgerRows(saved: readonly SavedTable[], sittings: Sittings, mod
   const unreadable = tables.flatMap((row): LedgerRow[] => row.kind === 'unreadable' ? [{ row: 'unreadable', key: row.tableSessionId, tableSessionId: row.tableSessionId }] : []);
   const listed = sittings.sittings.flatMap((sitting): LedgerRow[] => {
     const table = readable.get(sitting.tableSessionId);
-    if (!table) return [];
-    const name = `Sitting ${sitting.number}`;
-    return [{
-      row: 'sitting', key: `${sitting.tableSessionId}/${sitting.number}`, ...tableFacts(table), sitting: name, latest: sitting.latest,
-      ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',
-      label: `${table.action}: ${table.name}, ${name}, ${table.blinds} blinds${table.kind === 'closed' ? ', closed' : ''}`,
-      played: playedLabel(sitting.startedAt, sitting.endedAt, now), hands: chips(sitting.handCount), result: resultLabel(sitting.net, sitting.stakes.bigBlind),
-    }];
+    return table ? [sittingRow(table, sitting, now)] : [];
   });
   return [...unplayed, ...unreadable, ...listed];
 }
 
+/** A Sitting's own row of the ledger, at its table's row: the sheet describes the Sitting the same way. */
+export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extract<LedgerRow, { row: 'sitting' }> {
+  const name = `Sitting ${sitting.number}`;
+  return {
+    row: 'sitting', key: `${sitting.tableSessionId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
+    ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',
+    label: `${table.action}: ${table.name}, ${name}, ${table.blinds} blinds${table.kind === 'closed' ? ', closed' : ''}`,
+    played: playedLabel(sitting.startedAt, sitting.endedAt, now), hands: chips(sitting.handCount), result: resultLabel(sitting.net, sitting.stakes.bigBlind),
+  };
+}
+
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const clock = (at: Date) => `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+export const clock = (at: Date) => `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 const dayOf = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 function dayLabel(at: Date, today: Date): string {
   const days = Math.round((dayOf(today) - dayOf(at)) / 86_400_000);

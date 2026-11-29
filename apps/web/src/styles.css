@@ -1086,8 +1086,12 @@ fieldset.composer-field { display: block; }
 .ledger-row > .sittings-hands { color: var(--muted); }
 .ledger-row > .sittings-result { font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
 /* An earlier Sitting opens the same table, and says so only while its row is pointed at or focused. */
-.ledger-action.is-quiet > * { opacity: 0; transition: opacity 150ms; }
+.ledger-action.is-quiet > :not(.ledger-history) { opacity: 0; transition: opacity 150ms; }
 .ledger-row:hover > .ledger-action.is-quiet > *, .ledger-row:focus-within > .ledger-action.is-quiet > * { opacity: 1; }
+/* The Hands button, where the Table History link sat: it lights while its Sitting is open in the sheet, and the row it belongs to is raised. */
+.sittings-hands { background: none; border: 0; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.sittings-hands.is-on { color: var(--gold); }
+.ledger-row.is-picked { background: var(--raised); }
 .sittings-more { display: flex; justify-content: center; padding-top: 22px; }
 .sittings-more .small-button { gap: 10px; }
 
@@ -1121,6 +1125,84 @@ fieldset.composer-field { display: block; }
 .sitting-no-match { margin-top: 0; }
 .sitting-no-match p { margin: 0; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sitting-pop-menu { animation: none; } .sitting-caret { transition: none; } }
+
+/*
+ * A Sitting's sheet (ADR-0042, prototype B3a): a column beside the ledger, which stays whole, written as a ledger of its
+ * own: one row a Hand, its cards and decisions in one cell, its result a figure like any other. Beside the ledger it
+ * sticks to the height of the scrolling area; on a phone it fills that area, with "All Sittings" back.
+ */
+.sittings-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr) min(540px, 44vw); }
+.sittings-layout.has-sheet .tables-page { padding-inline: 28px; }
+.shell-scroller:has(.sittings-layout.has-sheet) { container-type: size; }
+.has-sheet .sittings-blinds-col, .has-sheet .ledger-row > .sittings-blinds, .has-sheet .sittings-span { display: none; }
+.has-sheet .sittings-table-col { width: 28%; }
+.has-sheet .sittings-action-col { width: 21%; }
+.sitting-sheet { position: sticky; top: 0; height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-left: 1px solid var(--line); background: #18231f; }
+@media (prefers-reduced-motion: no-preference) { .sitting-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); } }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(24px); } }
+.sheet-head { position: relative; display: grid; gap: 14px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+.sheet-head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-right: 40px; font-size: 1.3rem; letter-spacing: -.015em; }
+.sheet-head h2:focus { outline: none; }
+.sheet-number { color: var(--muted); font-size: .84rem; font-weight: 400; letter-spacing: 0; }
+.sheet-back { display: none; justify-self: start; gap: 6px; }
+.sheet-flip { display: inline-flex; transform: rotate(180deg); }
+.sheet-close { position: absolute; top: 14px; right: 14px; color: var(--muted); }
+.sheet-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.sheet-facts dt { margin-bottom: 2px; color: var(--muted); font-size: .74rem; font-weight: 600; }
+.sheet-facts dd { margin: 0; font-size: .9rem; }
+.sheet-strong { font-weight: 600; }
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.sheet-actions .button-link { gap: 8px; text-decoration: none; }
+.sheet-hands { width: 100%; }
+.sheet-hands thead th { padding: 10px 12px; }
+.sheet-hands thead th:first-child, .sheet-hand > th { padding-left: 24px; }
+.sheet-hands thead th:last-child, .sheet-hand > td:last-child { padding-right: 24px; }
+.sheet-hands thead th.sheet-result-col { text-align: right; }
+.sheet-hand { position: relative; border-bottom: 1px solid var(--line); transition: background-color 150ms; }
+.sheet-hand:hover, .sheet-hand:has(.sheet-hand-open:focus-visible) { background: var(--surface); }
+.sheet-hand > * { padding: 11px 12px; text-align: left; vertical-align: top; font-size: .88rem; font-weight: 400; }
+.sheet-hand > th { width: 30%; }
+.sheet-hand-id { display: grid; gap: 2px; }
+.sheet-hand-id > span { color: var(--muted); font-size: .8rem; }
+.sheet-hand-open { color: var(--text); font-weight: 600; text-decoration: none; }
+.sheet-hand-open::after { content: ""; position: absolute; inset: 0; }
+.sheet-hand-open:focus-visible { outline: none; }
+.sheet-hand:has(.sheet-hand-open:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.sheet-hand > .sheet-result { text-align: right; font-weight: 600; white-space: nowrap; }
+.sheet-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
+.sheet-hole, .sheet-board { display: inline-flex; gap: 3px; }
+.sheet-hole { padding-right: 8px; border-right: 1px solid var(--line); }
+.sheet-board-card { display: inline-flex; transition: filter 160ms cubic-bezier(.16, 1, .3, 1); }
+.sheet-board-card.is-to-come { filter: brightness(.38); }
+.sheet-no-board { color: var(--muted); font-size: .82rem; }
+.sheet-decisions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 0 -5px; padding: 0; list-style: none; }
+.sheet-decision { position: relative; z-index: 1; display: inline-block; padding: 2px 5px; border-radius: 4px; color: var(--text); font-size: .86rem; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color 150ms, color 150ms; }
+.sheet-decision:hover { background: var(--raised); color: var(--gold-hover); }
+.sheet-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.sheet-decision abbr { color: var(--muted); font-size: .76rem; text-decoration: none; }
+.sheet-no-decision { color: var(--muted); font-size: .84rem; font-style: italic; }
+.sheet-more { padding: 10px 24px 24px; }
+.sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+.sheet-note { display: grid; justify-items: start; gap: 14px; padding: 26px 24px; color: var(--muted); font-size: .9rem; }
+.sheet-problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 24px; }
+@media (max-width: 720px) {
+  .sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
+  .shell-scroller:has(.sittings-layout.has-sheet) { container-type: normal; }
+  .sitting-sheet { position: absolute; inset: 0; z-index: 40; height: auto; border-left: 0; }
+  .sheet-back { display: inline-flex; }
+  .sheet-close { display: none; }
+  .sheet-head { padding: 14px 16px 16px; }
+  .sheet-head h2 { padding-right: 0; }
+  .sheet-hands, .sheet-hands tbody { display: block; }
+  .sheet-hands thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sheet-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 16px; }
+  .sheet-hand > * { width: auto !important; padding: 0 !important; }
+  .sheet-hand > td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .sheet-hand > .sheet-result { grid-column: 2; grid-row: 1; }
+  .sheet-hand-id { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+  .sheet-more, .sheet-problem { margin-inline: 16px; padding-inline: 0; }
+}
 .seat-glyph-felt { fill: var(--felt); stroke: #51826a; stroke-width: 1; }
 .seat-glyph-seat { fill: #7d9686; }
 .seat-glyph-viewer { fill: var(--gold); }
@@ -1175,7 +1257,7 @@ fieldset.composer-field { display: block; }
   .ledger-row > .sittings-result { grid-column: 2; grid-row: 1; align-self: center; text-align: right; }
   .sittings-ledger .ledger-row > .ledger-action { grid-row: 2 / span 3; justify-content: flex-end; }
   .sittings-ledger .is-unplayed > .ledger-action { grid-row: 1 / span 4; }
-  .sittings-ledger .ledger-row > .ledger-action.is-quiet { display: none; }
+  .sittings-ledger .ledger-row > .ledger-action.is-quiet > :not(.ledger-history) { display: none; }
   .address-missing { padding-top: 56px; }
 }
 

@@ -1,0 +1,105 @@
+import type { Card, SavedTable, Sitting, SittingHand, Street, TableMode } from '@poker/contracts';
+import { chips, actionLabel } from './table-model.js';
+import { savedRows, type LiveDetails } from './saved-tables.js';
+import { sittingsSearch, type SittingsSearch } from './sitting-filters.js';
+import { clock, resultLabel, sittingRow, type LedgerRow } from './sittings-ledger.js';
+
+/**
+ * A Sitting's sheet (ADR-0042), pure: the Sitting open beside the ledger, as the page's address holds it, and the rows of
+ * its Hands. The address names a Sitting as its table and its number there, `sitting=<tableSessionId>:<number>`, the
+ * pair the server's Sitting read takes. The sheet's other state (Find hands, hand filters) joins the same search later.
+ */
+
+/** A Sitting as the address and the server name it: its table and its number there, the oldest Sitting 1. */
+export interface SittingRef { readonly tableSessionId: string; readonly number: number }
+/** What a mode page's address holds of the sheet. */
+export type SheetSearch = { sitting?: string };
+
+/** A Sitting as one address parameter. */
+export const sittingParam = ({ tableSessionId, number }: SittingRef): string => `${tableSessionId}:${number}`;
+const sittingPattern = /^([0-9A-Za-z-]{1,64}):([1-9]\d{0,8})$/;
+/** The sheet an address holds: its Sitting when the parameter names one, otherwise nothing. */
+export function sheetOfSearch(search: Readonly<Record<string, unknown>>): SheetSearch {
+  const [, tableSessionId] = typeof search.sitting === 'string' ? sittingPattern.exec(search.sitting) ?? [] : [];
+  return tableSessionId ? { sitting: search.sitting as string } : {};
+}
+/** The Sitting a search holds open, if any. */
+export function openedSitting(search: SheetSearch): SittingRef | undefined {
+  const [, tableSessionId, number] = search.sitting ? sittingPattern.exec(search.sitting) ?? [] : [];
+  return tableSessionId && number ? { tableSessionId, number: Number(number) } : undefined;
+}
+/** `search` holding `sitting` open in place of whatever it held, or none. */
+export function withSitting<T extends SheetSearch>(search: T, sitting: SittingRef | undefined): T {
+  const { sitting: _previous, ...rest } = search;
+  return (sitting ? { ...rest, sitting: sittingParam(sitting) } : rest) as T;
+}
+/** A mode page's address, with a Sitting open when given. Colons stay readable. */
+export const ledgerPath = (mode: TableMode, sitting?: SittingRef): string => `/${mode}${sitting ? `?sitting=${encodeURIComponent(sittingParam(sitting)).replaceAll('%3A', ':')}` : ''}`;
+
+/**
+ * The open Sitting's row of the ledger, which its sheet takes its facts from: the table, the number, when it was played,
+ * the blinds, the status and the table action (the latest Sitting only) and the result. Nothing while its table is not
+ * among the mode's saved tables, whose list a Sitting waits for.
+ */
+export function sheetRow(saved: readonly SavedTable[], sitting: Sitting, mode: TableMode, now: number, live?: LiveDetails): Extract<LedgerRow, { row: 'sitting' }> | undefined {
+  const table = savedRows(saved, mode, live).find(row => row.kind !== 'unreadable' && row.tableSessionId === sitting.tableSessionId);
+  return table && table.kind !== 'unreadable' ? sittingRow(table, sitting, now) : undefined;
+}
+
+const streetShort: Readonly<Record<Street, string>> = { preflop: 'Pre', flop: 'Flop', turn: 'Turn', river: 'River' };
+const streetFull: Readonly<Record<Street, string>> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
+const boardAtStreet: Readonly<Record<Street, number>> = { preflop: 0, flop: 3, turn: 4, river: 5 };
+/** How many board cards were out when a decision was taken on `street`. */
+export const boardSeen = (street: Street): number => boardAtStreet[street];
+
+/** One of the User's decisions, as the Hand's line of text shows it: a button that opens the Replay of its Hand at `step`. */
+export interface DecisionButton {
+  readonly key: string;
+  /** "Pre", "Flop", "Turn", "River"; `streetName` is whole. */
+  readonly street: string;
+  readonly streetName: string;
+  /** "Raise-to 60". */
+  readonly action: string;
+  readonly step: string;
+  /** How many of the Hand's board cards were out; the rest are still to come at this decision. */
+  readonly boardSeen: number;
+  readonly title: string;
+}
+/** One Hand of the sheet's list. Opening it, or one of its decisions, is the Replay of `handId` in the table's Table History. */
+export interface HandRow {
+  readonly key: string;
+  readonly handId: string;
+  /** "Hand 12": the table-wide number. */
+  readonly label: string;
+  /** When it completed, "19:07". */
+  readonly time: string;
+  readonly position: string;
+  readonly holeCards: readonly Card[];
+  readonly board: readonly Card[];
+  readonly decisions: readonly DecisionButton[];
+  /** Only a Hand with no decision of the User's: a walk. */
+  readonly noDecision?: 'No decision';
+  /** The net result in big blinds at the table's big blind, signed and styled alike up or down. */
+  readonly result: string;
+}
+export function handRow(hand: SittingHand, bigBlind: number): HandRow {
+  return {
+    key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clock(new Date(hand.completedAt)), position: hand.position,
+    holeCards: hand.holeCards, board: hand.board,
+    decisions: hand.decisions.map(decision => ({
+      key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
+      boardSeen: boardSeen(decision.street), title: `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`,
+    })),
+    ...(hand.decisions.length === 0 ? { noDecision: 'No decision' as const } : {}),
+    result: resultLabel(hand.net, bigBlind),
+  };
+}
+
+/** What pages in more Hands says: all that are left; nothing once every Hand of the Sitting is loaded. */
+export const moreHands = (total: number, loaded: number): string | undefined => total > loaded ? `Show the remaining ${chips(total - loaded)}` : undefined;
+
+/**
+ * The mode pages' search validation, the one both routes declare: the Sitting filters (ADR-0042) and the open Sitting
+ * side by side, each as its own parser reads it, so neither strips the other and anything else in the address is dropped.
+ */
+export const modePageSearch = (search: Record<string, unknown>): SittingsSearch & SheetSearch => ({ ...sittingsSearch(search), ...sheetOfSearch(search) });

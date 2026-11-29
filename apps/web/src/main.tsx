@@ -9,15 +9,15 @@ import { TableHistoryScreen } from './table-history-screen.js';
 import { historySearch, tableSearch } from './table-address.js';
 import { OverallHistoryScreen } from './overall-history-screen.js';
 import { overallHistorySearch } from './overall-history.js';
-import { sittingsSearch } from './sitting-filters.js';
+import { modePageSearch } from './sitting-sheet.js';
 import './styles.css';
 
 // The shell is the root layout: every page renders inside it, so moving between pages never remounts it.
 const root = createRootRoute({ component: AppShell, notFoundComponent: NotFound });
 const index = createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => { throw redirect({ to: '/practice', replace: true }); } });
-const practice = createRoute({ getParentRoute: () => root, path: '/practice', validateSearch: sittingsSearch, component: () => <TablesScreen key="practice" mode="practice" /> });
+const practice = createRoute({ getParentRoute: () => root, path: '/practice', validateSearch: modePageSearch, component: () => <TablesScreen key="practice" mode="practice" /> });
 const practiceTable = createRoute({ getParentRoute: () => root, path: '/practice/$tableSessionId', validateSearch: tableSearch, component: function PracticeTable() { const { tableSessionId } = practiceTable.useParams(); return <TableScreen key={tableSessionId} mode="practice" tableSessionId={tableSessionId} />; } });
-const online = createRoute({ getParentRoute: () => root, path: '/online', validateSearch: sittingsSearch, component: () => <TablesScreen key="online" mode="online" /> });
+const online = createRoute({ getParentRoute: () => root, path: '/online', validateSearch: modePageSearch, component: () => <TablesScreen key="online" mode="online" /> });
 const onlineTable = createRoute({ getParentRoute: () => root, path: '/online/$tableSessionId', validateSearch: tableSearch, component: function OnlineTable() { const { tableSessionId } = onlineTable.useParams(); return <TableScreen key={tableSessionId} mode="online" tableSessionId={tableSessionId} />; } });
 const practiceHistory = createRoute({ getParentRoute: () => root, path: '/practice/$tableSessionId/history', validateSearch: historySearch, component: function PracticeHistory() { const { tableSessionId } = practiceHistory.useParams(); return <TableHistoryScreen key={tableSessionId} mode="practice" tableSessionId={tableSessionId} />; } });
 const onlineHistory = createRoute({ getParentRoute: () => root, path: '/online/$tableSessionId/history', validateSearch: historySearch, component: function OnlineHistory() { const { tableSessionId } = onlineHistory.useParams(); return <TableHistoryScreen key={tableSessionId} mode="online" tableSessionId={tableSessionId} />; } });
