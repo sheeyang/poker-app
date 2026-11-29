@@ -132,9 +132,9 @@ _Avoid_: Counterfactual Comparison, simulation, hand reconstruction
 One point in a Replay: before each decision, after each street reveal including every all-in runout street, and the Hand's result.
 _Avoid_: Frame, event, Beat
 
-**Overall History**:
-Every Table History a User can read, with its filters and Score Summaries across Table Sessions. It lists only the User's own decisions, from Hands they were dealt into; its non-score filters (street, Position, action type, table mode, completion date, pot in big blinds) apply at once. Its score filters (Decision Score and Action Rank Score ranges) narrow the list and its Score Summaries only once every analysis of the set the other filters admit has succeeded; until then they show Analyzing or Error.
-_Avoid_: Session summary, account history
+**Sitting**:
+A User's continuous run of completed Hands they were dealt into at one Table Session, split wherever 30 minutes pass between consecutive Hands. Leaving and rejoining does not split a Sitting; only the gap does, the same at Practice and Online Tables. Each Practice and Online tables page lists its mode's Sittings, newest first.
+_Avoid_: Session, because **Table Session** already means the whole table; visit
 
 **Seat**:
 A numbered table position that may be occupied by at most one Participant and may change between Hands.

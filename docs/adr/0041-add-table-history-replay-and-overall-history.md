@@ -4,6 +4,8 @@ status: accepted
 
 # Add Table History, Replay, and Overall History
 
+**Overall History superseded by [ADR-0042](0042-group-history-by-sitting-on-the-practice-and-online-pages.md):** the History tab and its screen are replaced by Sittings on the Practice and Online pages. Table History, Replay, Trainer Configuration, Counterfactual Comparison and the rest of this ADR stand; the Overall History machinery (filters, score-gated lists, `history-analysis` jobs, progress on the user channel) is extended, not dropped.
+
 M6 lets a User study past play: replay completed Hands, reanalyze their own decisions under a chosen Strategy, compare Strategies on the same decision, and summarize scores across every table they have played. It builds on [ADR-0006](0006-treat-analysis-as-derived-data.md)'s derived analysis, [ADR-0021](0021-expose-authoritative-facts-through-cash-game.md)'s replay and counterfactual rules, and [ADR-0040](0040-cover-the-whole-table-session-in-observable-session-history.md)'s whole-session history. All of it is part of the Trainer; the Research Lab still begins with M11's simulations.
 
 ## Table History
