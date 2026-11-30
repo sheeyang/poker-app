@@ -7,8 +7,8 @@ import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } fro
  * The Table History list for one Participant: every completed Hand of the Table Session, oldest first (ADR-0040).
  * It is built only from that Participant's Observable Session History, so it shows public information for every Hand
  * plus their own hole cards, and any cards a showdown revealed in its own Hand's result. The Hand number is the
- * engine's table-wide sequence; the completion time is the server's, recorded beside the poker record, and absent
- * for a Hand completed before it was recorded. Research builds the rows (`tableHistoryHands`).
+ * engine's table-wide sequence; the completion time is the server's, recorded beside the poker record. Research
+ * builds the rows (`tableHistoryHands`).
  */
 export function tableHistory(table: ReadableTable): TableHistory {
   const { aggregate, participantId } = table;

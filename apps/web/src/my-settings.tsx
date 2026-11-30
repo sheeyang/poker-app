@@ -12,11 +12,11 @@ export function MySettings() {
   const [open, setOpen] = useState(false);
   const { displayName } = useDisplayName();
   const box = useRef<HTMLSpanElement>(null), trigger = useRef<HTMLButtonElement>(null);
-  // A popover under its button, not a modal: a click outside or Escape closes it, and focus goes back to the button.
+  // A popover under its button, not a modal: a click outside or Escape closes it, and focus goes back to the button. Its Escape is marked as handled, so a sheet beneath it stays open.
   useEffect(() => {
     if (!open) return;
     const outside = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); } };
     document.addEventListener('mousedown', outside); document.addEventListener('keydown', onEscape);
     return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', onEscape); };
   }, [open]);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AnalysisUpdate, ClientLiveMessage, InspectionCapabilities, ObservableTableSession, ObservablePresentationEvent, OverallHistoryUpdate, ProgressUpdate, ServerLiveMessage, TableMembershipEnded, TableRuntimeStatus } from '@poker/contracts';
+import type { AnalysisUpdate, ClientLiveMessage, HandCompletedUpdate, InspectionCapabilities, ObservableTableSession, ObservablePresentationEvent, HistoryAnalysisUpdate, ProgressUpdate, ServerLiveMessage, TableMembershipEnded, TableRuntimeStatus } from '@poker/contracts';
 
 // React Query applies this to HTTP reads and WebSocket cache writes.
 export function retainNewestTable(previous: unknown, incoming: unknown): ObservableTableSession {
@@ -33,8 +33,10 @@ export interface LiveConsumers {
   readonly onTrainerConfigurationChanged?: () => void;
   /** The latest count of each of the User's pending requests: counts only, never results, and never kept. */
   readonly onProgress?: (update: ProgressUpdate, lifecycle: UserChannelLifecycle) => void;
-  /** One of the User's Overall History requests settled or failed: it is read again over HTTP. */
-  readonly onOverallHistoryUpdate?: (update: OverallHistoryUpdate, lifecycle: UserChannelLifecycle) => void;
+  /** One of the User's Sittings requests settled or failed: it is read again over HTTP. */
+  readonly onHistoryAnalysisUpdate?: (update: HistoryAnalysisUpdate, lifecycle: UserChannelLifecycle) => void;
+  /** A Hand the User was dealt into completed at a table: the pages showing that mode's Sittings read them again. */
+  readonly onHandCompleted?: (update: HandCompletedUpdate) => void;
 }
 /** Per followed table, the latest word of the current connection. */
 type PerTable<T> = { readonly generation: number; readonly tables: Readonly<Record<string, T>> };
@@ -149,8 +151,12 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
           if (lifecycle) callbacks.current.onProgress?.(message, lifecycle);
           return;
         }
-        if (message.type === 'overall-history-update') {
-          if (lifecycle) callbacks.current.onOverallHistoryUpdate?.(message, lifecycle);
+        if (message.type === 'history-analysis-update') {
+          if (lifecycle) callbacks.current.onHistoryAnalysisUpdate?.(message, lifecycle);
+          return;
+        }
+        if (message.type === 'hand-completed') {
+          if (lifecycle) callbacks.current.onHandCompleted?.(message);
           return;
         }
         if (message.type === 'trainer-configuration-changed') {

@@ -12,6 +12,7 @@ import { MySettings } from './my-settings.js';
 import { OverlayScroll } from './overlay-scroll.js';
 import { CurrentTableBanner } from './current-table-banner.js';
 import type { UserChannelListener } from './request-progress.js';
+import { readAgainAfterHandCompleted, readAgainAfterReconnect } from './live-sittings.js';
 
 type TableConsumers = Pick<LiveConsumers, 'onReady' | 'onAnalysisUpdate'>;
 interface Shell {
@@ -33,9 +34,9 @@ export function useShell(): Shell {
   return shell;
 }
 
-/** The section an address belongs to: each mode's list and tables (an Online Table's Join Link included), or Overall History. */
-function sectionOf(pathname: string): TableMode | 'history' | undefined {
-  return pathname === '/history' ? 'history' : parseAddress(pathname)?.mode;
+/** The section an address belongs to: each mode's list and tables (an Online Table's Join Link included). */
+function sectionOf(pathname: string): TableMode | undefined {
+  return parseAddress(pathname)?.mode;
 }
 
 /** Sets the browser-tab title while a page is shown. */
@@ -73,11 +74,17 @@ export function AppShell() {
       void queryClient.invalidateQueries({ queryKey: ['table-sessions'] });
       setNotice(ended.closed ? 'That table closed, so you are no longer at it.' : 'You are no longer at that table.');
     },
-    onReady: lifecycle => { consumers.current?.onReady?.(lifecycle); for (const listener of requestListeners.current) listener.ready(); },
+    onReady: lifecycle => {
+      consumers.current?.onReady?.(lifecycle); for (const listener of requestListeners.current) listener.ready();
+      // Hands may have completed while the user channel was down, unheard: the Sitting reads are read again.
+      if (lifecycle.reconnected) void queryClient.invalidateQueries({ predicate: query => readAgainAfterReconnect(query.queryKey) });
+    },
+    // A Hand the User was dealt into completed: the ledger row, an open sheet and Find hands of that mode read again (they keep showing what they have meanwhile).
+    onHandCompleted: update => { for (const listener of requestListeners.current) listener.handCompleted?.(update); const readAgain = readAgainAfterHandCompleted(update); void queryClient.invalidateQueries({ predicate: query => readAgain(query.queryKey) }); },
     // A table summary's notice is also the followed request's: the table's own analysis resources hear it as before.
     onAnalysisUpdate: (update, lifecycle) => { consumers.current?.onAnalysisUpdate?.(update, lifecycle); for (const listener of requestListeners.current) listener.notice(update); },
     onProgress: update => { for (const listener of requestListeners.current) listener.progress(update); },
-    onOverallHistoryUpdate: update => { for (const listener of requestListeners.current) listener.notice(update); },
+    onHistoryAnalysisUpdate: update => { for (const listener of requestListeners.current) listener.notice(update); },
   }, currentTable);
   const shell: Shell = { identity, command, live, consumeLive, followRequests };
   // Table History is a page of its own: it follows the table live, but is laid out as a page, not as the table.
@@ -93,7 +100,6 @@ export function AppShell() {
         <nav aria-label="Sections">
           <Link to="/practice" className={section === 'practice' ? 'nav-active' : undefined} aria-current={pathname === '/practice' ? 'page' : section === 'practice' ? 'location' : undefined}><Icon name="cards" size={18} /><span>Practice</span></Link>
           <Link to="/online" className={section === 'online' ? 'nav-active' : undefined} aria-current={pathname === '/online' ? 'page' : section === 'online' ? 'location' : undefined}><Icon name="tables" size={18} /><span>Online</span></Link>
-          <Link to="/history" className={section === 'history' ? 'nav-active' : undefined} aria-current={section === 'history' ? 'page' : undefined}><Icon name="history" size={18} /><span>History</span></Link>
         </nav>
         <span className="identity-status">{!identity.isSuccess && <span className="identity-text">{identity.isError ? 'Connection unavailable' : 'Connecting…'}</span>}{identity.isSuccess && <MySettings />}</span>
       </header>

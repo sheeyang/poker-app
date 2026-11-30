@@ -1,7 +1,7 @@
 /** Participant-safe wire contracts. This package imports no authoritative code. */
 import type { PresentedPhase } from './presentation.js';
 import type { Stakes } from './history.js';
-import type { HistorySummaryProgress } from './overall-history.js';
+import type { HistorySummaryProgress } from './history-filter.js';
 export type ParticipantId = string;
 export type TableSessionId = string;
 export type ChipAmount = number;
@@ -470,29 +470,30 @@ export interface AnalysisUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A User-scoped request the user channel reports on, named by its HTTP resource: an Overall History Score Summary
- * request (`/api/overall-history/summaries`) or a score-filtered Overall History list (`/api/overall-history/scored`).
+ * A User-scoped request the user channel reports on, named after its HTTP resource: a Score Summary over Sittings
+ * (`/api/sittings/summaries`), or the score analysis a Sittings read with a score range waits on
+ * (`/api/sittings/score-analyses`).
  */
-export type OverallHistoryResource = 'overall-history-summary' | 'overall-history-scored';
+export type HistoryAnalysisResource = 'sittings-summary' | 'sittings-scored';
 /**
- * One of the User's Overall History requests reached a terminal state: one of its summaries completed (or its score
- * ranges left it empty), the score-filtered list was decided, or it failed. Sent on the User's user channel only, once
+ * One of the User's Sittings requests reached a terminal state: one of its summaries completed (or its score
+ * ranges left it empty), the score analysis a read waits on was decided, or it failed. Sent on the User's user channel only, once
  * that state is readable; like every notice it carries no result, and the client reads the request again over HTTP.
  */
-export interface OverallHistoryUpdate {
-  readonly type: 'overall-history-update';
-  readonly resource: OverallHistoryResource;
+export interface HistoryAnalysisUpdate {
+  readonly type: 'history-analysis-update';
+  readonly resource: HistoryAnalysisResource;
   readonly requestId: string;
   readonly attemptId: string;
   readonly status: 'complete' | 'error';
 }
 /**
- * A request whose pending count travels on the user channel, in `progress` messages: an Overall History request, or a
+ * A request whose pending count travels on the user channel, in `progress` messages: a Sittings request, or a
  * table's Score Summary (`summary`: a Hand's, the Session's, or Table History's). Each one also publishes a completion
- * or failure notice (`OverallHistoryUpdate`, or an `AnalysisUpdate` of the `summary` resource), so a pending request is
+ * or failure notice (`HistoryAnalysisUpdate`, or an `AnalysisUpdate` of the `summary` resource), so a pending request is
  * never left waiting on progress alone.
  */
-export type ProgressResource = OverallHistoryResource | 'summary';
+export type ProgressResource = HistoryAnalysisResource | 'summary';
 /** How far one pending request has got: how many of the analyses it needs have succeeded, out of all of them. */
 export interface RequestProgress { readonly resource: ProgressResource; readonly requestId: string; readonly succeeded: number; readonly total: number }
 /**
@@ -502,6 +503,12 @@ export interface RequestProgress { readonly resource: ProgressResource; readonly
  * once its completion or failure notice is sent.
  */
 export interface ProgressUpdate { readonly type: 'progress'; readonly progress: readonly RequestProgress[] }
+/**
+ * A Hand the User was dealt into completed at a table, sent on their user channel only, once the Hand is readable. Like
+ * every notice it carries no result: a page showing that mode's Sittings (the ledger, an open Sitting sheet, Find
+ * hands) reads them again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap.
+ */
+export interface HandCompletedUpdate { readonly type: 'hand-completed'; readonly tableSessionId: TableSessionId; readonly mode: TableMode }
 export interface UserChannelReady { readonly type: 'user-channel-ready' }
 /**
  * The User's Trainer Configuration changed, sent on their user channel to every one of their connections once the
@@ -533,7 +540,7 @@ export interface TableMembershipEnded {
  */
 export interface TablePresence { readonly type: 'table-presence'; readonly tableSessionId: TableSessionId; readonly connectedParticipantIds: readonly ParticipantId[] }
 export type TableLiveMessage = ObservableTableUpdate | TableRuntimeStatus | AnalysisUpdate | TableMembershipEnded | TablePresence;
-export type ServerLiveMessage = UserChannelReady | TrainerConfigurationChanged | ProgressUpdate | OverallHistoryUpdate | TableSubscriptionResult | TableLiveMessage;
+export type ServerLiveMessage = UserChannelReady | TrainerConfigurationChanged | ProgressUpdate | HistoryAnalysisUpdate | HandCompletedUpdate | TableSubscriptionResult | TableLiveMessage;
 export const defaultConfiguration: Readonly<ObservableGameConfiguration> = Object.freeze({
   seatCount: 6, smallBlind: 10, bigBlind: 20, ante: 0,
   minimumBuyIn: 1000, defaultBuyIn: 1000, maximumBuyIn: 1000,
@@ -680,4 +687,5 @@ export interface ScoreAverages { readonly decisionScore: number; readonly action
 
 export * from './presentation.js';
 export * from './history.js';
-export * from './overall-history.js';
+export * from './history-filter.js';
+export * from './sittings.js';

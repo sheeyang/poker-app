@@ -1,11 +1,11 @@
-import type { OverallHistoryUpdate, ProgressResource } from '@poker/contracts';
+import type { HistoryAnalysisUpdate, ProgressResource } from '@poker/contracts';
 import type { ProgressChannel } from './progress.js';
 import { progressOf, type Entry, type UserOwner, type Owner } from './shared-analyses.js';
 
-/** Where a User's Overall History requests are told of: their notices, and their pending counts. */
+/** Where a User's Sittings requests are told of: their notices, and their pending counts. */
 export interface UserDelivery {
   /** Sends a notice on the User's user channel, to every connection of theirs and nobody else's. */
-  readonly publish: (userId: string, update: OverallHistoryUpdate) => void;
+  readonly publish: (userId: string, update: HistoryAnalysisUpdate) => void;
   readonly progress: ProgressChannel;
 }
 

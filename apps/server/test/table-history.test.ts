@@ -87,7 +87,7 @@ test('a Participant reads every completed Hand of a Practice Table with its numb
   // A completion time is the server time of the commit that completed the Hand.
   expect(one.completedAt).toBeGreaterThanOrEqual(first);
   expect(one.completedAt).toBeLessThanOrEqual(afterFirst);
-  expect(two.completedAt).toBeGreaterThanOrEqual(one.completedAt!);
+  expect(two.completedAt).toBeGreaterThanOrEqual(one.completedAt);
   // Hand 1 went to a showdown: both Participants are dealt in, their cards revealed, the board complete.
   expect(one).toMatchObject({ viewerDealtIn: true, showdown: true, dealtIn: [{ participantId: t.player, name: 'Ann', holeCards: [expect.any(String), expect.any(String)] }, { participantId: t.bot, name: 'Rex', holeCards: [expect.any(String), expect.any(String)] }] });
   expect(one.board).toHaveLength(5);
@@ -100,19 +100,30 @@ test('a Participant reads every completed Hand of a Practice Table with its numb
   expect(JSON.stringify(await listed(t))).not.toMatch(/"(?:seed|deck|burns|commands|userId|ownerUserId)"\s*:/);
 });
 
-test('Hands completed before completion times were recorded carry none, and Hands completed after carry one', async () => {
+test("a Hand completed before completion times were recorded takes the time of the table's last commit, which is kept from then on", async () => {
   const t = await practice();
   await showdown(t);
+  const completed = (await listed(t)).hands[0]!.completedAt;
   await server.close();
   await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = aggregate - \'handCompletedAt\' WHERE id = $1', [t.id]);
   await start();
   clock.advance(1000);
-  expect((await listed(t)).hands.map(hand => 'completedAt' in hand)).toEqual([false]);
+  // The table last committed when Hand 1 completed.
+  expect((await listed(t)).hands.map(hand => hand.completedAt)).toEqual([completed]);
   await folded(t);
-  const { hands } = await listed(t);
-  expect(hands.map(hand => hand.handNumber)).toEqual([1, 2]);
-  expect(hands[0]).not.toHaveProperty('completedAt');
-  expect(hands[1]!.completedAt).toBe(clock.now());
+  expect((await listed(t)).hands.map(hand => hand.completedAt)).toEqual([completed, clock.now()]);
+});
+
+test('a Hand completed before completion times were recorded takes the time of the next Hand that has one', async () => {
+  const t = await practice();
+  await showdown(t);
+  clock.advance(1000);
+  await folded(t);
+  const second = (await listed(t)).hands[1]!.completedAt;
+  await server.close();
+  await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = aggregate #- \'{handCompletedAt,hand-1}\' WHERE id = $1', [t.id]);
+  await start();
+  expect((await listed(t)).hands.map(hand => hand.completedAt)).toEqual([second, second]);
 });
 
 test('at an Online Table every Participant reads the same table-wide Hand numbers, a late joiner included, and a User who was never a Participant is refused', async () => {

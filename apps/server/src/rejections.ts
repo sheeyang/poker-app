@@ -15,8 +15,8 @@ export const unauthenticated = () => reject('unauthenticated', 'Open the Trainer
  * A transient request the server does not hold for this User, or an ID it never issued: 404, telling them how to ask
  * again. One per kind of request.
  */
-export const scoredRequestNotFound = () => reject('not-found', 'This transient request is unavailable. Ask for the filtered list again.');
-export const overallSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new summary explicitly.');
+export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your Sittings again to ask for it.');
+export const summaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new summary explicitly.');
 export const tableSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new snapshot explicitly.');
 export const analysisNotFound = () => reject('not-found', 'This analysis is unavailable.');
 export const ownerRequired =() => reject('table-owner-required', 'Only the Table Owner can deal, manage Bots, remove players, or change table options.');

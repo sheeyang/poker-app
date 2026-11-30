@@ -4,6 +4,8 @@ status: accepted
 
 # Add Table History, Replay, and Overall History
 
+**Overall History superseded by [ADR-0042](0042-group-history-by-sitting-on-the-practice-and-online-pages.md):** the History tab and its screen are replaced by Sittings on the Practice and Online pages. Table History, Replay, Trainer Configuration, Counterfactual Comparison and the rest of this ADR stand; the Overall History machinery (filters, score-gated lists, `history-analysis` jobs, progress on the user channel) is extended, not dropped.
+
 M6 lets a User study past play: replay completed Hands, reanalyze their own decisions under a chosen Strategy, compare Strategies on the same decision, and summarize scores across every table they have played. It builds on [ADR-0006](0006-treat-analysis-as-derived-data.md)'s derived analysis, [ADR-0021](0021-expose-authoritative-facts-through-cash-game.md)'s replay and counterfactual rules, and [ADR-0040](0040-cover-the-whole-table-session-in-observable-session-history.md)'s whole-session history. All of it is part of the Trainer; the Research Lab still begins with M11's simulations.
 
 ## Table History
@@ -12,7 +14,7 @@ M6 lets a User study past play: replay completed Hands, reanalyze their own deci
 - **Each viewer sees their participant-safe view**: public information for every Hand, plus their own hole cards and decisions in the Hands they were dealt. Hands they were not dealt into are replay-only, with no analysis.
 - **Study outlasts play.** A former Participant may still request reanalysis, summaries and Counterfactual Comparisons of their own decisions after leaving and at a Closed Table. Analysis is derived data and never mutates the table. Closing a table blocks play, not study.
 - **Hands carry the table-wide number** ("Hand 37"), the same for every viewer.
-- **Each completed Hand records the server time it completed**, in the Persisted Table Session rather than the poker record. Hands completed before this change stay undated.
+- **Each completed Hand records the server time it completed**, in the Persisted Table Session rather than the poker record. Every completed Hand has one: a Hand completed before this change takes, when its table is restored, the time of the next Hand that has one or, failing that, the table's last commit (ADR-0014). Sittings are split by the gap between Hands, so none may be undated.
 
 ## Replay
 

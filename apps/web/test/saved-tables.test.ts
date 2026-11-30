@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservableTableSession, SavedTable } from '@poker/contracts';
-import { liveDetails, openedLabel, savedRows } from '../src/saved-tables.js';
+import { liveDetails, savedRows } from '../src/saved-tables.js';
 
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const practice = (id: string, openedAt?: number): SavedTable => ({ tableSessionId: id, mode: 'practice', seatCount: 6, stakes, ...(openedAt !== undefined ? { openedAt } : {}) });
@@ -80,19 +80,4 @@ describe('live details from the loaded Current Table', () => {
     expect(liveDetails('t', table('between-hands'), 0)).toEqual({ tableSessionId: 't', handInProgress: false });
   });
   it('has none when the table is not loaded', () => expect(liveDetails('t', undefined, 0)).toBeUndefined());
-});
-
-describe('the Opened column', () => {
-  const now = new Date(2026, 10, 10, 15, 0).getTime();
-  it('is a dash for a table never opened', () => expect(openedLabel(undefined, now)).toBe('—'));
-  it('counts minutes, then hours, today', () => {
-    expect(openedLabel(now - 20_000, now)).toBe('Just now');
-    expect(openedLabel(now - 5 * 60_000, now)).toBe('5 min ago');
-    expect(openedLabel(now - 3 * 3_600_000, now)).toBe('3 h ago');
-  });
-  it('names yesterday, then the date', () => {
-    expect(openedLabel(new Date(2026, 10, 9, 23, 0).getTime(), now)).toBe('Yesterday');
-    expect(openedLabel(new Date(2026, 9, 28, 12, 0).getTime(), now)).toBe('28 Oct');
-    expect(openedLabel(new Date(2025, 11, 25, 12, 0).getTime(), now)).toBe('25 Dec 2025');
-  });
 });

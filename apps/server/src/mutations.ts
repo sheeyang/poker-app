@@ -3,9 +3,9 @@ import type { JobRunner, JobHandle } from './job-runner.js';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { CashGame, deriveSeed, type CashGameEvent, type CashGameResult } from '@poker/engine';
-import { defaultTrainerConfiguration, onlineTableCapacity, type ScoreSummaryScope, type ActionWindow, type ApplicationRejection, type ConcreteAction, type JoinLinkPreview, type JoinOutcome, type JoinTableRequest, type LeaveTableRequest, type SavedTable, type TableMode, type StrategyDescriptor, type SetPlayingStrategyRequest, type RetryBotRequest, type SetTableOptionsRequest, type SetTablePasswordRequest, type AddBotRequest, type RemoveBotRequest, type ActRequest, type MutationOutcome, type TableLiveMessage, type TableRuntimeStatus, type PokerMutationRequest, type SeatParticipantRequest, type StandUpParticipantRequest, type RemoveParticipantRequest, type MoveParticipantRequest, type SetSittingOutRequest, type TopUpToRequest, type SetButtonRequest, type StartHandRequest, type Refill, type TrainerConfiguration } from '@poker/contracts';
+import { defaultTrainerConfiguration, onlineTableCapacity, type ScoreSummaryScope, type ActionWindow, type ApplicationRejection, type ConcreteAction, type JoinLinkPreview, type JoinOutcome, type JoinTableRequest, type LeaveTableRequest, type SavedTable, type TableMode, type StrategyDescriptor, type SetPlayingStrategyRequest, type RetryBotRequest, type SetTableOptionsRequest, type SetTablePasswordRequest, type AddBotRequest, type RemoveBotRequest, type ActRequest, type MutationOutcome, type TableLiveMessage, type TableRuntimeStatus, type PokerMutationRequest, type SeatParticipantRequest, type StandUpParticipantRequest, type RemoveParticipantRequest, type MoveParticipantRequest, type SetSittingOutRequest, type TopUpToRequest, type SetButtonRequest, type StartHandRequest, type Refill, type TrainerConfiguration, type HandCompletedUpdate } from '@poker/contracts';
 import { defaultTrainerConfigurations, type TrainerConfigurations } from './trainer-configuration.js';
-import { findBinding, playerBindings, isBot, isPlayer, memberBinding, placesTaken, upgradeTableSession, type PersistedBotBinding, type PersistedTableSession, type BotActionProvenance, type StoredTableSession } from './aggregate.js';
+import { findBinding, playerBindings, isBot, isPlayer, memberBinding, placesTaken, upgradeTableSession, withCompletionTimes, type PersistedBotBinding, type PersistedTableSession, type BotActionProvenance, type StoredTableSession } from './aggregate.js';
 import type { openDatabase } from './db/database.js';
 import { creationRequests, localUsers, processedRequests, tableSessions } from './db/schema.js';
 import { afterHandRequestsScheduled, currentTable, membership, participantUser, participation, savedTableEntries, storedOnlineTable, writeTableSession } from './membership.js';
@@ -156,6 +156,8 @@ export interface BotRuntimeOptions {
   readonly strategyFactory?: (descriptor: StrategyDescriptor) => Strategy;
   readonly supportsStrategy?: (descriptor: unknown) => boolean;
   readonly onPlayerActionAccepted?: (input: FrozenEvaluationInput) => unknown | Promise<unknown>;
+  /** A Hand completed at a table: called once it is committed and readable, for each User dealt into it, on their user channel. */
+  readonly onHandCompleted?: (userId: string, update: HandCompletedUpdate) => void;
   /** Each User's Trainer Configuration: table views present it, and each analysis captures its Reference Strategy. */
   readonly trainerConfigurations?: Pick<TrainerConfigurations, 'current' | 'known' | 'studyStrategy'>;
 }
@@ -608,6 +610,22 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     if (known) analyze(known);
     else void trainerConfigurations.current(binding.userId).then(analyze, () => {});
   }
+  /**
+   * Tells each User dealt into a Hand these committed events complete, joined or former, that it did: their pages read
+   * their Sittings again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
+   */
+  function announceCompletedHands(session: CommittedSession, events: readonly CashGameEvent[]) {
+    const onCompleted = bots?.onHandCompleted;
+    if (!onCompleted) return;
+    for (const event of events) {
+      if (event.type !== 'hand-completed') continue;
+      const dealt = new Set(session.game.getHand(event.handId)?.participants.map(participant => participant.participantId));
+      const users = new Set(playerBindings(session.aggregate).filter(binding => dealt.has(binding.participantId)).map(binding => binding.userId));
+      for (const userId of users) {
+        try { onCompleted(userId, { type: 'hand-completed', tableSessionId: session.aggregate.tableSessionId, mode: session.aggregate.mode }); } catch { /* As above. */ }
+      }
+    }
+  }
   function deliver(id: string, projection: (session: CommittedSession, participantId: string) => TableLiveMessage) {
     const session = tables.get(id);
     const entries = subscribers.get(id);
@@ -750,20 +768,25 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     }
     return emptySchedule;
   }
-  /** Upgrades any stored version and validates it completely, or throws TableSessionRestorationError. */
-  function restorable(stored: StoredTableSession): CommittedSession {
-    const aggregate = upgradeTableSession(stored);
-    if (!aggregate) throw new TableSessionRestorationError();
-    const restored = CashGame.fromRecord(aggregate.pokerRecord);
+  /**
+   * Upgrades any stored version and validates it completely, or throws TableSessionRestorationError. Every completed
+   * Hand gets a completion time: one completed before they were recorded is given one from `lastCommittedAt`, the
+   * row's last commit, and the Hands after it (`withCompletionTimes`).
+   */
+  function restorable(stored: StoredTableSession, lastCommittedAt: number): CommittedSession {
+    const upgraded = upgradeTableSession(stored);
+    if (!upgraded) throw new TableSessionRestorationError();
+    const restored = CashGame.fromRecord(upgraded.pokerRecord);
     if (!restored.ok) throw new TableSessionRestorationError();
+    const completed = [...restored.game.getCompletedHands()].sort((a, b) => a.sequence - b.sequence).map(hand => hand.handId);
+    const aggregate = withCompletionTimes(upgraded, completed, lastCommittedAt);
     // Version 1 predates scheduled play; every version-2 row records its schedule.
     return { aggregate: stored.schemaVersion !== 1 ? aggregate : { ...aggregate, schedule: unscheduledWindow(aggregate, restored.game) }, game: restored.game };
   }
   /** The committed table as its record stands, restored completely; `undefined` when there is no such table. */
   async function readCommitted(id: string): Promise<CommittedSession | undefined> {
-    const rows = await db.select().from(tableSessions).where(eq(tableSessions.id, id));
-    const stored = rows[0]?.aggregate;
-    return stored && restorable(stored);
+    const row = (await db.select().from(tableSessions).where(eq(tableSessions.id, id)))[0];
+    return row && restorable(row.aggregate, row.lastCommittedAt);
   }
   /**
    * Replaces a loaded table's copy with its committed record, as recovery does once a commit's outcome is proven, and
@@ -822,7 +845,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     /** Each Hand these events complete is stamped with the server time of this commit (Table History), beside the poker record. */
     function completionTimes(aggregate: PersistedTableSession, events: readonly CashGameEvent[]): Pick<PersistedTableSession, 'handCompletedAt'> {
       const completed = events.flatMap(event => event.type === 'hand-completed' ? [event.handId] : []);
-      return completed.length ? { handCompletedAt: { ...aggregate.handCompletedAt, ...Object.fromEntries(completed.map(handId => [handId, clock.now()])) } } : {};
+      return { handCompletedAt: { ...aggregate.handCompletedAt, ...Object.fromEntries(completed.map(handId => [handId, clock.now()])) } };
     }
     async function accept(id: string, authority: MutationAuthority, kind: PokerMutationKind, request: PokerMutationRequest): Promise<MutationOutcome> {
         // The caller holds the table: a request's handle, or the scheduled work that runs this.
@@ -969,6 +992,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
           });
           if (next) {
             publishCommitted(id, acceptedEvents);
+            announceCompletedHands(next, acceptedEvents);
             if (acceptedPlayerDecision) analyzeAccepted(next, (request as ActRequest).participantId, acceptedPlayerDecision);
             await runSchedule(id, next);
           }
@@ -1225,9 +1249,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       });
     }
     async function readPersistedSession(id: string) {
-      const rows = await db.select().from(tableSessions).where(eq(tableSessions.id, id));
-      const stored = rows[0]?.aggregate;
-      return stored && immutableData(restorable(stored).aggregate);
+      const row = (await db.select().from(tableSessions).where(eq(tableSessions.id, id)))[0];
+      return row && immutableData(restorable(row.aggregate, row.lastCommittedAt).aggregate);
     }
     /**
      * Loads at startup only the tables with scheduled work (`loadAtStartup`, ADR-0035) and runs each one's schedule, so
@@ -1276,9 +1299,10 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     async function closeUnloaded(id: string, cutoff: number) {
       await db.transaction(async tx => {
         if (!await stillIdle(tx, id, cutoff, true)) return;
-        const stored = (await tx.select({ aggregate: tableSessions.aggregate }).from(tableSessions).where(eq(tableSessions.id, id)))[0]?.aggregate;
-        const aggregate = stored && upgradeTableSession(stored);
-        if (aggregate?.mode !== 'online') return;
+        const row = (await tx.select({ aggregate: tableSessions.aggregate, lastCommittedAt: tableSessions.lastCommittedAt }).from(tableSessions).where(eq(tableSessions.id, id)))[0];
+        if (!row || upgradeTableSession(row.aggregate)?.mode !== 'online') return;
+        // Restored, not loaded, so that the closing write keeps a completion time for every completed Hand.
+        const { aggregate } = restorable(row.aggregate, row.lastCommittedAt);
         await writeTableSession(tx, aggregate, closedTableSession(aggregate), clock.now());
       });
     }

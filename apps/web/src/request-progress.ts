@@ -1,4 +1,4 @@
-import type { ProgressResource, ProgressUpdate } from '@poker/contracts';
+import type { HandCompletedUpdate, ProgressResource, ProgressUpdate } from '@poker/contracts';
 
 /**
  * Following a transient request on the user channel (ADR-0026, ADR-0041), pure. A request is asked for over HTTP and
@@ -49,6 +49,8 @@ export interface UserChannelListener {
   progress(update: ProgressUpdate): void;
   /** A request's completion or failure notice. */
   notice(update: { readonly resource: string; readonly requestId: string }): void;
+  /** A Hand the User was dealt into completed: a request frozen before it may ask for itself anew. */
+  handCompleted?(update: HandCompletedUpdate): void;
 }
 export interface FollowerSnapshot<T> {
   /** The request's latest state, once it has been answered. */

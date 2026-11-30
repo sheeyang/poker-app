@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { HandCompletedUpdate } from '@poker/contracts';
 import { useShell } from './app-shell.js';
 import { afterProgress, afterResponse, createRequestFollower, type Followed, type FollowerSnapshot } from './request-progress.js';
 
@@ -14,6 +15,8 @@ export interface FollowedRequestOptions<T> {
   readonly keepPrevious?: boolean;
   /** Read parameters beyond the request itself (a longer page): a change reads the request again, once. */
   readonly readKey?: string | number;
+  /** Whether a Hand completing asks for this request anew: it is frozen when asked for, so a Hand completed since is not in it. */
+  readonly askAgainAfterHandCompleted?: (update: HandCompletedUpdate) => boolean;
 }
 const idle: FollowerSnapshot<never> = { asking: false, retrying: false };
 
@@ -34,7 +37,7 @@ export function useFollowedRequest<T extends { readonly requestId: string }>(opt
   const snapshot: FollowerSnapshot<T> = useSyncExternalStore(subscribe, () => follower?.snapshot() ?? idle);
   useEffect(() => {
     if (!follower) return;
-    const leave = followRequests(follower);
+    const leave = followRequests({ ...follower, handCompleted: update => { if (latest.current.askAgainAfterHandCompleted?.(update)) follower.again(); } });
     follower.start();
     return () => { leave(); follower.stop(); };
   }, [follower, followRequests]);

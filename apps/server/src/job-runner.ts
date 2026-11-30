@@ -8,7 +8,7 @@ const jobPriorities: Readonly<Record<JobPurpose, number>> = Object.freeze({
   'interactive-analysis': 1,
   'automatic-analysis': 2,
   'summary-analysis': 2,
-  // Table History and Overall History reanalysis (ADR-0041), behind all play and live study.
+  // Table History and Sittings reanalysis (ADR-0041, ADR-0042), behind all play and live study.
   'history-analysis': 3,
   'bulk-research': 3,
   simulation: 4,

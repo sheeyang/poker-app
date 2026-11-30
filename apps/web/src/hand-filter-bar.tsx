@@ -1,0 +1,75 @@
+import { useEffect, useState } from 'react';
+import { decisionActionTypes, decisionStreets, positions } from '@poker/contracts';
+import { Popover } from './sitting-filter-bar.js';
+import { actionNames, handFilterChip, handFilterLabels, handFilterSize, potText, scoreText, streetNames, toggledHand, withPot, withScore, type HandFilter, type ScoreField } from './hand-filters.js';
+
+/** One dimension's choices as checkboxes, in their declared order. */
+function Checks<V extends string>({ values, chosen, label, onToggle }: { values: readonly V[]; chosen: readonly V[] | undefined; label: (value: V) => string; onToggle: (value: V) => void }) {
+  return <ul className="sitting-checks">{values.map(value => <li key={value}><label className="sitting-check"><input type="checkbox" checked={!!chosen?.includes(value)} onChange={() => onToggle(value)} /><span>{label(value)}</span></label></li>)}</ul>;
+}
+
+/** One edge of a range of More. It keeps what is being typed ("2.") while the filter holds the number it reads as. */
+function RangeField({ label, value, max, onChange }: { label: string; value: string; max?: number; onChange: (text: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(current => (current === '' ? value === '' : Number(current) === Number(value)) ? current : value); }, [value]);
+  return <label><span>{label}</span><input type="number" inputMode="decimal" min="0" max={max} step="any" value={draft} onChange={event => { setDraft(event.target.value); onChange(event.target.value); }} /></label>;
+}
+
+const scoreNames: Readonly<Record<ScoreField, string>> = { decisionScore: 'Decision Score', actionRankScore: 'Action Rank Score' };
+/** A score range of More, out of 100 as scores show. */
+function ScoreRange({ field, filter, onChange }: { field: ScoreField; filter: HandFilter; onChange: (filter: HandFilter) => void }) {
+  return <fieldset className="sitting-group">
+    <legend>{scoreNames[field]}</legend>
+    <div className="sitting-range">
+      <RangeField label="From" max={100} value={scoreText(filter, field, 'min')} onChange={text => onChange(withScore(filter, field, 'min', text))} />
+      <span aria-hidden="true">–</span>
+      <RangeField label="To" max={100} value={scoreText(filter, field, 'max')} onChange={text => onChange(withScore(filter, field, 'max', text))} />
+      <span className="hand-unit">of 100</span>
+    </div>
+  </fieldset>;
+}
+
+/**
+ * The hand filters in a Sitting's sheet (ADR-0042): Street, Position, Action, and More with Pot faced, Decision Score and
+ * Action Rank Score, which choose which of its Hands show. A score range waits for analysis (`ScoreAnalysisLine`). They describe Hands, so they sit over the Hands they filter; Clear shows while any is set.
+ */
+export function HandFilterBar({ filter, onChange }: { filter: HandFilter; onChange: (filter: HandFilter) => void }) {
+  const labels = handFilterLabels(filter), more = !!(filter.pot || filter.decisionScore || filter.actionRankScore);
+  return <fieldset className="sitting-filters hand-filters" aria-label="Filter Hands">
+    <Popover label={labels.street} active={!!filter.street?.length}>
+      <Checks values={decisionStreets} chosen={filter.street} label={street => streetNames[street]} onToggle={street => onChange(toggledHand(filter, 'street', street))} />
+    </Popover>
+    <Popover label={labels.position} active={!!filter.position?.length}>
+      <Checks values={positions} chosen={filter.position} label={position => position} onToggle={position => onChange(toggledHand(filter, 'position', position))} />
+    </Popover>
+    <Popover label={labels.action} active={!!filter.action?.length}>
+      <Checks values={decisionActionTypes} chosen={filter.action} label={action => actionNames[action]} onToggle={action => onChange(toggledHand(filter, 'action', action))} />
+    </Popover>
+    <Popover label={labels.more} active={more}>
+      <div className="sitting-more hand-more">
+        <fieldset className="sitting-group">
+          <legend>Pot faced</legend>
+          <div className="sitting-range">
+            <RangeField label="From" value={potText(filter, 'min')} onChange={text => onChange(withPot(filter, 'min', text))} />
+            <span aria-hidden="true">–</span>
+            <RangeField label="To" value={potText(filter, 'max')} onChange={text => onChange(withPot(filter, 'max', text))} />
+            <span className="hand-unit">BB</span>
+          </div>
+          <p className="sitting-pop-note">The pot as you faced it at a decision, in big blinds.</p>
+        </fieldset>
+        <ScoreRange field="decisionScore" filter={filter} onChange={onChange} />
+        <ScoreRange field="actionRankScore" filter={filter} onChange={onChange} />
+        <p className="sitting-pop-note">Scored against your Reference Strategy. A score range applies once every decision it covers has been analyzed.</p>
+        {more && <button type="button" className="text-button" onClick={() => { const { pot: _pot, decisionScore: _decision, actionRankScore: _rank, ...rest } = filter; onChange(rest); }}>Clear these</button>}
+      </div>
+    </Popover>
+    {handFilterSize(filter) > 0 && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}
+  </fieldset>;
+}
+
+/** Above the ledger while any hand filter is set, so the Hands column's "3 / 14" reads right with no sheet open. */
+export function HandFilterChip({ filter, onClear }: { filter: HandFilter; onClear: () => void }) {
+  const chip = handFilterChip(filter);
+  if (!chip) return null;
+  return <span className="hand-chip">{chip}<button type="button" className="text-button" aria-label="Clear the hand filters" onClick={onClear}>Clear</button></span>;
+}

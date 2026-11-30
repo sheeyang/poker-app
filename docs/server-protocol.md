@@ -62,17 +62,23 @@ after later changes.
 
 #### Progress on the user channel
 
-A Score Summary request that is pending (an Overall History summary or score-filtered list, or a table's Hand,
+A Score Summary request that is pending (a Sittings summary, the score analysis a Sittings read waits on, or a table's Hand,
 Session or Table History summary) reports how many of the analyses it needs have succeeded, out of all of them, as
 `progress: { succeeded, total }` in every HTTP response ([ADR-0041](adr/0041-add-table-history-replay-and-overall-history.md)).
 Each User's `/api/live` connections also hear it as `{ type: 'progress', progress: [{ resource, requestId, succeeded,
-total }, …] }`, where `resource` is `overall-history-summary`, `overall-history-scored` or `summary` (a table's). The
+total }, …] }`, where `resource` is `sittings-summary`, `sittings-scored` or `summary` (a table's). The
 message carries the latest running count of every request of that User's still pending, and counts only, never a
 result. The first change is sent at once; later changes are coalesced into one message a second, by the server clock. A
-request leaves it when its notice is sent: `overall-history-update` for the Overall History resources, and the
+request leaves it when its notice is sent: `history-analysis-update` (`{ type, resource, requestId, attemptId, status }`) for the Sittings resources, and the
 `analysis-update` of `resource: 'summary'` for a table's, each `complete` or `error`. Only the requesting User's
 connections receive any of it. Progress is never stored: after a reconnect the client reads each request once over
 HTTP. Nothing polls ([ADR-0026](adr/0026-retain-numerical-trainer-analysis-independently-of-gameplay.md)).
+
+A Hand the User was dealt into completing, at any table of theirs, is announced on their connections only, once the Hand is
+readable, as `{ type: 'hand-completed', tableSessionId, mode }` ([ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md)).
+Like every notice it carries no result: the page reads that mode's Sittings (the ledger, an open Sitting's sheet, Find hands)
+again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap, and asks an open Score Summary of
+that mode or table for anew, since a summary is frozen when it is requested. Bots have no User and hear nothing.
 
 An Online Table's address is its Join Link ([ADR-0033](adr/0033-use-the-online-table-address-as-its-join-link.md)):
 the web Trainer's `/online/:tableSessionId`, which shows the table to its Participants and the
@@ -120,7 +126,7 @@ All table paths below start with `/api/table-sessions`:
 | `POST` to the base path | There is no per-User table cap, so a User may own any number of tables; 429 `rate-limited` when the address is over its limit (see [Public hosting safeguards](#public-hosting-safeguards)). Requires `requestId`; accepts optional `mode` (`practice`, the default, or `online`, fixed for the table's life), observable `configuration` overrides, `options` (`actionTimeLimitSeconds` of 15, 30 or 60, and `allowLiveAnalysis`), `bots`, each with `name` and `playingStrategy`, and an Online Table's `tablePassword` (see [Table Password](#table-password)). An Online Table defaults to a 30 second limit and always has one; a Practice Table defaults to none (`null`). Both default to Live Analysis allowed. Creates the table and returns its Table Session ID and safe Participant bindings, without seats. At an Online Table the owner joins unseated, and every Participant name, Bots included, must differ ignoring case (`name-taken`). A table's limit is enforced through Action Deadlines (see [Play timing](#play-timing)). |
 | `GET` to the base path | Returns `{ tables: [{ tableSessionId, mode, left?, closed?, openedAt?, seatCount?, stakes? }] }`: every table the User has a membership at, including those they left. A table the User has left carries `left: true`, and a [Closed Table](#closed-tables) `closed: true` as well. `openedAt` is when the User last opened the table (see above), absent until they have. Each table's size and blinds come with it, so a table the User has left still shows them: `seatCount` and `stakes` (`smallBlind`, `bigBlind`, `ante`). They are omitted only while the stored table cannot be read. The list is built from stored rows and never loads a table, so it says nothing of play: how a Hand stands and the User's stack come only from the Current Table. |
 | `GET /:id` | Returns the committed participant-safe view for the User's own Participant: `mode`, `options`, `viewerParticipantId` and `ownerParticipantId`, application-owned revisions, safe bindings, and the viewing User's current `trainerConfiguration`, beside the table's Allow Live Analysis in `options`. At an Online Table `inspection.adminMode` is always `false`. |
-| `GET /:id/history` | Table History: `{ tableSessionId, viewerParticipantId, mode, seatCount, stakes, left?, closed?, hands }`, every completed Hand oldest first, each with its table-wide `handNumber`, `completedAt` (absent for Hands completed before completion times were recorded), `dealtIn` with names, `viewerDealtIn`, the final `board`, `showdown` and `payouts`. Cards show only where they are the viewer's own or a showdown revealed them. Any User who has ever been a Participant at the table reads it, after leaving and at a Closed Table (see [Table History](#table-history)); anyone else gets 404 `not-found`. Reading never loads the table. |
+| `GET /:id/history` | Table History: `{ tableSessionId, viewerParticipantId, mode, seatCount, stakes, left?, closed?, hands }`, every completed Hand oldest first, each with its table-wide `handNumber`, `completedAt`, `dealtIn` with names, `viewerDealtIn`, the final `board`, `showdown` and `payouts`, and, in a Hand the viewer was dealt into, `viewerNet`: their net result in chips (payouts and uncalled bets returned, less every chip they put in; below zero when they lost). Cards show only where they are the viewer's own or a showdown revealed them. Any User who has ever been a Participant at the table reads it, after leaving and at a Closed Table (see [Table History](#table-history)); anyone else gets 404 `not-found`. Reading never loads the table. |
 | `GET /:id/history/:handId` | One completed Hand's Replay Steps ([ADR-0041](adr/0041-add-table-history-replay-and-overall-history.md)), under the same access as the list: `{ tableSessionId, mode, viewerParticipantId, handId, hand, configuration, participants, steps }`. `hand` is the Hand's list row and `participants` names everyone seated in it, and says whether each is a Bot; every step's actor is one of them. Each step is `{ kind, state, transition, viewerDecisionId? }`: `kind` is `decision` (the table as that decision opened, any actor's, with legal actions only for the viewer's own), `street` (after each street reveal, every all-in runout street included) or `result`. `state` shows only the viewer's own hole cards before the result; a showdown's reveals appear at the result only. `transition` is what the step presents: the decision taken at the step before (`acted`), and the `deal`, `street`, `showdown` and `payout` in the shapes of Presentation Phase inputs. `viewerDecisionId` marks the viewer's own decisions. A Hand that is not complete, or not at the table, is 404 `hand-not-found`. Reading never loads the table. |
 | `POST /:id/seat-participant` | Requires `requestId`, `expectedPokerRevision`, a bound `participantId`, and a one-based `seat`; optional `buyIn` defaults to the configured amount. Buy-in limits are inclusive. |
 | `POST /:id/set-sitting-out`, `/stand-up-participant`, `/leave-table` | `/leave-table` is refused with 403 `unavailable-at-practice-tables` at a Practice Table, which its player never leaves; Stand Up and Sitting Out work there. Each requires `requestId`, `expectedPokerRevision` and a `participantId` (and `sittingOut` for the first). A player may name only their own Participant. Between Hands they apply at once. During a Hand they are recorded to apply after it and answer `{ ok, ..., afterHand: true }`, see [After-Hand requests](#after-hand-requests). `leave-table` stands the Participant up first if seated, then ends their membership: a place is freed, and the table stays in their saved list, marked `left`. When the Table Owner's Leave Table takes effect, ownership passes or the table closes in the same transition, see [Ownership](#ownership). Naming a Bot is 400 `participant-not-player`. A response without `afterHand` means the change has been applied. |
@@ -161,63 +167,57 @@ allowed to make that request:
 At a Practice Table the owner is the only player, so neither applies there. Acting
 for a Bot remains the definitive rejection 403 `actor-not-authorized`.
 
-### Overall History
+### Sittings
 
-`GET /api/overall-history` is User-scoped, not table-scoped ([ADR-0041](adr/0041-add-table-history-replay-and-overall-history.md)).
-It answers `{ filter, total, offset, decisions }`: every decision the User made in a Hand they were dealt into, at
-every table they have ever been a Participant at (Practice Tables, tables they left, Closed Tables), newest Hand first
-(Hands without a completion time last), decisions in the order they were made. The tables come from the membership
-index in any status, and each is read through the same rule as Table History, so the list loads no table and shows no
-decision of anyone else's. 401 for a stranger to the service; a User with no tables gets an empty list.
+`GET /api/sittings?mode=practice|online&limit&offset` is User-scoped and one mode's ([ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md)).
+It answers `{ mode, total, offset, sittings, tableSessionIds }`. A Sitting is the User's continuous run of completed Hands
+they were dealt into at one table, split wherever 30 minutes or more pass between two consecutive ones; Hands played
+while they had left or sat out are in none, and leaving and rejoining does not split one. Every table of the mode the
+User has ever been a Participant at counts, a table they left and a Closed Table included. Each Sitting is
+`{ tableSessionId, mode, seatCount, stakes, number, startedAt, endedAt, handCount, net, latest }`: its `number` at its
+table (oldest 1), the completion times of its first and last Hands, how many Hands it has (those without a decision of
+the User's included), the User's `net` result over them in chips (the sum of each Hand's `viewerNet`), and whether it is
+the table's `latest`. They come newest first (latest `endedAt`), paged by `limit` (1–50, default 10) and `offset`.
+`tableSessionIds` names every table of the mode with a Sitting, whatever the page, so a table missing from it has no
+Hands yet. A saved table whose record can't be restored adds none (the saved-tables list shows it unreadable). A
+missing or unknown `mode` is 400 `invalid-mode`; a stranger gets 401. Reading never loads a table.
 
-The query holds the filter in the one flat encoding the browser's address uses (`historyFilterParams` /
-`decodeHistoryFilter` in contracts), plus `limit` (1–200, default 50) and `offset`. Unknown values are dropped and `filter`
-echoes what was applied:
+#### Sitting filters and Hands
+
+The Sittings reads take the Sitting filters and the hand filters in one flat encoding, the one the browser's address uses
+(`historyFilterParams` / `decodeHistoryFilter` in contracts), and `mode` as a query parameter of its own. Unknown values are
+dropped:
 
 | Parameter | Meaning |
 | --- | --- |
-| `street`, `position`, `action`, `mode` | Comma-separated values; a decision passes when it has any of them. Positions are BTN, SB, BB, UTG, UTG+1, UTG+2, LJ, HJ, CO and (heads-up) BTN/SB. |
-| `completedFrom`, `completedTo` | Server milliseconds, inclusive. A Hand with no completion time passes neither side, so it is excluded whenever either is set. |
-| `potMin`, `potMax` | Pot in big blinds as the actor faced it before deciding: every chip committed to the Hand so far, antes, blinds and current-street wagers included. Inclusive. |
+| `tables` | Sitting filter: comma-separated Table Session IDs a Sitting must be at. |
+| `windowFrom`, `windowTo` | Sitting filter, Played: server milliseconds, inclusive; a Sitting is admitted when any part of it, from its first Hand's completion to its last, falls inside. |
+| `result` | Sitting filter: `won` (net above zero) or `lost` (below); a Sitting that broke even is admitted by neither. |
+| `street`, `position`, `action` | Hand filters: comma-separated values; a decision passes when it has any of them. Positions are BTN, SB, BB, UTG, UTG+1, UTG+2, LJ, HJ, CO and (heads-up) BTN/SB. |
+| `potMin`, `potMax` | Hand filter: pot in big blinds as the actor faced it before deciding: every chip committed to the Hand so far, antes, blinds and current-street wagers included. Inclusive. |
+| `decisionScoreMin`/`decisionScoreMax`, `actionRankScoreMin`/`actionRankScoreMax` | Hand filters: score ranges on a 0 to 1 scale, inclusive; see [Score ranges](#score-ranges). |
 
-Each decision carries the table (`tableSessionId`, `mode`, `seatCount`, `stakes`), the Hand (`handId`, `handNumber`,
-`completedAt?`), `decisionId`, the facts the filters read (`street`, `position`, `action`, `pot`, `potBigBlinds`) and the
-viewer's own `holeCards` and the `board` as it was. A listed decision opens at `step=decision-N` of its Hand's Replay.
-Position is derived in Research from the dealt-in Participants and the button; the browser receives the label.
+`GET /api/table-sessions/:id/sittings/:number/hands?limit&offset` lists one Sitting's Hands ([ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md)): `{ sitting, total, offset, hands, scoreAnalysis? }`, the most recently completed first, paged by `limit` (1–50, default 50). The Sitting is named by its table and its number there; whoever was ever a Participant at the table reads their own, and any other table or Sitting is 404 `not-found`. The hand filters choose which Hands are listed: a Hand passes when its Position passes and, if any decision-level filter is set, at least one of the User's decisions in it passes them all. Each Hand carries `handId`, `handNumber`, `completedAt`, `position`, the viewer's own `holeCards` and the `board`, `net` in chips and its `decisions` (each opens at `step=decision-N` of its Hand's Replay).
 
-#### Overall History Score Summaries
+`GET /api/sittings/hands?mode&limit&offset` is Find hands: the Hands the hand filters admit in every Sitting the ledger lists under the Sitting filters, newest first, as `{ mode, listedSittings, total, sittings, offset, groups, scoreAnalysis? }` with `groups` placing them under their Sittings. A page counts Hands, not Sittings. A missing or unknown `mode` is 400 `invalid-mode`. The ledger answers the same filters with each Sitting's `matchingHandCount`.
 
-`POST /api/overall-history/summaries` `{ filter?, breakdown? }` asks for a Score Summary over the decisions the list
-gives for `filter` (the same flat encoding, as an object of strings), under the User's Reference Strategy at request
-time. `breakdown` is one of `street`, `position`, `action` (the action type taken) or `mode`. Anything else is 400
-`invalid-summary-request`. It answers at once with `OverallHistorySummary { ok, requestId, attemptId, filter,
-breakdown?, referenceStrategy, summary, buckets? }`. `summary` covers the whole set; with a breakdown, `buckets` holds one
-`{ value, summary }` per value the set has, in declared order. Each is an ordinary Score Summary over its own frozen
-set: `{ status, decisionCount, progress: { succeeded, total } }` plus `averages` when `complete` or `error` when one of
-its analyses failed (Error takes precedence over Analyzing; never a partial mean; `empty`, with no score, for no
-decisions). Like every summary, the request is transient.
+Every Sittings read is the User's own, loads no table and shows no decision of anyone else's; a table whose saved record can't be restored adds no Sitting.
 
-The body may also carry `strategy`, a complete supported Strategy (otherwise 400 `unsupported-strategy`), to summarize the
-same set under it instead of the User's Reference Strategy (side-by-side comparison). Each Strategy is its own request,
-with its own `requestId`, progress, Error and Retry; they share the frozen decisions and the cached analyses, and none
-reads or changes the User's Trainer Configuration. `POST /:id/session-summaries` and `POST /:id/hand-summaries` take the
-same optional `strategy` for a table's own summaries (Table History compares those).
+#### Score ranges
 
-Every analysis a summary needs is the User's `history-analysis`: matching cached analyses and stored results are
-reused, and the rest are submitted under the per-User bound of 8 outstanding jobs, which holds back the remainder
-without a capacity error. `GET /api/overall-history/summaries/:requestId` reads its state and progress; the web app reads
-it again on its notices and reconnects, never on a timer (see [Progress on the user channel](#progress-on-the-user-channel)). `POST /api/overall-history/summaries/:requestId/retry` (empty body)
-asks again for every failed analysis and starts a new `attemptId`. Both answer 404 to any other User and 401 to a
-stranger. A result is accepted only while every table its decisions come from still accepts its Participant's results
-(the same check each table's own results pass); reading the tables loads none of them.
+A Decision Score or Action Rank Score range is decided only by analysis, under the User's Reference Strategy. A Sittings read holding one first answers under the other filters alone, reporting a `scoreAnalysis` (`{ requestId, attemptId, referenceStrategy, status, progress, error? }`): `pending` (Analyzing, with how many of the analyses of the decisions the other filters admit have succeeded), `error` (an analysis failed; it stays until a Retry succeeds) or `complete`, after which the read answers under the range too. Nothing is narrowed by score before every analysis has succeeded. The analyses are the User's `history-analysis`: matching cached analyses and stored results are reused, and the rest are submitted under the per-User bound of 8 outstanding jobs. Reading the same set again follows the same request, so reading again never starts another or loses its count; a different set (a Hand completed since, another filter) is another request. Its count travels on the user channel as `sittings-scored`, with its completion or failure notice, after which the client reads again. `POST /api/sittings/score-analyses/:requestId/retry` (empty body) asks again only for the failed analyses and starts a new `attemptId`; 404 to another User, 401 to a stranger.
 
-#### Overall History score filters
+#### Sittings Score Summaries
 
-A Decision Score or Action Rank Score range (`decisionScoreMin`/`decisionScoreMax`, `actionRankScoreMin`/`actionRankScoreMax`, on a 0 to 1 scale, inclusive) is part of the filter encoding but is decided only by analysis. `GET /api/overall-history` therefore answers 400 `score-filter-needs-analysis` for a filter holding one.
+`POST /api/sittings/summaries` `{ mode, filter?, breakdown?, strategy? }` asks for a Score Summary over the User's decisions in the Sittings of `mode` that the Sitting filters of `filter` (the flat encoding, as an object of strings) admit, narrowed by its hand filters, under the User's Reference Strategy at request time: Summarize all. Summarize this Sitting is the same request with `tables` set to the Sitting's table and `windowFrom`/`windowTo` to its span. `breakdown` is one of `street`, `position`, `action` (the action type taken) or `table`; anything else, an unknown key or a missing `mode` is 400 `invalid-summary-request`. It answers at once with `SittingsSummary { ok, requestId, attemptId, mode, filter, breakdown?, referenceStrategy, summary, buckets?, decisions? }`. `summary` covers the whole set; with a breakdown, `buckets` holds one `{ value, summary }` per value the set has, in declared order (a table's value is its Table Session ID). Each is an ordinary Score Summary over its own frozen set: `{ status, decisionCount, progress: { succeeded, total } }` plus `averages` when `complete` or `error` when one of its analyses failed (Error takes precedence over Analyzing; never a partial mean; `empty`, with no score, for no decisions). Once the whole set's summary is complete, `decisions` lists every decision it covers with its `decisionScore` and `actionRankScore`. Like every summary, the request is transient.
 
-A summary request keeps its score ranges (its echoed `filter` holds them). Every summary in it (the whole set and each bucket, under the request's Strategy) needs the analyses of the decisions the non-score restrictions admit, and `progress` counts those. It stays `pending` (Analyzing) or `error` until every one of them has succeeded. Then the ranges decide which decisions it covers: it is `complete` with the mean over those, or `empty` when none fall in the ranges. Until then `decisionCount` is absent, so a count is never shown that the ranges have not decided.
+A summary keeps its score ranges: every summary in it needs the analyses of the decisions the non-score restrictions admit, and `progress` counts those. It stays `pending` or `error` until every one has succeeded; then the ranges decide which decisions it covers, and `decisionCount` is absent until then.
 
-`POST /api/overall-history/scored` `{ filter, strategy? }` (a filter with at least one score range, else 400 `invalid-scored-request`) freezes the decisions the non-score restrictions admit, under the User's Reference Strategy or the complete supported `strategy` named (else 400 `unsupported-strategy`; the Trainer Configuration is never read or changed for it), and asks for each one's analysis as `history-analysis` (cached and stored results reused, under the per-User bound). It answers at once with `ScoredOverallHistory { ok, requestId, attemptId, filter, referenceStrategy, progress: { succeeded, total } }` and a `status`: `pending` (Analyzing), `error` (an analysis failed; it stays until a Retry succeeds) or `complete` with `total`, `offset` and the page of `decisions` the ranges admit, in the list's order. Nothing is listed before every analysis has succeeded. `GET /api/overall-history/scored/:requestId?limit&offset` reads it (the web app reads it after each notice, never on a timer); `POST …/:requestId/retry` (empty body) asks again only for the failed analyses and starts a new `attemptId`. 404 to another User, 401 to a stranger. Transient, like a summary.
+The body may also carry `strategy`, a complete supported Strategy (otherwise 400 `unsupported-strategy`), to summarize the same set under it instead of the User's Reference Strategy (side-by-side comparison). Each Strategy is its own request, with its own `requestId`, progress, Error and Retry; they share the frozen decisions and the cached analyses, and none reads or changes the User's Trainer Configuration. `POST /:id/session-summaries` and `POST /:id/hand-summaries` take the same optional `strategy` for a table's own summaries (Table History compares those).
+
+Every analysis a summary needs is the User's `history-analysis`, under the same per-User bound. `GET /api/sittings/summaries/:requestId` reads its state and progress; the web app reads it again on its notices (resource `sittings-summary`) and reconnects, never on a timer (see [Progress on the user channel](#progress-on-the-user-channel)). `POST /api/sittings/summaries/:requestId/retry` (empty body) asks again for every failed analysis and starts a new `attemptId`. Both answer 404 to any other User and 401 to a stranger. A result is accepted only while every table its decisions come from still accepts its Participant's results (the same check each table's own results pass); reading the tables loads none of them.
+
+The Overall History endpoints under `/api/overall-history` that [ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md) replaced no longer exist: each answers 404.
 
 ### Table History
 

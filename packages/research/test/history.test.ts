@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import type { ConcreteAction, DecisionFacts, ObservableCashGameState, ObservableHandReplay, ObservableHistoryEntry, ObservableParticipant, OverallHistoryDecision, ReplayStep } from '@poker/contracts';
+import type { ConcreteAction, DecisionFacts, ObservableCashGameState, ObservableHandReplay, ObservableHistoryEntry, ObservableParticipant, HistoryDecision, ReplayStep } from '@poker/contracts';
 import {
-  admittedByScores, filteredDecisions, historyBreakdownValue, inListOrder, matchesHistoryFilter, matchesScoreFilter, newestFirst, ownDecisionIds, ownDecisions,
+  filteredDecisions, historyBreakdownValue, inListOrder, matchesHistoryFilter, matchesScoreFilter, ownDecisionIds, ownDecisions,
   scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, type CompletedHand, type HistoryViewer,
 } from '../src/index.js';
 
@@ -34,9 +34,9 @@ const hand1: CompletedHand = {
     result: state({ status: 'completed-hand', handId: 'hand-1', board: ['2c', '7h', 'Jd'], participants: [participant('bot', 3, { folded: true, contribution: 30 }), participant('viewer', 1, { holeCards: viewerHoleCards, contribution: 70 }), participant('opp', 2, { folded: true, contribution: 5 })], payouts: [{ participantId: 'viewer', amount: 105 }] }),
   },
 };
-/** Hand 2, completed before completion times were recorded: the button moves to `opp`; `viewer` in the big blind checks to a showdown that reveals `opp`'s cards. */
+/** Hand 2: the button moves to `opp`; `viewer` in the big blind checks to a showdown that reveals `opp`'s cards. */
 const hand2: CompletedHand = {
-  handNumber: 2,
+  handNumber: 2, completedAt: 2_000,
   entry: {
     handId: 'hand-2', description: 'Hand 2',
     decisions: [
@@ -52,25 +52,28 @@ const viewer: HistoryViewer = {
   names: new Map([['viewer', 'Mia'], ['opp', 'Olu'], ['bot', 'Bot 1']]), bots: new Set(['bot']),
 };
 
-test('a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board and the payouts', () => {
+test("a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board, the payouts and the viewer's net result", () => {
   const [first, second] = tableHistoryHands([hand1, hand2], viewer);
   expect(first).toEqual({
     handId: 'hand-1', handNumber: 1, completedAt: 1_000,
     dealtIn: [{ participantId: 'viewer', name: 'Mia', holeCards: ['As', 'Kd'] }, { participantId: 'opp', name: 'Olu' }, { participantId: 'bot', name: 'Bot 1' }],
     viewerDealtIn: true, board: ['2c', '7h', 'Jd'], showdown: false, payouts: [{ participantId: 'viewer', amount: 105 }],
+    // In for 70 and won the pot of 105.
+    viewerNet: 35,
   });
-  // A showdown reveals the cards it showed in its own Hand's result; an undated Hand has no completion time at all.
+  // A showdown reveals the cards it showed in its own Hand's result.
   expect(second).toEqual({
-    handId: 'hand-2', handNumber: 2,
+    handId: 'hand-2', handNumber: 2, completedAt: 2_000,
     dealtIn: [{ participantId: 'viewer', name: 'Mia', holeCards: ['As', 'Kd'] }, { participantId: 'opp', name: 'Olu', holeCards: ['9c', '9d'] }, { participantId: 'bot', name: 'Bot 1' }],
     viewerDealtIn: true, board: ['2c', '7h', 'Jd', 'Qs', '3h'], showdown: true, payouts: [{ participantId: 'opp', amount: 25 }],
+    // In for the big blind, 10, and lost the showdown.
+    viewerNet: -10,
   });
-  expect(second).not.toHaveProperty('completedAt');
 });
 
 test('a viewer who was not dealt in sees the row as not theirs, a Participant not dealt in is not listed, and a missing name shows none', () => {
-  const sitting = { ...hand1, entry: { ...hand1.entry, result: { ...hand1.entry.result, participants: [...hand1.entry.result.participants, { participantId: 'late', seat: 4, stack: 1_000, sittingOut: false }] } } };
-  const [row] = tableHistoryHands([sitting], { ...viewer, participantId: 'late', names: new Map([['viewer', 'Mia']]) });
+  const withLateArrival = { ...hand1, entry: { ...hand1.entry, result: { ...hand1.entry.result, participants: [...hand1.entry.result.participants, { participantId: 'late', seat: 4, stack: 1_000, sittingOut: false }] } } };
+  const [row] = tableHistoryHands([withLateArrival], { ...viewer, participantId: 'late', names: new Map([['viewer', 'Mia']]) });
   expect(row!.viewerDealtIn).toBe(false);
   expect(row!.dealtIn.map(participant => [participant.participantId, participant.name])).toEqual([['viewer', 'Mia'], ['opp', ''], ['bot', '']]);
 });
@@ -117,14 +120,13 @@ test("the viewer's own decisions are theirs alone, in decision order, with the f
   const decisions = ownDecisions([hand1, hand2], viewer);
   expect(decisions.map(listed => listed.decisionId)).toEqual(['hand-1/decision-1', 'hand-1/decision-5', 'hand-2/decision-3']);
   expect(decisions[0]).toEqual({
-    tableSessionId: 'table-a', mode: 'practice', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
+    tableSessionId: 'table-a', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
     handId: 'hand-1', handNumber: 1, completedAt: 1_000, decisionId: 'hand-1/decision-1', action: { type: 'raise', raiseTo: 30 },
     holeCards: ['As', 'Kd'], board: [], street: 'preflop', position: 'BTN', pot: 15, potBigBlinds: 1.5,
   });
   // The pot as faced counts every chip committed so far, the current street's included; the board is as it was then.
   expect(decisions[1]).toMatchObject({ street: 'flop', position: 'BTN', pot: 65, potBigBlinds: 6.5, board: ['2c', '7h', 'Jd'] });
-  expect(decisions[2]).toMatchObject({ handNumber: 2, street: 'preflop', position: 'BB', pot: 25, potBigBlinds: 2.5 });
-  expect(decisions[2]).not.toHaveProperty('completedAt');
+  expect(decisions[2]).toMatchObject({ handNumber: 2, completedAt: 2_000, street: 'preflop', position: 'BB', pot: 25, potBigBlinds: 2.5 });
   // A viewer who made no decision has none, and nobody else's decision is ever listed as theirs.
   expect(ownDecisions([hand1, hand2], { ...viewer, participantId: 'watcher' })).toEqual([]);
   expect(ownDecisions([hand1, hand2], { ...viewer, participantId: 'opp' }).map(listed => listed.decisionId)).toEqual(['hand-1/decision-2', 'hand-2/decision-1']);
@@ -142,26 +144,25 @@ test("a table-scoped Score Summary covers the viewer's own decisions in one Hand
 });
 
 /** A listed decision with only what ordering, filtering and bucketing read. */
-const listed = (decisionId: string, extra: Partial<OverallHistoryDecision>): OverallHistoryDecision => ({
-  tableSessionId: 'table-a', mode: 'practice', seatCount: 6, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 }, handId: 'hand-1', handNumber: 1,
+const listed = (decisionId: string, extra: Partial<HistoryDecision>): HistoryDecision => ({
+  tableSessionId: 'table-a', seatCount: 6, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 }, handId: 'hand-1', handNumber: 1, completedAt: 100,
   decisionId, action: { type: 'check' }, holeCards: [], board: [], street: 'preflop', position: 'BTN', pot: 15, potBigBlinds: 1.5, ...extra,
 });
 
-test('Overall History lists the most recently completed Hand first, undated Hands last, then by table and Hand number, decisions in the order made', () => {
+test('decisions are listed with the most recently completed Hand first, then by table and Hand number, in the order made', () => {
   const decisions = [
     listed('a-1', { handNumber: 1, completedAt: 100 }), listed('a-2', { handNumber: 1, completedAt: 100 }),
-    listed('a-3', { handNumber: 2 }), listed('a-4', { handNumber: 3, completedAt: 300 }),
-    listed('b-1', { tableSessionId: 'table-b', handNumber: 7, completedAt: 100 }), listed('b-2', { tableSessionId: 'table-b', handNumber: 8 }),
+    listed('a-3', { handNumber: 2, completedAt: 200 }), listed('a-4', { handNumber: 3, completedAt: 300 }),
+    listed('b-1', { tableSessionId: 'table-b', handNumber: 7, completedAt: 100 }), listed('b-2', { tableSessionId: 'table-b', handNumber: 8, completedAt: 300 }),
   ];
-  const expected = ['a-4', 'a-1', 'a-2', 'b-1', 'a-3', 'b-2'];
-  expect(newestFirst(decisions).map(decision => decision.decisionId)).toEqual(expected);
-  // A set of decisions, each with what was frozen for it, keeps the same order.
+  const expected = ['a-4', 'b-2', 'a-3', 'a-1', 'a-2', 'b-1'];
+  // Each decision, with what was frozen for it, is placed in that order.
   expect(inListOrder(decisions.map(decision => ({ decision, input: decision.decisionId.toUpperCase() }))).map(studied => studied.input)).toEqual(expected.map(id => id.toUpperCase()));
 });
 
-const facts = (override: Partial<DecisionFacts> = {}): DecisionFacts => ({ street: 'flop', position: 'CO', action: { type: 'raise', raiseTo: 60 }, mode: 'practice', completedAt: 1_000, potBigBlinds: 4.5, ...override });
+const facts = (override: Partial<DecisionFacts> = {}): DecisionFacts => ({ street: 'flop', position: 'CO', action: { type: 'raise', raiseTo: 60 }, completedAt: 1_000, potBigBlinds: 4.5, ...override });
 
-test('each restriction narrows a decision on its own recorded facts, and a date restriction excludes an undated Hand', () => {
+test('each restriction narrows a decision on its own recorded facts', () => {
   expect(matchesHistoryFilter({}, facts())).toBe(true);
   expect(matchesHistoryFilter({ street: ['flop'] }, facts())).toBe(true);
   expect(matchesHistoryFilter({ street: ['turn', 'river'] }, facts())).toBe(false);
@@ -169,14 +170,6 @@ test('each restriction narrows a decision on its own recorded facts, and a date 
   expect(matchesHistoryFilter({ position: ['BB'] }, facts())).toBe(false);
   expect(matchesHistoryFilter({ action: ['bet', 'raise'] }, facts())).toBe(true);
   expect(matchesHistoryFilter({ action: ['call'] }, facts())).toBe(false);
-  expect(matchesHistoryFilter({ mode: ['online'] }, facts())).toBe(false);
-  expect(matchesHistoryFilter({ completed: { min: 1_000, max: 1_000 } }, facts())).toBe(true);
-  expect(matchesHistoryFilter({ completed: { min: 1_001 } }, facts())).toBe(false);
-  expect(matchesHistoryFilter({ completed: { max: 999 } }, facts())).toBe(false);
-  const undated = facts({ completedAt: undefined });
-  expect(matchesHistoryFilter({ completed: { min: 0 } }, undated)).toBe(false);
-  expect(matchesHistoryFilter({ completed: { max: 9e15 } }, undated)).toBe(false);
-  expect(matchesHistoryFilter({ street: ['flop'] }, undated)).toBe(true);
   expect(matchesHistoryFilter({ pot: { min: 4.5, max: 4.5 } }, facts())).toBe(true);
   expect(matchesHistoryFilter({ pot: { min: 4.6 } }, facts())).toBe(false);
   expect(matchesHistoryFilter({ street: ['flop'], pot: { max: 4 } }, facts())).toBe(false);
@@ -188,9 +181,7 @@ test("filtering the viewer's own decisions keeps those every non-score restricti
   const decisions = ownDecisions([hand1, hand2], viewer);
   expect(filteredDecisions(decisions, { street: ['preflop'] }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-1', 'hand-2/decision-3']);
   expect(filteredDecisions(decisions, { position: ['BB'] }).map(decision => decision.decisionId)).toEqual(['hand-2/decision-3']);
-  expect(filteredDecisions(decisions, { completed: { min: 0 } }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-1', 'hand-1/decision-5']);
   expect(filteredDecisions(decisions, { pot: { min: 2, max: 7 } }).map(decision => decision.decisionId)).toEqual(['hand-1/decision-5', 'hand-2/decision-3']);
-  expect(filteredDecisions(decisions, { mode: ['online'] })).toEqual([]);
 });
 
 test('score ranges admit scores inclusively; a filter with none admits every finished analysis', () => {
@@ -206,33 +197,24 @@ test('score ranges admit scores inclusively; a filter with none admits every fin
   expect(scoreAdmission({})).toBeUndefined();
 });
 
-test('of a finished set, the score ranges admit the members whose scores pass, in order; a member without scores is never admitted', () => {
-  const scores = [{ decisionScore: 0.9, actionRankScore: 1 }, { decisionScore: 0.1, actionRankScore: 0 }, undefined, { decisionScore: 0.5, actionRankScore: 0.5 }];
-  expect(admittedByScores({ decisionScore: { min: 0.5 } }, ['a', 'b', 'c', 'd'], scores)).toEqual(['a', 'd']);
-  expect(admittedByScores({}, ['a', 'b', 'c', 'd'], scores)).toEqual(['a', 'b', 'd']);
-  expect(admittedByScores({ actionRankScore: { max: 0.2 } }, [], [])).toEqual([]);
-});
-
-test('a breakdown puts each decision in the bucket of its street, Position, action type or table mode', () => {
+test('a breakdown puts each decision in the bucket of its street, Position or action type', () => {
   expect(historyBreakdownValue('street', facts())).toBe('flop');
   expect(historyBreakdownValue('position', facts())).toBe('CO');
   expect(historyBreakdownValue('action', facts())).toBe('raise');
-  expect(historyBreakdownValue('mode', facts({ mode: 'online' }))).toBe('online');
 });
 
 test("a summary's sets hold every decision's frozen input in the list's order, and with a breakdown one set per value the decisions have, in declared order", () => {
   const studied = [
     { decision: listed('a', { handNumber: 1, completedAt: 100, street: 'river', action: { type: 'bet', betTo: 20 } }), input: 'A' },
     { decision: listed('b', { handNumber: 2, completedAt: 200, street: 'preflop' }), input: 'B' },
-    { decision: listed('c', { handNumber: 3, completedAt: 300, street: 'river', mode: 'online' }), input: 'C' },
-    { decision: listed('d', { handNumber: 4, street: 'flop', action: { type: 'fold' } }), input: 'D' },
+    { decision: listed('c', { handNumber: 3, completedAt: 300, street: 'river' }), input: 'C' },
+    { decision: listed('d', { handNumber: 4, completedAt: 50, street: 'flop', action: { type: 'fold' } }), input: 'D' },
   ];
   const whole = summarySets(studied);
   expect(whole).toEqual({ members: ['C', 'B', 'A', 'D'] });
   expect(whole).not.toHaveProperty('buckets');
   expect(summarySets(studied, 'street')).toEqual({ members: ['C', 'B', 'A', 'D'], buckets: [{ value: 'preflop', members: ['B'] }, { value: 'flop', members: ['D'] }, { value: 'river', members: ['C', 'A'] }] });
   expect(summarySets(studied, 'action').buckets).toEqual([{ value: 'fold', members: ['D'] }, { value: 'check', members: ['C', 'B'] }, { value: 'bet', members: ['A'] }]);
-  expect(summarySets(studied, 'mode').buckets).toEqual([{ value: 'practice', members: ['B', 'A', 'D'] }, { value: 'online', members: ['C'] }]);
   expect(summarySets(studied, 'position').buckets).toEqual([{ value: 'BTN', members: ['C', 'B', 'A', 'D'] }]);
   // An empty set has no members and, under any breakdown, no buckets.
   expect(summarySets([], 'street')).toEqual({ members: [], buckets: [] });

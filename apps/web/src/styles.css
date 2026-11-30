@@ -1055,7 +1055,6 @@ fieldset.composer-field { display: block; }
 .ledger-live { color: #c3d4c7; }
 .ledger-live b { color: var(--gold); font-weight: 600; }
 .ledger-ante { color: var(--muted); }
-.ledger-opened { color: var(--muted); white-space: nowrap; }
 .ledger-row > .ledger-action { text-align: right; color: var(--gold); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .ledger-action > span { margin-right: 6px; }
 .ledger-action > svg { vertical-align: -3px; transition: transform 150ms; }
@@ -1065,6 +1064,177 @@ fieldset.composer-field { display: block; }
 .ledger-history:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 .ledger-history:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .ledger-history svg { margin-right: 6px; vertical-align: -3px; }
+/*
+ * The ledger of Sittings (ADR-0042): one row a Sitting, the same rows as the saved tables were. Its columns are fixed, so
+ * a long Played span trails off instead of running into Hands. The result is a figure like any other: no colour or
+ * weight says whether it went up or down.
+ */
+.sittings-ledger { table-layout: fixed; }
+.sittings-table-col { width: 21%; }
+.sittings-blinds-col { width: 10%; }
+.sittings-status-col { width: 19%; }
+.sittings-played-col { width: 17%; }
+.sittings-number-col { width: 7.5%; }
+.sittings-action-col { width: 18%; }
+.sittings-ledger thead .sittings-number-col, .ledger-row > .sittings-number { text-align: right; }
+.sittings-ledger .ledger-row > * { overflow-wrap: anywhere; }
+.sittings-ledger .ledger-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.sittings-name { font-weight: 600; }
+.sittings-number-label { color: var(--muted); font-size: .84rem; font-weight: 400; white-space: nowrap; }
+.ledger-row > .sittings-played { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+.sittings-span, .is-unplayed .sittings-played { color: var(--muted); }
+.ledger-row > .sittings-hands { color: var(--muted); }
+.ledger-row > .sittings-result { font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
+/* An earlier Sitting opens the same table, and says so only while its row is pointed at or focused. */
+.ledger-action.is-quiet > :not(.ledger-history) { opacity: 0; transition: opacity 150ms; }
+.ledger-row:hover > .ledger-action.is-quiet > *, .ledger-row:focus-within > .ledger-action.is-quiet > * { opacity: 1; }
+/* The Hands button, where the Table History link sat: it lights while its Sitting is open in the sheet, and the row it belongs to is raised. */
+.sittings-hands { background: none; border: 0; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.sittings-hands.is-on { color: var(--gold); }
+.ledger-row.is-picked { background: var(--raised); }
+/* The hand filters (#140): each row counts its matching Hands, "3 / 14", and a Sitting with none is dimmed, not hidden. */
+.sittings-hands-of { font-size: .8rem; opacity: .8; }
+.ledger-row.is-no-match > * { opacity: .42; transition: opacity 150ms; }
+.ledger-row.is-no-match:hover > *, .ledger-row.is-no-match:focus-within > * { opacity: .85; }
+.hand-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 4px 2px 12px; border: 1px dashed var(--control-line); border-radius: 999px; color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.hand-chip .text-button { min-height: 0; padding: 3px 8px; font-size: .82rem; }
+.sittings-more { display: flex; justify-content: center; padding-top: 22px; }
+.sittings-more .small-button { gap: 10px; }
+
+/* The Sitting filters above the ledger: Table, Played and Result, and the count line they drive. */
+.sitting-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
+.sitting-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; }
+.sitting-pop { position: relative; }
+.sitting-pop-trigger { min-height: 36px; padding: 6px 10px 6px 12px; gap: 8px; font-size: .88rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
+.sitting-pop-trigger.is-active { border-color: var(--gold); color: var(--gold); background: #26352b; }
+.sitting-caret { display: inline-flex; transform: rotate(90deg); transition: transform 160ms cubic-bezier(.16, 1, .3, 1); }
+.sitting-pop-trigger[aria-expanded="true"] .sitting-caret { transform: rotate(-90deg); }
+.sitting-pop-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 220px; max-width: min(340px, calc(100vw - 40px)); padding: 6px; background: var(--raised); border: 1px solid var(--control-line); border-radius: 10px; box-shadow: 0 14px 30px rgb(0 0 0 / .45); transform-origin: top left; animation: sitting-grow 170ms cubic-bezier(.16, 1, .3, 1); }
+@keyframes sitting-grow { from { opacity: 0; transform: scale(.94); } }
+.sitting-checks { list-style: none; margin: 0; padding: 0; }
+.sitting-check { flex-direction: row; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; font-weight: 500; font-size: .9rem; color: var(--text); cursor: pointer; }
+.sitting-check:hover { background: var(--control-hover); }
+.sitting-more { padding: 8px 6px; width: min(340px, calc(100vw - 40px)); }
+.sitting-group { display: grid; gap: 10px; border: 0; margin: 0; min-width: 0; }
+.sitting-group legend { font-size: .84rem; font-weight: 600; color: #c1cfc3; margin-bottom: 8px; padding: 0; }
+.sitting-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.sitting-seg button { min-height: 34px; padding: 4px 12px; font-size: .86rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
+.sitting-seg button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: #26352b; }
+.sitting-range { display: flex; align-items: end; gap: 8px; }
+.sitting-range label { display: grid; gap: 4px; flex: 1; min-width: 0; font-size: .76rem; color: var(--muted); font-weight: 500; }
+.sitting-range input { width: 100%; min-height: 36px; padding: 6px 10px; color-scheme: dark; }
+.sitting-range > span[aria-hidden] { padding-bottom: 8px; color: var(--muted); }
+.sitting-pop-note { margin: 0; padding: 4px 10px 6px; font-size: .8rem; color: var(--muted); }
+.sitting-group .sitting-pop-note { padding: 0; }
+.sitting-count { margin: 0; color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.sitting-count strong { color: var(--text); font-weight: 600; }
+.sitting-no-match { margin-top: 0; }
+.sitting-no-match p { margin: 0; color: var(--muted); }
+
+/*
+ * A Sitting's sheet (ADR-0042, prototype B3a): a column beside the ledger, which stays whole, written as a ledger of its
+ * own: one row a Hand, its cards and decisions in one cell, its result a figure like any other. Beside the ledger it
+ * sticks to the height of the scrolling area; on a phone it fills that area, with "All Sittings" back.
+ */
+.sittings-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr) min(540px, 44vw); }
+.sittings-layout.has-sheet .tables-page { padding-inline: 28px; }
+.shell-scroller:has(.sittings-layout.has-sheet) { container-type: size; }
+.has-sheet .sittings-blinds-col, .has-sheet .ledger-row > .sittings-blinds, .has-sheet .sittings-span { display: none; }
+.has-sheet .sittings-table-col { width: 28%; }
+.has-sheet .sittings-action-col { width: 21%; }
+.sitting-sheet { position: sticky; top: 0; height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-left: 1px solid var(--line); background: #18231f; }
+.sitting-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(24px); } }
+.sheet-head { position: relative; display: grid; gap: 14px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+.sheet-head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-right: 40px; font-size: 1.3rem; letter-spacing: -.015em; }
+.sheet-head h2:focus { outline: none; }
+.sheet-number { color: var(--muted); font-size: .84rem; font-weight: 400; letter-spacing: 0; }
+.sheet-back { display: none; justify-self: start; gap: 6px; }
+.sheet-flip { display: inline-flex; transform: rotate(180deg); }
+.sheet-close { position: absolute; top: 14px; right: 14px; color: var(--muted); }
+.sheet-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.sheet-facts dt { margin-bottom: 2px; color: var(--muted); font-size: .74rem; font-weight: 600; }
+.sheet-facts dd { margin: 0; font-size: .9rem; }
+.sheet-strong { font-weight: 600; }
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.sheet-actions .button-link { gap: 8px; text-decoration: none; }
+.sheet-hands { width: 100%; }
+.sheet-hands thead th { padding: 10px 12px; }
+.sheet-hands thead th:first-child, .sheet-hand > th { padding-left: 24px; }
+.sheet-hands thead th:last-child, .sheet-hand > td:last-child { padding-right: 24px; }
+.sheet-hands thead th.sheet-result-col { text-align: right; }
+.sheet-hand { position: relative; border-bottom: 1px solid var(--line); transition: background-color 150ms; }
+.sheet-hand:hover, .sheet-hand:has(.sheet-hand-open:focus-visible) { background: var(--surface); }
+.sheet-hand > * { padding: 11px 12px; text-align: left; vertical-align: top; font-size: .88rem; font-weight: 400; }
+.sheet-hand > th { width: 30%; }
+.sheet-hand-id { display: grid; gap: 2px; }
+.sheet-hand-id > span { color: var(--muted); font-size: .8rem; }
+.sheet-hand-open { color: var(--text); font-weight: 600; text-decoration: none; }
+.sheet-hand-open::after { content: ""; position: absolute; inset: 0; }
+.sheet-hand-open:focus-visible { outline: none; }
+.sheet-hand:has(.sheet-hand-open:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.sheet-hand > .sheet-result { text-align: right; font-weight: 600; white-space: nowrap; }
+.sheet-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
+.sheet-hole, .sheet-board { display: inline-flex; gap: 3px; }
+.sheet-hole { padding-right: 8px; border-right: 1px solid var(--line); }
+.sheet-board-card { display: inline-flex; transition: filter 160ms cubic-bezier(.16, 1, .3, 1); }
+.sheet-board-card.is-to-come { filter: brightness(.38); }
+.sheet-no-board { color: var(--muted); font-size: .82rem; }
+.sheet-decisions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 0 -5px; padding: 0; list-style: none; }
+.sheet-decision { position: relative; z-index: 1; display: inline-block; padding: 2px 5px; border-radius: 4px; color: var(--text); font-size: .86rem; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color 150ms, color 150ms; }
+.sheet-decision:hover { background: var(--raised); color: var(--gold-hover); }
+.sheet-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+/* A decision's Decision Score, once a Score Summary covering it has finished: small brass figures beside its text. */
+.sheet-decision-score { margin-left: 6px; color: var(--gold); font-size: .78rem; font-weight: 600; }
+.sheet-decision abbr { color: var(--muted); font-size: .76rem; text-decoration: none; }
+.sheet-no-decision { color: var(--muted); font-size: .84rem; font-style: italic; }
+.sheet-more { padding: 10px 24px 24px; }
+.sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+.sheet-note { display: grid; justify-items: start; gap: 14px; padding: 26px 24px; color: var(--muted); font-size: .9rem; }
+.sheet-problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 24px; }
+/* The hand filters over the Hands they filter, the sheet's own count, and the note that they carry between Sittings. */
+.sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+.sheet-tools .sitting-pop:nth-child(n + 3) .sitting-pop-menu { left: auto; right: 0; transform-origin: top right; }
+.sheet-count { margin: 0; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.sheet-filter-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .78rem; }
+fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
+.hand-more { display: grid; gap: 14px; }
+.hand-more > .text-button { justify-self: start; }
+.hand-unit { padding-bottom: 9px; color: var(--muted); font-size: .8rem; }
+.sheet-decision.is-dimmed { opacity: .42; }
+.sheet-decision.is-dimmed:hover, .sheet-decision.is-dimmed:focus-visible { opacity: 1; }
+/* A score range that has not applied yet: a brass count over a fine brass rule, or the warm Error notice with Retry. */
+.score-wait { display: grid; gap: 6px; flex-basis: 100%; margin: 0 0 12px; max-width: 640px; }
+.sheet-tools .score-wait { margin: 0; }
+.score-wait p { margin: 0; color: var(--muted); font-size: .8rem; }
+.score-wait strong { margin-right: 6px; color: var(--gold); font-size: .86rem; font-weight: 600; }
+.score-wait progress { appearance: none; width: 100%; height: 3px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
+.score-wait progress::-webkit-progress-bar { background: var(--line); }
+.score-wait progress::-webkit-progress-value { background: var(--gold); transition: inline-size 300ms cubic-bezier(.16,1,.3,1); }
+.score-wait progress::-moz-progress-bar { background: var(--gold); }
+.score-wait.is-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.score-wait.is-error p { color: inherit; }
+.score-wait.is-error strong { color: #f6dcc8; }
+.score-wait.is-error button { flex: none; margin-top: 0; }
+@media (max-width: 720px) {
+  .sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
+  .shell-scroller:has(.sittings-layout.has-sheet) { container-type: normal; }
+  .sitting-sheet { position: absolute; inset: 0; z-index: 40; height: auto; border-left: 0; }
+  .sheet-back { display: inline-flex; }
+  .sheet-close { display: none; }
+  .sheet-head { padding: 14px 16px 16px; }
+  .sheet-head h2 { padding-right: 0; }
+  .sheet-hands, .sheet-hands tbody { display: block; }
+  .sheet-hands thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sheet-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 16px; }
+  .sheet-hand > * { width: auto !important; padding: 0 !important; }
+  .sheet-hand > td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .sheet-hand > .sheet-result { grid-column: 2; grid-row: 1; }
+  .sheet-hand-id { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+  .sheet-more, .sheet-problem { margin-inline: 16px; padding-inline: 0; }
+  .sheet-tools { padding: 12px 16px; }
+}
 .seat-glyph-felt { fill: var(--felt); stroke: #51826a; stroke-width: 1; }
 .seat-glyph-seat { fill: #7d9686; }
 .seat-glyph-viewer { fill: var(--gold); }
@@ -1107,12 +1277,19 @@ fieldset.composer-field { display: block; }
   .ledger-row > th, .ledger-row > td { grid-column: 1; }
   .ledger-row > td:nth-child(2), .ledger-row > td:nth-child(3), .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
   .ledger-row > td:nth-child(2) { color: var(--muted); }
-  .ledger-row > .ledger-opened::before { content: "Opened "; }
   .ledger-row > .ledger-action { grid-column: 2; grid-row: 1 / span 4; align-self: center; }
   .ledger-action > span { display: none; }
   .ledger-row > .ledger-action { display: flex; align-items: center; }
   .ledger-history { display: inline-flex; align-items: center; min-height: 36px; margin-right: 12px; padding: 6px 10px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); }
   .ledger-history:hover { background: var(--control-hover); text-decoration: none; }
+  /* A Sitting's row on a phone: blinds, status and Played under the name; the result and the way in on the right. */
+  .sittings-ledger .ledger-row > td:nth-child(2), .sittings-ledger .ledger-row > td:nth-child(3), .sittings-ledger .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
+  .sittings-ledger .ledger-row > td:nth-child(3):empty { display: none; }
+  .ledger-row > .sittings-hands, .is-unplayed > .sittings-number { display: none; }
+  .ledger-row > .sittings-result { grid-column: 2; grid-row: 1; align-self: center; text-align: right; }
+  .sittings-ledger .ledger-row > .ledger-action { grid-row: 2 / span 3; justify-content: flex-end; }
+  .sittings-ledger .is-unplayed > .ledger-action { grid-row: 1 / span 4; }
+  .sittings-ledger .ledger-row > .ledger-action.is-quiet > :not(.ledger-history) { display: none; }
   .address-missing { padding-top: 56px; }
 }
 
@@ -1464,95 +1641,16 @@ a.text-button:hover { text-decoration: underline; text-underline-offset: 4px; }
   /* Full width under the full-width dock. */
   .replay-analysis { margin: 0 calc(-1 * var(--gutter)); padding: 16px var(--gutter) 18px; border-width: 0 0 1px; border-radius: 0; }
 }
-/* ==========================================================================
-   Overall History: the User's own decisions across every table they can
-   read. A filter panel above a ledger of decisions; each row is one link,
-   to its Replay Step. Same cardroom language as Table History: brass for
-   what is chosen, dashed rules for what is only a label.
-   ========================================================================== */
-.overall-history-page { max-width: 1120px; }
-.overall-history-filters { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-bottom: 20px; }
-.overall-history-filters-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px 24px; padding: 18px 20px 20px; border-top: 1px solid var(--line); }
-.overall-history-filters-head { display: flex; align-items: center; gap: 12px 16px; padding: 8px 12px 8px 8px; min-height: 52px; color: var(--muted); font-size: .9rem; }
-.overall-history-filters-head p { margin-left: auto; }
-.overall-history-filters-head .overall-history-clear { margin-left: 0; }
-.overall-history-toggle { background: transparent; border-color: transparent; padding: 5px 10px; min-height: 40px; color: var(--text); }
-.overall-history-toggle:hover { background: var(--control-hover); border-color: var(--control-line); }
-.overall-history-count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--gold); color: var(--primary-text, #243025); font-size: .76rem; line-height: 20px; text-align: center; }
-.overall-history-toggle-chevron { display: inline-flex; transition: rotate 150ms cubic-bezier(.16,1,.3,1); }
-.overall-history-toggle[aria-expanded="true"] .overall-history-toggle-chevron { rotate: 90deg; }
-.overall-history-group { grid-column: span 6; gap: 8px; align-content: start; }
-.overall-history-group legend { padding: 0; margin-bottom: 8px; color: #c1cfc3; font-size: .86rem; font-weight: 600; }
-.overall-history-group:nth-child(1) { grid-column: span 5; }
-.overall-history-group:nth-child(2) { grid-column: span 7; }
-.overall-history-group:nth-child(3) { grid-column: span 4; }
-.overall-history-group:nth-child(4) { grid-column: span 8; }
-.overall-history-group.overall-history-range { grid-column: span 6; }
-.overall-history-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.overall-history-chip { min-height: 36px; padding: 5px 13px; border-radius: 8px; background: var(--field); border-color: var(--control-line); color: #c7d2c5; font-size: .88rem; font-weight: 500; font-variant-numeric: tabular-nums; }
-.overall-history-chip:hover { background: #22302a; border-color: #6c8070; }
-.overall-history-chip[aria-pressed="true"] { background: #2b382c; border-color: var(--gold); color: var(--gold); font-weight: 600; }
-.overall-history-chip:focus-visible { outline-offset: 2px; }
-.overall-history-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 360px; }
-.overall-history-group.overall-history-scores { grid-column: span 12; }
-.overall-history-scores .overall-history-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 720px; }
-.overall-history-analyzing { display: grid; gap: 8px; padding: 16px 0; max-width: 560px; }
-.overall-history-analyzing strong { color: var(--gold); font-size: .95rem; }
-.overall-history-analyzing progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
-.overall-history-analyzing progress::-webkit-progress-bar { background: var(--line); }
-.overall-history-analyzing progress::-webkit-progress-value { background: var(--gold); transition: inline-size 300ms cubic-bezier(.16,1,.3,1); }
-.overall-history-analyzing progress::-moz-progress-bar { background: var(--gold); }
-.overall-history-field { gap: 6px; font-weight: 500; color: var(--muted); }
-.overall-history-input { position: relative; display: block; }
-.overall-history-input input { padding-right: 38px; }
-.overall-history-input input[type="date"] { padding-right: 12px; color-scheme: dark; }
-.overall-history-input > span { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--muted); font-size: .78rem; font-weight: 600; pointer-events: none; }
-.overall-history-hint { max-width: 40ch; color: var(--muted); font-size: .8rem; line-height: 1.5; }
-.overall-history-filters-head strong { color: var(--text); font-weight: 600; }
-.overall-history-clear { min-height: 36px; padding: 5px 14px; font-size: .86rem; background: transparent; color: var(--gold); text-decoration: none; display: inline-flex; align-items: center; border: 1px solid var(--control-line); border-radius: 8px; font-weight: 600; }
-.overall-history-clear:hover { background: var(--control-hover); border-color: var(--gold); color: var(--gold-hover); }
-.overall-history-list { margin-bottom: 20px; }
-.overall-history-item { border-bottom: 1px solid var(--line); }
-.overall-history-item:last-child { border-bottom: 0; }
-.overall-history-list { border-bottom: 1px solid var(--line); }
-.overall-history-row { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1fr) 20px; align-items: center; gap: 12px 24px; padding: 14px 12px; color: inherit; text-decoration: none; transition: background-color 150ms; }
-a.overall-history-row:hover { background: var(--surface); }
-a.overall-history-row:focus-visible { outline-offset: -3px; }
-.overall-history-hand, .overall-history-decision { display: grid; gap: 2px; min-width: 0; }
-.overall-history-hand strong { font-size: 1.02rem; font-weight: 600; }
-.overall-history-table, .overall-history-time { color: var(--muted); font-size: .82rem; }
-.overall-history-cards { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px; min-height: 41px; }
-.overall-history-hole, .overall-history-board { display: inline-flex; gap: 4px; align-items: center; }
-.overall-history-hole { padding-right: 20px; border-right: 1px solid var(--line); }
-.overall-history-situation { display: flex; flex-wrap: wrap; gap: 6px; }
-.overall-history-decision strong { font-weight: 600; font-size: .95rem; }
-.overall-history-decision span { color: var(--muted); font-size: .82rem; }
-.overall-history-open { color: var(--gold); display: inline-flex; transition: translate 150ms cubic-bezier(.16,1,.3,1); }
-a.overall-history-row:hover .overall-history-open { translate: 2px 0; }
-a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hover); }
-.overall-history-row-skeleton { grid-template-columns: 1fr 1fr 1fr; min-height: 70px; }
-.overall-history-more { display: flex; justify-content: center; margin-bottom: 28px; }
-.overall-history-page .ledger-empty { flex-wrap: wrap; }
-.overall-history-page .ledger-empty > div { flex: 1; min-width: 200px; }
-.overall-history-page[aria-busy] , .overall-history-list[aria-busy] { opacity: .7; transition: opacity 150ms; }
-@media (max-width: 860px) {
-  .overall-history-filters-grid { grid-template-columns: 1fr; gap: 16px; padding: 16px; }
-  .overall-history-group, .overall-history-group:nth-child(n), .overall-history-group.overall-history-range { grid-column: 1 / -1; }
-  .overall-history-fields, .overall-history-scores .overall-history-fields { max-width: none; }
-  .overall-history-scores .overall-history-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .overall-history-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "hand decision" "cards cards" "situation open"; gap: 10px 12px; padding: 14px 4px; }
-  .overall-history-hand { grid-area: hand; }
-  .overall-history-decision { grid-area: decision; text-align: right; }
-  .overall-history-cards { grid-area: cards; }
-  .overall-history-situation { grid-area: situation; }
-  .overall-history-open { grid-area: open; justify-self: end; }
-  .overall-history-row-skeleton { grid-template-columns: 1fr; grid-template-areas: none; }
-}
+/* The Score Summary's breakdown chips: brass for the one chosen. */
+.summary-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.summary-chip { min-height: 36px; padding: 5px 13px; border-radius: 8px; background: var(--field); border-color: var(--control-line); color: #c7d2c5; font-size: .88rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.summary-chip:hover { background: #22302a; border-color: #6c8070; }
+.summary-chip[aria-pressed="true"] { background: #2b382c; border-color: var(--gold); color: var(--gold); font-weight: 600; }
+.summary-chip:focus-visible { outline-offset: 2px; }
 @media (max-width: 650px) {
-  .overall-history-chip { min-height: 40px; }
-  .overall-history-clear { min-height: 40px; }
+  .summary-chip { min-height: 40px; }
 }
-/* Overall History's Score Summary: one bordered surface between the filters
+/* The Score Summary: one bordered surface between the filters
    and the ledger. The mean Decision Score is the largest figure; progress is a
    count with a fine brass rule; a breakdown is a ruled table, one row a bucket. */
 .history-summary { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 18px 20px 20px; margin-bottom: 20px; }
@@ -1565,6 +1663,11 @@ a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hov
 .history-summary-breakdown legend { padding: 0; margin-bottom: 8px; color: #c1cfc3; font-size: .86rem; font-weight: 600; }
 .history-summary-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-ask p { max-width: 52ch; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+/* The Practice and Online pages' Score Summaries: Summarize all between the filters and the ledger, and Summarize
+   this Sitting under the sheet's head, drawn flush with the sheet rather than as a card. */
+.sittings-summary-controls { display: flex; align-items: flex-start; gap: 12px; }
+.sittings-summary-close { min-width: 34px; min-height: 34px; padding: 6px; margin: -4px -6px 0 0; color: var(--muted); }
+.sittings-summary.is-sitting .history-summary { margin: 0; border-width: 0 0 1px; border-radius: 0; background: #17221d; padding: 14px 16px; }
 .history-summary-ask .primary { min-height: 42px; padding-inline: 18px; }
 .history-summary-means { display: grid; grid-template-columns: max-content max-content 1fr; grid-template-rows: auto auto; align-items: end; gap: 6px 40px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-mean { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: end; min-width: 0; }
@@ -1609,7 +1712,7 @@ a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hov
   .history-summary-table thead th { font-size: .74rem; }
 }
 
-/* Side-by-side Score Summaries: one column per Strategy, the Reference Strategy first, in Overall History and Table History. */
+/* Side-by-side Score Summaries: one column per Strategy, the Reference Strategy first, in the Sittings and Table History. */
 .summary-compare { margin-top: 16px; }
 .history-summary-columns { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
 .history-summary-column { container-type: inline-size; min-width: 0; padding-top: 4px; }
@@ -1632,4 +1735,26 @@ a.overall-history-row:hover .overall-history-hand strong { color: var(--gold-hov
   .history-summary-column .history-summary-table { font-size: .84rem; }
   .history-summary-column .history-summary-table th, .history-summary-column .history-summary-table td { padding: 8px 6px; }
   .history-summary-column .history-summary-table th:first-child { padding-left: 0; }
+}
+
+/*
+ * Find hands (ADR-0042, prototype B3a): the same sheet beside the ledger, its Hands grouped under the Sitting each was
+ * played in. A group's header opens that Sitting; the Sitting's sheet has "Found hands" back. Result is neutral.
+ */
+.sittings-tools { display: contents; }
+.sittings-find.is-on { border-color: var(--gold); color: var(--gold); }
+.sheet-note-line { margin: 0; color: var(--muted); font-size: .84rem; }
+.sheet-found { justify-self: start; gap: 6px; }
+.sheet-count strong { color: var(--text); font-weight: 600; }
+.found-group > th { padding: 18px 24px 8px; text-align: left; font-weight: 400; background: var(--surface); border-bottom: 1px solid var(--line); }
+.found-sitting { display: inline-flex; align-items: baseline; gap: 8px; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.found-sitting svg { align-self: center; color: var(--muted); transition: transform 150ms, color 150ms; }
+.found-sitting:hover { background: none; color: var(--gold-hover); }
+.found-sitting:hover svg { color: var(--gold); transform: translateX(2px); }
+.found-sitting:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+.found-meta { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; }
+@media (max-width: 720px) {
+  .found-group > th { padding: 14px 16px 8px; }
+  .found-hands > tbody { display: block; }
+  .found-group { display: block; }
 }

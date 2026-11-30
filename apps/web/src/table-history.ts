@@ -10,8 +10,8 @@ export interface HandRow {
   readonly handNumber: number;
   /** "Hand 37": the table-wide number, the same for every viewer. */
   readonly label: string;
-  /** When it completed; absent for a Hand completed before completion times were recorded. */
-  readonly completed: string | undefined;
+  /** When it completed. */
+  readonly completed: string;
   /** Everyone dealt in, the viewer as "You"; cards only where the viewer may see them, and none while the Hand is concealed. */
   readonly participants: readonly { readonly participantId: string; readonly name: string; readonly cards: readonly Card[] | undefined }[];
   /**
@@ -28,9 +28,9 @@ export interface HandRow {
   readonly dealtIn: boolean;
 }
 
-/** "Nov 22, 2:05 PM" in the viewer's zone (or `zone`); nothing for a Hand without a completion time. */
-export function completedLabel(at: number | undefined, zone?: string): string | undefined {
-  return at === undefined ? undefined : new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) }).format(at);
+/** "Nov 22, 2:05 PM" in the viewer's zone (or `zone`). */
+export function completedLabel(at: number, zone?: string): string {
+  return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) }).format(at);
 }
 
 /** "You won 70 · Rex won 70": each winner's share of the payouts, named by `nameOf`. */

@@ -1,10 +1,9 @@
-import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
+import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, Street, TableSessionId } from './index.js';
 
 /**
- * Overall History (ADR-0041): the User's own decisions across every table they can read. The filter below is the
- * declared set a request names, kept as data so every operation that takes a "filtered set" shares it: the list, and
- * the Score Summaries and breakdowns built over it (#109–#111). Its one flat encoding (`historyFilterParams`) is used
- * by the browser's address and by the HTTP query alike.
+ * The History filter (ADR-0041, ADR-0042): the declared set of the User's own decisions, Hands and Sittings a request
+ * names, kept as data so every Sittings read, Score Summary and score analysis shares it. Its one flat encoding
+ * (`historyFilterParams`) is used by the browser's address and by the HTTP query alike.
  */
 
 /** A dealt-in Participant's place in a Hand (GLOSSARY: Position). Heads-up, the button posts the small blind: BTN/SB. */
@@ -13,37 +12,44 @@ export type Position = typeof positions[number];
 export const decisionStreets: readonly Street[] = ['preflop', 'flop', 'turn', 'river'];
 export const decisionActionTypes = ['fold', 'check', 'call', 'bet', 'raise'] as const;
 export type DecisionActionType = typeof decisionActionTypes[number];
-export const historyModes: readonly TableMode[] = ['practice', 'online'];
 
 /** An inclusive range; either end may be open. */
 export interface NumberRange { readonly min?: number; readonly max?: number }
 /**
  * The non-score filters. Every field is a restriction that applies when present; a choice field lists the values it
- * admits. `completed` is in server milliseconds and excludes Hands that carry no completion time whenever it is set.
+ * admits.
  * `pot` is in big blinds, as the decision's actor faced it: every chip committed to the Hand so far, wagers on the
  * current street included. The score ranges are on a 0 to 1 scale, under the Strategy the request names: a decision's
- * Decision Score and Action Rank Score. They are not recorded facts, so only an analysis can decide them; the list and
- * the summaries of the non-score set ignore them. Matching decisions against a filter is Research's (ADR-0021).
+ * Decision Score and Action Rank Score. They are not recorded facts, so only an analysis can decide them; the recorded-fact
+ * filters ignore them. Matching decisions against a filter is Research's (ADR-0021).
  */
 export interface HistoryFilter {
   readonly street?: readonly Street[];
   readonly position?: readonly Position[];
   readonly action?: readonly DecisionActionType[];
-  readonly mode?: readonly TableMode[];
-  readonly completed?: NumberRange;
   readonly pot?: NumberRange;
   readonly decisionScore?: NumberRange;
   readonly actionRankScore?: NumberRange;
+  /** Sitting filter (ADR-0042), the Table dimension: the Table Sessions a Sitting must be at. */
+  readonly tables?: readonly TableSessionId[];
+  /**
+   * Sitting filter, Played: a Sitting is admitted when any part of it, from its first Hand's completion to its last,
+   * falls inside this range of server milliseconds (edges included). The browser turns the User's own calendar days into it.
+   */
+  readonly window?: NumberRange;
+  /** Sitting filter, Result: Won is a net above zero, Lost below it; a Sitting that broke even is admitted by neither. */
+  readonly result?: SittingResult;
 }
+export const sittingResults = ['won', 'lost'] as const;
+export type SittingResult = typeof sittingResults[number];
 
 /** The recorded facts a non-score filter reads. */
 export interface DecisionFacts {
   readonly street: Street;
   readonly position: Position;
   readonly action: ConcreteAction;
-  readonly mode: TableMode;
-  /** Absent for a Hand completed before completion times were recorded. */
-  readonly completedAt?: number;
+  /** Server time the decision's Hand completed. */
+  readonly completedAt: number;
   readonly potBigBlinds: number;
 }
 
@@ -51,21 +57,24 @@ const choiceDimensions = [
   { field: 'street', param: 'street', values: decisionStreets },
   { field: 'position', param: 'position', values: positions },
   { field: 'action', param: 'action', values: decisionActionTypes },
-  { field: 'mode', param: 'mode', values: historyModes },
 ] as const;
 const rangeDimensions = [
-  { field: 'completed', min: 'completedFrom', max: 'completedTo', integer: true },
+  { field: 'window', min: 'windowFrom', max: 'windowTo', integer: true },
   { field: 'pot', min: 'potMin', max: 'potMax', integer: false },
   { field: 'decisionScore', min: 'decisionScoreMin', max: 'decisionScoreMax', integer: false },
   { field: 'actionRankScore', min: 'actionRankScoreMin', max: 'actionRankScoreMax', integer: false },
 ] as const;
+/** Table Session IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
+const tableIdPattern = /^[^,\s]{1,100}$/;
 /** Every address and query parameter a filter uses, in encoding order. */
-export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), ...rangeDimensions.flatMap(d => [d.min, d.max])];
+export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), 'tables', 'result', ...rangeDimensions.flatMap(d => [d.min, d.max])];
 
 const numberOf = (value: unknown, integer: boolean): number | undefined => {
   const number = typeof value === 'number' ? value : typeof value === 'string' && /^-?[0-9]+(?:\.[0-9]+)?$/.test(value) ? Number(value) : Number.NaN;
   return Number.isFinite(number) && number >= 0 && (!integer || Number.isInteger(number)) ? number : undefined;
 };
+
+const listOf = (raw: unknown): string[] => Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? raw.split(',') : raw === undefined || raw === null ? [] : [String(raw)];
 
 /**
  * The filter a set of search parameters (a browser address or an HTTP query) declares, normalized: unknown values
@@ -76,10 +85,14 @@ export function decodeHistoryFilter(params: Readonly<Record<string, unknown>>): 
   const filter: { -readonly [K in keyof HistoryFilter]: HistoryFilter[K] } = {};
   for (const { field, param, values } of choiceDimensions) {
     const raw = params[param];
-    const wanted = new Set(Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? raw.split(',') : raw === undefined || raw === null ? [] : [String(raw)]);
+    const wanted = new Set(listOf(raw));
     const chosen = (values as readonly string[]).filter(value => wanted.has(value));
     if (chosen.length) (filter as Record<string, unknown>)[field] = chosen;
   }
+  const tables = listOf(params.tables).filter(id => tableIdPattern.test(id));
+  if (tables.length) filter.tables = [...new Set(tables)];
+  const result = sittingResults.find(value => value === params.result);
+  if (result) filter.result = result;
   for (const { field, min, max, integer } of rangeDimensions) {
     let low = numberOf(params[min], integer), high = numberOf(params[max], integer);
     if (low !== undefined && high !== undefined && low > high) [low, high] = [high, low];
@@ -91,6 +104,8 @@ export function decodeHistoryFilter(params: Readonly<Record<string, unknown>>): 
 export function historyFilterParams(filter: HistoryFilter): Record<string, string> {
   const params: Record<string, string> = {};
   for (const { field, param } of choiceDimensions) { const chosen = filter[field] as readonly string[] | undefined; if (chosen?.length) params[param] = chosen.join(','); }
+  if (filter.tables?.length) params.tables = filter.tables.join(',');
+  if (filter.result) params.result = filter.result;
   for (const { field, min, max } of rangeDimensions) {
     const range = filter[field];
     if (range?.min !== undefined) params[min] = String(range.min);
@@ -101,18 +116,17 @@ export function historyFilterParams(filter: HistoryFilter): Record<string, strin
 /** The filter in canonical form: what decoding its own encoding gives. Two filters that admit the same decisions by declaration are equal. */
 export const normalizeHistoryFilter = (filter: HistoryFilter): HistoryFilter => decodeHistoryFilter(historyFilterParams(filter));
 /** How many dimensions a filter restricts. */
-export const historyFilterSize = (filter: HistoryFilter): number => choiceDimensions.filter(d => filter[d.field]?.length).length + rangeDimensions.filter(d => filter[d.field]).length;
+export const historyFilterSize = (filter: HistoryFilter): number => choiceDimensions.filter(d => filter[d.field]?.length).length + (filter.tables?.length ? 1 : 0) + (filter.result ? 1 : 0) + rangeDimensions.filter(d => filter[d.field]).length;
 
 const scoreFields = ['decisionScore', 'actionRankScore'] as const;
 /** Whether the filter restricts either score, so that only a finished analysis can say what it admits. */
 export const hasScoreFilter = (filter: HistoryFilter): boolean => scoreFields.some(field => filter[field] !== undefined);
 
 /**
- * One of the viewer's own decisions as Overall History lists it: from a Hand they were dealt into, at any table they
- * can read. It carries the facts the filters use and what the list shows; opening it is `step=decision-N` of its Hand's
- * Replay (`decisionStep`).
+ * One of the viewer's own decisions: from a Hand they were dealt into, at a table they can read. It carries the facts the
+ * filters use; opening it is `step=decision-N` of its Hand's Replay (`decisionStep`).
  */
-export interface OverallHistoryDecision extends DecisionFacts {
+export interface HistoryDecision extends DecisionFacts {
   readonly tableSessionId: TableSessionId;
   readonly seatCount: number;
   readonly stakes: Stakes;
@@ -126,26 +140,8 @@ export interface OverallHistoryDecision extends DecisionFacts {
   /** The pot as faced, in chips; `potBigBlinds` is the same in big blinds. */
   readonly pot: ChipAmount;
 }
-/** The User-scoped list: the decisions passing `filter` (as normalized), newest Hand first, a page of them. */
-export interface OverallHistory {
-  readonly filter: HistoryFilter;
-  /** How many decisions pass the filter, over every page. */
-  readonly total: number;
-  readonly offset: number;
-  readonly decisions: readonly OverallHistoryDecision[];
-}
 /** The Replay Step address of a decision: `decision-N`, from a `hand-M/decision-N` Decision ID. */
 export const decisionStep = (decisionId: DecisionId): string => decisionId.slice(decisionId.indexOf('/') + 1);
-
-/**
- * The dimensions a Score Summary over Overall History can be broken down by, one at a time (ADR-0041): street,
- * Position, the action taken (its type) and table mode. Each bucket is one value of the dimension.
- */
-export const historyBreakdowns = ['street', 'position', 'action', 'mode'] as const;
-export type HistoryBreakdown = typeof historyBreakdowns[number];
-export const isHistoryBreakdown = (value: unknown): value is HistoryBreakdown => (historyBreakdowns as readonly unknown[]).includes(value);
-/** Every value a breakdown can have a bucket for, in declared order. */
-export const historyBreakdownValues: Readonly<Record<HistoryBreakdown, readonly string[]>> = { street: decisionStreets, position: positions, action: decisionActionTypes, mode: historyModes };
 
 /** How far a summary has got: how many of the analyses it needs have succeeded, out of all of them. */
 export interface HistorySummaryProgress { readonly succeeded: number; readonly total: number }
@@ -161,43 +157,3 @@ export type HistoryScoreSummary = { readonly decisionCount?: number; readonly pr
   | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
 );
 export interface HistorySummaryBucket { readonly value: string; readonly summary: HistoryScoreSummary }
-/**
- * `POST /api/overall-history/summaries`: a Score Summary over the decisions `filter` declares (its flat encoding,
- * `historyFilterParams`), score ranges included, optionally broken down by one dimension and under a named Strategy.
- */
-export interface OverallHistorySummaryRequest { readonly filter?: Readonly<Record<string, string>>; readonly breakdown?: HistoryBreakdown; readonly strategy?: StrategyDescriptor }
-/**
- * A transient Overall History summary request: the whole filtered set's summary and, with a breakdown, one ordinary
- * summary per bucket, for the values the set has, in declared order. Each analysis it needs runs as `history-analysis`.
- * `attemptId` changes when a Retry starts.
- */
-export interface OverallHistorySummary {
-  readonly ok: true;
-  readonly requestId: string;
-  readonly attemptId: string;
-  readonly filter: HistoryFilter;
-  readonly breakdown?: HistoryBreakdown;
-  readonly referenceStrategy: StrategyDescriptor;
-  readonly summary: HistoryScoreSummary;
-  readonly buckets?: readonly HistorySummaryBucket[];
-}
-
-/**
- * `POST /api/overall-history/scored`: the decisions `filter` declares, score ranges included, under the User's Reference
- * Strategy or the supported `strategy` named. A score range is decided by analysis, so nothing is listed until every analysis of the non-score set has
- * succeeded: Analyzing (`pending`) reports how many have, Error stays until a Retry succeeds, and a partial list is never
- * returned. `GET` (and the page of a complete one) takes `limit` and `offset`, as the plain list does.
- */
-export type ScoredOverallHistory = {
-  readonly ok: true;
-  readonly requestId: string;
-  readonly attemptId: string;
-  readonly filter: HistoryFilter;
-  readonly referenceStrategy: StrategyDescriptor;
-  /** How many decisions the non-score restrictions admit, each needing an analysis. */
-  readonly progress: HistorySummaryProgress;
-} & (
-  | { readonly status: 'pending' }
-  | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
-  | { readonly status: 'complete'; readonly total: number; readonly offset: number; readonly decisions: readonly OverallHistoryDecision[] }
-);
