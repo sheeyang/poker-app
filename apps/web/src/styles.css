@@ -1078,8 +1078,9 @@ fieldset.composer-field { display: block; }
 .sittings-action-col { width: 18%; }
 .sittings-ledger thead .sittings-number-col, .ledger-row > .sittings-number { text-align: right; }
 .sittings-ledger .ledger-row > * { overflow-wrap: anywhere; }
-.sittings-ledger .ledger-open { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
-.sittings-name { font-weight: 600; }
+/* The table's name and "Sitting n" stay on one line, as the saved tables' single name did; a long name trails off. */
+.sittings-ledger .ledger-open { display: inline-flex; min-width: 0; max-width: 100%; align-items: baseline; column-gap: 10px; }
+.sittings-name { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .sittings-number-label { color: var(--muted); font-size: .84rem; font-weight: 400; white-space: nowrap; }
 .ledger-row > .sittings-played { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
 .sittings-span, .is-unplayed .sittings-played { color: var(--muted); }
@@ -1089,8 +1090,10 @@ fieldset.composer-field { display: block; }
 .ledger-action.is-quiet > :not(.ledger-history) { opacity: 0; transition: opacity 150ms; }
 .ledger-row:hover > .ledger-action.is-quiet > *, .ledger-row:focus-within > .ledger-action.is-quiet > * { opacity: 1; }
 /* The Hands button, where the Table History link sat: it lights while its Sitting is open in the sheet, and the row it belongs to is raised. */
-.sittings-hands { background: none; border: 0; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
-.sittings-hands.is-on { color: var(--gold); }
+/* The Hands button looks like the History link it replaced, not like a button: no box, no minimum height. */
+.sittings-hands-button { min-height: 0; gap: 0; border: 0; background: none; font-size: .82rem; }
+.sittings-hands-button:hover, .sittings-hands-button:active { background: none; }
+.sittings-hands-button.is-on { color: var(--gold); }
 .ledger-row.is-picked { background: var(--raised); }
 /* The hand filters (#140): each row counts its matching Hands, "3 / 14", and a Sitting with none is dimmed, not hidden. */
 .sittings-hands-of { font-size: .8rem; opacity: .8; }

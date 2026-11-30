@@ -75,7 +75,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const showSheet = (change: (previous: SheetSearch) => SheetSearch) => void navigate({ to: mode === 'online' ? '/online' : '/practice', search: (previous: Record<string, unknown>) => change(previous as SheetSearch) });
   const showSitting = (sitting: SittingRef | undefined, fromFind = false) => showSheet(previous => withSitting(previous, sitting, fromFind));
   // Closing gives the keyboard back to the button that opened the sheet: Hands on its row, or Find hands.
-  const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands.is-on, .sittings-find.is-on'); showSitting(undefined); opener?.focus(); };
+  const closeSitting = () => { const opener = document.querySelector<HTMLElement>('.sittings-hands-button.is-on, .sittings-find.is-on'); showSitting(undefined); opener?.focus(); };
   const toggleFind = () => finding ? closeSitting() : showSheet(withFindHands);
   // The Score Summaries (ADR-0042): which are open, each one's breakdown and the compared Strategies live in the address too.
   const summaries = useMemo(() => summaryOfSearch(search), [search]);
@@ -187,7 +187,7 @@ function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; r
   </tr>;
   const played = `${row.played.day}, ${row.played.span}`;
   // Where today's saved-tables row had its Table History link: Hands opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
-  const hands = <button type="button" className={`ledger-history sittings-hands${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Hands: ${name}, ${row.sitting}, ${blinds} blinds`}
+  const hands = <button type="button" className={`ledger-history sittings-hands-button${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Hands: ${name}, ${row.sitting}, ${blinds} blinds`}
     onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="cards" size={15} /><span>Hands</span></button>;
   // Under the hand filters: "3 / 14", the total quieter; a Sitting with no matching Hand is dimmed, not hidden.
   const [matching, of] = row.hands.split(' / ');
