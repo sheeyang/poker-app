@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { api } from '@poker/client';
 import { strategyToken, type ScoreSummary, type StrategyDescriptor } from '@poker/contracts';
 import { HistorySummaryPanel, Means, MeansSkeleton, Progress, RequestAgainNotice, RetryNotice, SummaryColumnFrame } from './history-summary.js';
@@ -21,10 +22,16 @@ function useTableSummary(tableSessionId: string, completedHands: number | undefi
   return { ...summary, loading: asked && !summary.data && summary.asking };
 }
 
-/** One Strategy's column: its means, its own Analyzing, Error and Retry. Another Strategy failing never touches it. */
-function SummaryColumn({ tableSessionId, completedHands, asked, strategy, reference, onRemove }: { tableSessionId: string; completedHands: number | undefined; asked: boolean; strategy: StrategyDescriptor | undefined; reference: boolean; onRemove: () => void }) {
+/**
+ * One Strategy's column: its means, its own Analyzing, Error and Retry. Another Strategy failing never touches it. The
+ * Reference Strategy's column tells the screen its summary, so a finished one can show each decision's Decision Score in
+ * the ledger.
+ */
+function SummaryColumn({ tableSessionId, completedHands, asked, strategy, reference, onRemove, onSummary }: { tableSessionId: string; completedHands: number | undefined; asked: boolean; strategy: StrategyDescriptor | undefined; reference: boolean; onRemove: () => void; onSummary?: (summary: ScoreSummary | undefined) => void }) {
   const summary = useTableSummary(tableSessionId, completedHands, asked, strategy);
   const data: ScoreSummary | undefined = summary.data;
+  useEffect(() => { onSummary?.(summary.stale ? undefined : data); }, [data, summary.stale, onSummary]);
+  useEffect(() => () => onSummary?.(undefined), [onSummary]);
   return <SummaryColumnFrame idPrefix="table-history-summary" strategy={strategy} named={data?.referenceStrategy ?? strategy} reference={reference} onRemove={onRemove} busy={summary.stale || summary.loading || data?.status === 'pending'}>
     {summary.error && !data && <RequestAgainNotice message={summary.error.message} onAgain={summary.again} />}
     {summary.loading && <MeansSkeleton />}
@@ -43,12 +50,12 @@ function SummaryColumn({ tableSessionId, completedHands, asked, strategy, refere
  * under their Reference Strategy and, side by side, up to 3 more the address names. The comparison is the address's
  * `compare`, the same one the replay compares at a decision, and never changes the Trainer Configuration.
  */
-export function TableHistorySummaryPanel({ tableSessionId, completedHands, compared, onCompare, asked, onAsk }: { tableSessionId: string; completedHands: number | undefined; compared: readonly StrategyDescriptor[]; onCompare: (next: readonly StrategyDescriptor[]) => void; asked: boolean; onAsk: () => void }) {
+export function TableHistorySummaryPanel({ tableSessionId, completedHands, compared, onCompare, asked, onAsk, onReference }: { tableSessionId: string; completedHands: number | undefined; compared: readonly StrategyDescriptor[]; onCompare: (next: readonly StrategyDescriptor[]) => void; asked: boolean; onAsk: () => void; onReference?: (summary: ScoreSummary | undefined) => void }) {
   return <HistorySummaryPanel idPrefix="table-history-summary" compared={compared} onCompare={onCompare} asked={asked}
     description={reference => <>Mean scores of your decisions across this table’s completed Hands, against your Reference Strategy{reference}, or side by side with others.</>}
     ask={<>
       <p>Analyses run in the background. Ones already done are reused.</p>
       <button type="button" className="primary" onClick={onAsk}>Summarize my decisions</button>
     </>}
-    column={(strategy, reference, onRemove) => <SummaryColumn key={strategy ? strategyToken(strategy) : 'reference'} tableSessionId={tableSessionId} completedHands={completedHands} asked strategy={strategy} reference={reference} onRemove={onRemove} />} />;
+    column={(strategy, reference, onRemove) => <SummaryColumn key={strategy ? strategyToken(strategy) : 'reference'} tableSessionId={tableSessionId} completedHands={completedHands} asked strategy={strategy} reference={reference} onRemove={onRemove} {...(reference && onReference ? { onSummary: onReference } : {})} />} />;
 }

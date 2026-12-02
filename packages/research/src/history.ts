@@ -36,13 +36,22 @@ export interface HistoryViewer {
 /**
  * The Table History list's rows: one per completed Hand, in the order given (oldest first). Each shows who was dealt in,
  * in seat order, with only the hole cards the viewer's history holds (their own, and a showdown's reveals in its own
- * Hand's result), the final board and the payouts.
+ * Hand's result), the final board and the payouts. A Hand the viewer was dealt into also carries their net result, their
+ * Position, their own decisions and the number of the Sitting it belongs to (`tableSittings`).
  */
 export function tableHistoryHands(hands: readonly CompletedHand[], viewer: HistoryViewer): TableHistoryHand[] {
+  const { participantId, stakes } = viewer;
+  const sittingOf = new Map(sittingRuns(hands, participantId).flatMap((run, index) => run.hands.map(({ hand }) => [hand.entry.handId, index + 1] as const)));
   return hands.map(({ entry, handNumber, completedAt }): TableHistoryHand => {
     const { result } = entry;
     const dealt = result.participants.filter(participant => participant.inHand).sort((a, b) => a.handSeat! - b.handSeat!);
-    const net = viewerNet(entry, viewer.participantId);
+    const net = viewerNet(entry, participantId);
+    const own = net === undefined ? {} : {
+      viewerNet: net, position: handPositions(result).get(participantId)!, sitting: sittingOf.get(entry.handId)!,
+      decisions: entry.decisions.filter(decision => decision.action.participantId === participantId).map(decision => ({
+        decisionId: decision.decisionId, step: decisionStep(decision.decisionId), street: decisionSituation(decision, stakes.bigBlind).street, action: decision.action.action,
+      })),
+    };
     return {
       handId: entry.handId, handNumber, completedAt,
       dealtIn: dealt.map(participant => ({ participantId: participant.participantId, name: viewer.names.get(participant.participantId) ?? '', ...(participant.holeCards ? { holeCards: [...participant.holeCards] } : {}) })),
@@ -50,7 +59,7 @@ export function tableHistoryHands(hands: readonly CompletedHand[], viewer: Histo
       board: [...result.board],
       showdown: dealt.filter(participant => !participant.folded).length > 1,
       payouts: (result.payouts ?? []).map(payout => ({ participantId: payout.participantId, amount: payout.amount })),
-      ...(net !== undefined ? { viewerNet: net } : {}),
+      ...own,
     };
   });
 }

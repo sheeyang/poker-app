@@ -676,9 +676,15 @@ export type ScoreSummaryScope = { readonly scope: 'hand'; readonly handId: HandI
 export type ScoreSummaryIdentity = ScoreSummaryMetadata & ScoreSummaryScope;
 export type ScoreSummary = ScoreSummaryIdentity & (
   | { readonly status: 'empty' | 'pending' }
-  | { readonly status: 'complete'; readonly averages: ScoreAverages }
+  | {
+    readonly status: 'complete'; readonly averages: ScoreAverages;
+    /** Every decision the summary covers, with its scores under the summary's Strategy: Table History shows them beside the decisions. */
+    readonly decisions?: readonly TableSummaryDecision[];
+  }
   | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
 );
+/** One decision a finished table Score Summary covers, with its scores. */
+export interface TableSummaryDecision { readonly decisionId: DecisionId; readonly decisionScore: number; readonly actionRankScore: number }
 
 export type HandScoreSummary = ScoreSummary & { readonly scope: 'hand'; readonly handId: HandId };
 export type TableSessionScoreSummary = ScoreSummary & { readonly scope: 'table-session' };

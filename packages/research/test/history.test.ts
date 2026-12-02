@@ -52,7 +52,7 @@ const viewer: HistoryViewer = {
   names: new Map([['viewer', 'Mia'], ['opp', 'Olu'], ['bot', 'Bot 1']]), bots: new Set(['bot']),
 };
 
-test("a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board, the payouts and the viewer's net result", () => {
+test("a Table History row shows everyone dealt in, in seat order and by name, with only the hole cards the viewer saw, the board, the payouts and the viewer's net result, Position, decisions and Sitting", () => {
   const [first, second] = tableHistoryHands([hand1, hand2], viewer);
   expect(first).toEqual({
     handId: 'hand-1', handNumber: 1, completedAt: 1_000,
@@ -60,6 +60,12 @@ test("a Table History row shows everyone dealt in, in seat order and by name, wi
     viewerDealtIn: true, board: ['2c', '7h', 'Jd'], showdown: false, payouts: [{ participantId: 'viewer', amount: 105 }],
     // In for 70 and won the pot of 105.
     viewerNet: 35,
+    // Only the viewer's own decisions, each with the Replay Step before it.
+    position: 'BTN', sitting: 1,
+    decisions: [
+      { decisionId: 'hand-1/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 30 } },
+      { decisionId: 'hand-1/decision-5', step: 'decision-5', street: 'flop', action: { type: 'bet', betTo: 40 } },
+    ],
   });
   // A showdown reveals the cards it showed in its own Hand's result.
   expect(second).toEqual({
@@ -68,13 +74,23 @@ test("a Table History row shows everyone dealt in, in seat order and by name, wi
     viewerDealtIn: true, board: ['2c', '7h', 'Jd', 'Qs', '3h'], showdown: true, payouts: [{ participantId: 'opp', amount: 25 }],
     // In for the big blind, 10, and lost the showdown.
     viewerNet: -10,
+    position: 'BB', sitting: 1,
+    decisions: [{ decisionId: 'hand-2/decision-3', step: 'decision-3', street: 'preflop', action: { type: 'check' } }],
   });
+});
+
+test('a Table History row names the Sitting its Hand belongs to, split as the Sittings ledger splits them', () => {
+  // Thirty minutes after Hand 2, so Hand 3 starts the viewer's second Sitting.
+  const hand3: CompletedHand = { ...hand2, handNumber: 3, completedAt: 2_000 + 30 * 60_000, entry: { ...hand2.entry, handId: 'hand-3' } };
+  expect(tableHistoryHands([hand1, hand2, hand3], viewer).map(row => row.sitting)).toEqual([1, 1, 2]);
 });
 
 test('a viewer who was not dealt in sees the row as not theirs, a Participant not dealt in is not listed, and a missing name shows none', () => {
   const withLateArrival = { ...hand1, entry: { ...hand1.entry, result: { ...hand1.entry.result, participants: [...hand1.entry.result.participants, { participantId: 'late', seat: 4, stack: 1_000, sittingOut: false }] } } };
   const [row] = tableHistoryHands([withLateArrival], { ...viewer, participantId: 'late', names: new Map([['viewer', 'Mia']]) });
   expect(row!.viewerDealtIn).toBe(false);
+  // A Watched Hand belongs to no Sitting and holds no Position or decisions of the viewer's.
+  for (const own of ['viewerNet', 'position', 'decisions', 'sitting']) expect(row).not.toHaveProperty(own);
   expect(row!.dealtIn.map(participant => [participant.participantId, participant.name])).toEqual([['viewer', 'Mia'], ['opp', ''], ['bot', '']]);
 });
 
