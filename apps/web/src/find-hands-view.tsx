@@ -50,10 +50,9 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
       <p className="sheet-note-line">{foundHandsNote(sittingFiltered)}</p>
     </header>
     <div className="sheet-tools">
-      <HandFilterBar filter={handFilter} onChange={onHandFilter} />
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you open a Sitting; the ledger’s Hands column counts what matches." />
       {first && <p className="sheet-count numeric" role="status"><strong>{foundHandsCount(first.total, first.sittings)}</strong></p>}
       <ScoreAnalysisLine followed={scoring} />
-      <p className="sheet-filter-note">These stay set as you open a Sitting; the ledger’s Hands column counts what matches.</p>
     </div>
     {found.isPending && <div className="sheet-loading" role="status" aria-label="Finding Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
     {found.isError && !found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t find Hands.</p><button type="button" onClick={() => void found.refetch()}>Retry</button></div>}

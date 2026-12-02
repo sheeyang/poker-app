@@ -124,6 +124,10 @@ _Avoid_: Hero, me, reader, current user
 Every completed Hand of a Table Session, which a viewer reviews from their own participant-safe view: public information for every Hand, and their own hole cards and decisions in the Hands they were dealt. It belongs to the table: anyone who has been a Participant there may read all of it, including Hands completed after their Leave Table and at a Closed Table.
 _Avoid_: Hand log, Observable Session History, Table Session Record
 
+**Watched Hand**:
+A completed Hand of Table History that the viewer was not dealt into: one played before they joined, while they were Sitting Out or without a Seat, or after they left. They see only its public information and made no decisions in it, so it belongs to no Sitting of theirs.
+_Avoid_: Spectated hand, hand not dealt in, observed hand
+
 **Replay**:
 Stepping through a completed Hand of Table History one Replay Step at a time, seeing only what the viewer could see at that point, never what was revealed later.
 _Avoid_: Counterfactual Comparison, simulation, hand reconstruction

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { api, RequestFailure, retainNewestTable } from '@poker/client';
 import { strategyToken, type ReplayStep, type StrategyDescriptor, type Street, type TableHandReplay, type TableMode } from '@poker/contracts';
 import { Icon } from './icons.js';
@@ -9,8 +9,8 @@ import { SeatGlyph } from './felt.js';
 import { Skeleton } from './loading-skeleton.js';
 import { usePageTitle, useShell } from './app-shell.js';
 import { usePresentation } from './use-presentation.js';
-import { completedLabel, handRows, historyStanding, returnBar, type HandRow } from './table-history.js';
-import { comparedStrategies, historyPath, historySearch, listPath } from './table-address.js';
+import { completedLabel, handRows, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows, type HandRow, type HandScope } from './table-history.js';
+import { comparedStrategies, historyPath, historySearch, listPath, returnLabel, type HistoryContext } from './table-address.js';
 import { actedLabel, concealedHand, openStep, replayControls, replayResult, stepKey, stepLabel, streetName } from './replay.js';
 import { ReplayFelt } from './replay-felt.js';
 import type { ReplayMove } from './replay-motion.js';
@@ -30,9 +30,15 @@ function TableLink({ mode, tableSessionId, className, children }: { mode: TableM
     : <Link className={className} to="/practice/$tableSessionId" params={{ tableSessionId }}>{children}</Link>;
 }
 
-/** A link into a table's Table History, at one Hand's replay when given, and at one of its Replay Steps. */
-export function HistoryLink({ mode, tableSessionId, handId, step, className, label, children }: { mode: TableMode; tableSessionId: string; handId?: string; step?: string; className?: string; label?: string; children: React.ReactNode }) {
-  const search = handId ? { hand: handId, ...(step ? { step } : {}) } : {};
+/**
+ * A link into a table's Table History, at one Hand's replay when given, and at one of its Replay Steps. `context` carries
+ * what the address keeps as the viewer moves around Table History; `fromHere`, on the Practice and Online pages, makes this
+ * page, with its sheet and filters, the one Table History's back link returns to.
+ */
+export function HistoryLink({ mode, tableSessionId, handId, step, context, fromHere, className, label, children }: { mode: TableMode; tableSessionId: string; handId?: string; step?: string; context?: HistoryContext; fromHere?: boolean; className?: string; label?: string; children: React.ReactNode }) {
+  const here = useRouterState({ select: state => state.location.pathname + state.location.searchStr });
+  const from = fromHere ? here : context?.from;
+  const search = { ...(handId ? { hand: handId, ...(step ? { step } : {}) } : {}), ...(context?.hands ? { hands: context.hands } : {}), ...(from ? { from } : {}) };
   return mode === 'online'
     ? <Link className={className} aria-label={label} to="/online/$tableSessionId/history" params={{ tableSessionId }} search={search}>{children}</Link>
     : <Link className={className} aria-label={label} to="/practice/$tableSessionId/history" params={{ tableSessionId }} search={search}>{children}</Link>;
@@ -48,23 +54,34 @@ function useHandReplay(tableSessionId: string, handId: string | undefined, enabl
   return useQuery({ queryKey: ['hand-replay', tableSessionId, handId], queryFn: ({ signal }) => api.readHandReplay(tableSessionId, handId!, signal), enabled: enabled && handId !== undefined, staleTime: Infinity });
 }
 
-/** One Hand of the list. Its number opens its replay; the whole row is the link's target. */
-function HandEntry({ row, selected, mode, tableSessionId }: { row: HandRow; selected: boolean; mode: TableMode; tableSessionId: string }) {
-  return <li id={row.key} className={`history-hand${row.concealed ? ' is-concealed' : ''}`} data-selected={selected ? '' : undefined} aria-current={selected ? 'true' : undefined}>
-    <div className="history-hand-head">
-      <h2><HistoryLink className="history-hand-link" mode={mode} tableSessionId={tableSessionId} handId={row.key}>{row.label}<Icon name="chevron" size={14} /></HistoryLink></h2>
-      <span className="history-time numeric">{row.completed}</span>
-      <DealtInTag dealtIn={row.dealtIn} />
-    </div>
-    {row.board && <div className="history-board" role="group" aria-label={row.board.length ? 'Final board' : 'No board was dealt'}>
-      {row.board.length ? row.board.map(card => <Card key={card} card={card} small />) : <span className="history-muted">No board</span>}
-    </div>}
-    <ul className="history-participants" aria-label="Dealt in">{row.participants.map(dealt => <li key={dealt.participantId}>
-      <span className="history-participant-name">{dealt.name}</span>
-      {dealt.cards && <span className="history-participant-cards" role="group" aria-label={`${dealt.name === 'You' ? 'Your' : `${dealt.name}’s`} cards`}>{dealt.cards.map(card => <Card key={card} card={card} small />)}</span>}
-    </li>)}</ul>
-    {row.concealed ? <p className="history-concealed">Board and result show at the result step.</p> : <p className="history-result"><strong>{row.result}</strong><span>{row.ending}</span></p>}
-  </li>;
+/** A run of small cards, named as one group. */
+function CardGroup({ cards, label, className }: { cards: readonly string[]; label: string; className: string }) {
+  return <span className={className} role="group" aria-label={label}>{cards.map(card => <Card key={card} card={card} small />)}</span>;
+}
+
+/**
+ * One Hand of the ledger: its number and when it completed; the viewer's cards beside the board; who won, with the cards a
+ * showdown revealed beside each name; the viewer's result. Its number opens its replay, under the row, and the whole row
+ * is the link's target; the open Hand's number closes it again. A Watched Hand is quiet.
+ */
+function HandEntry({ row, open, mode, tableSessionId, context }: { row: HandRow; open: boolean; mode: TableMode; tableSessionId: string; context: HistoryContext }) {
+  const quiet = <span className="muted">—</span>;
+  return <tr className={`history-hand${row.dealtIn ? '' : ' is-watched'}${open ? ' is-open' : ''}`} aria-current={open ? 'true' : undefined}>
+    <th scope="row"><span className="history-hand-id">
+      <HistoryLink className="history-hand-open" mode={mode} tableSessionId={tableSessionId} handId={open ? undefined : row.key} context={context} label={open ? `${row.label}, close its replay` : undefined}>{row.label}</HistoryLink>
+      <span className="numeric">{row.completed} · {row.players} dealt in</span>
+    </span></th>
+    <td className="history-hand-cards"><span className="sheet-cards">
+      {row.holeCards ? <CardGroup cards={row.holeCards} label="Your cards" className="sheet-hole" /> : <span className="history-watched">Watched</span>}
+      {row.concealed ? <span className="history-muted">Board at the result step</span>
+        : row.board?.length ? <CardGroup cards={row.board} label="Final board" className="sheet-board" /> : <span className="sheet-no-board">No flop</span>}
+    </span></td>
+    <td className="history-winners">{row.winners.length ? <span className="history-shown">
+      {row.winners.map(winner => <span key={winner.participantId}><b>{winner.name}</b> <span className="numeric">{winner.amount}</span>{winner.cards && <CardGroup cards={winner.cards} label={`${winner.name}’s cards`} className="history-shown-cards" />}</span>)}
+      {row.alsoShown.map(other => <span key={other.participantId} className="history-also-shown"><span className="history-name">{other.name}</span><CardGroup cards={other.cards} label={`${other.name}’s cards`} className="history-shown-cards" /></span>)}
+    </span> : quiet}</td>
+    <td className="numeric history-hand-result">{row.result ?? quiet}</td>
+  </tr>;
 }
 
 const streets: readonly Street[] = ['preflop', 'flop', 'turn', 'river'];
@@ -140,7 +157,11 @@ function ReplayAnalysis({ replay, analysis, step, compared, onCompare }: { repla
  * to it, Back and Next, a jump to each street the Hand reached, and to the viewer's next decision. On a phone the dock
  * stays at the bottom of the screen while the felt is in view, so the cards and the controls are seen together.
  */
-function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: TableMode; tableSessionId: string; handId: string; step: string | undefined; compare: string | undefined }) {
+function HandReplay({ mode, tableSessionId, handId, step, compare, context = {}, neighbours = {} }: {
+  mode: TableMode; tableSessionId: string; handId: string; step: string | undefined; compare: string | undefined; context?: HistoryContext;
+  /** The Hands played before and after this one among those the ledger lists: where previous and next Hand go. */
+  neighbours?: { readonly previous?: HandRow; readonly next?: HandRow };
+}) {
   const { identity } = useShell();
   const navigate = useNavigate();
   const section = useRef<HTMLElement>(null);
@@ -155,18 +176,22 @@ function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: Tab
   const go = (key: string | undefined, how: ReplayMove = 'jump') => {
     if (!key) return;
     intent.current = { to: key, how };
-    void navigate({ href: historyPath(mode, tableSessionId, handId, key, compared), replace: true });
+    void navigate({ href: historyPath(mode, tableSessionId, handId, key, compared, context), replace: true });
   };
+  // Previous and next Hand open at the Hand's first step, a new entry in the browser's history like opening it from its row.
+  const openHand = (row: HandRow | undefined) => { if (row) void navigate({ href: historyPath(mode, tableSessionId, row.key, undefined, compared, context) }); };
   // Opening a Hand (this replay is keyed by it) brings its felt into view; stepping never scrolls.
   useEffect(() => { section.current?.scrollIntoView({ block: 'nearest' }); }, []);
-  // The arrow keys step, unless a field or a menu has them.
-  const keys = useRef({ previous: controls?.previous, next: controls?.next, go });
-  keys.current = { previous: controls?.previous, next: controls?.next, go };
+  // The arrow keys step, and [ and ] go to the previous and next Hand, unless a field or a menu has them.
+  const keys = useRef({ previous: controls?.previous, next: controls?.next, go, openHand, neighbours });
+  keys.current = { previous: controls?.previous, next: controls?.next, go, openHand, neighbours };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || (event.target instanceof Element && event.target.closest('input, select, textarea, [role="menu"], dialog'))) return;
       if (event.key === 'ArrowLeft' && keys.current.previous) { event.preventDefault(); keys.current.go(keys.current.previous, 'step'); }
       if (event.key === 'ArrowRight' && keys.current.next) { event.preventDefault(); keys.current.go(keys.current.next, 'step'); }
+      if (event.key === '[' && keys.current.neighbours.previous) { event.preventDefault(); keys.current.openHand(keys.current.neighbours.previous); }
+      if (event.key === ']' && keys.current.neighbours.next) { event.preventDefault(); keys.current.openHand(keys.current.neighbours.next); }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -176,7 +201,7 @@ function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: Tab
   const current = replay?.steps[index];
   const analysis = useReplayComparison(replay, index, compared);
   // Choosing Strategies changes the address only, at the step on show: never the User's Trainer Configuration.
-  const changeCompared = (strategies: readonly StrategyDescriptor[]) => { if (current) void navigate({ href: historyPath(mode, tableSessionId, handId, stepKey(current), strategies), replace: true }); };
+  const changeCompared = (strategies: readonly StrategyDescriptor[]) => { if (current) void navigate({ href: historyPath(mode, tableSessionId, handId, stepKey(current), strategies, context), replace: true }); };
   // What led to this step, and at the result who won.
   const happened = replay && current ? [actedLabel(replay, current), replayResult(replay, current)].filter(Boolean).join(' · ') : '';
   return <section ref={section} className="replay" aria-labelledby="replay-title">
@@ -184,7 +209,15 @@ function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: Tab
       <h2 id="replay-title">{hand ? `Hand ${hand.handNumber}` : (handId.startsWith('hand-') ? `Hand ${handId.slice(5)}` : 'Hand')}</h2>
       {hand && <span className="history-time numeric">{completedLabel(hand.completedAt)}</span>}
       {hand && <DealtInTag dealtIn={hand.viewerDealtIn} />}
-      <HistoryLink className="replay-close" mode={mode} tableSessionId={tableSessionId}>All hands</HistoryLink>
+      {(neighbours.previous || neighbours.next) && <nav className="replay-hands" aria-label="Other hands">
+        {neighbours.previous
+          ? <HistoryLink className="replay-hand" mode={mode} tableSessionId={tableSessionId} handId={neighbours.previous.key} context={context} label={`Previous hand, ${neighbours.previous.label}`}><span className="replay-hand-flip"><Icon name="chevron" size={14} /></span>{neighbours.previous.label}</HistoryLink>
+          : <span className="replay-hand is-end">First hand</span>}
+        {neighbours.next
+          ? <HistoryLink className="replay-hand" mode={mode} tableSessionId={tableSessionId} handId={neighbours.next.key} context={context} label={`Next hand, ${neighbours.next.label}`}>{neighbours.next.label}<Icon name="chevron" size={14} /></HistoryLink>
+          : <span className="replay-hand is-end">Latest hand</span>}
+      </nav>}
+      <HistoryLink className="replay-close" mode={mode} tableSessionId={tableSessionId} context={context}>All hands</HistoryLink>
     </header>
     {notFound ? <div className="replay-missing"><p>This hand isn’t in the table’s history yet. A hand can be replayed once it is complete.</p></div>
       : read.isError ? <div className="notice-error" role="alert"><p>{read.error.message}</p><button type="button" onClick={() => void read.refetch()}>Retry</button></div>
@@ -213,14 +246,24 @@ function HandReplay({ mode, tableSessionId, handId, step, compare }: { mode: Tab
 }
 
 function HistorySkeleton() {
-  return <div className="history-list" role="status" aria-label="Loading Table History"><div aria-hidden="true">{[0, 1, 2].map(i => <div className="history-hand history-hand-skeleton" key={i}><Skeleton className="skeleton-hand-status" /><Skeleton className="skeleton-action" /><Skeleton className="skeleton-action" /></div>)}</div></div>;
+  return <div className="sheet-loading" role="status" aria-label="Loading Table History"><div aria-hidden="true">{[0, 1, 2, 3].map(i => <div key={i}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>;
+}
+
+/** Every Hand, or only those the viewer was dealt into, each choice with its count. */
+function ScopeChoice({ scope, onScope, counts }: { scope: HandScope; onScope: (scope: HandScope) => void; counts: Readonly<Record<HandScope, number>> }) {
+  const options: readonly { value: HandScope; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'dealt-in', label: 'Dealt in' }];
+  return <fieldset className="history-scope"><legend className="visually-hidden">Which hands</legend><div className="segmented">{options.map(option => <label key={option.value}>
+    <input type="radio" name="history-scope" checked={scope === option.value} onChange={() => onScope(option.value)} />
+    <span>{option.label} <span className="history-scope-count numeric">{counts[option.value]}</span></span>
+  </label>)}</div></fieldset>;
 }
 
 /**
  * A table's Table History, `/practice/<id>/history` or `/online/<id>/history`: every completed Hand of the Table
- * Session, newest first, as the viewer may see it. It is its own screen, so opening it from a live table leaves play:
- * while the viewer is seated, a "Your turn" bar follows them here whenever their Action Window opens, with their Action
- * Deadline running beside it. A Hand opens from its row into its replay, above the list, at the step its address names.
+ * Session, newest first, as the viewer may see it, as a ledger like a Sitting's sheet. It is its own screen, so opening it
+ * from a live table leaves play: while the viewer is seated, a "Your turn" bar follows them here whenever their Action
+ * Window opens, with their Action Deadline running beside it. A Hand opens from its row into its replay, in place under
+ * the row, at the step its address names.
  *
  * Anyone who has ever been a Participant at the table reads it, after leaving and at a Closed Table (ADR-0041). They
  * cannot read the live table, so the history itself names the table, and the screen says why they cannot play.
@@ -228,11 +271,17 @@ function HistorySkeleton() {
 export function TableHistoryScreen({ mode, tableSessionId }: { mode: TableMode; tableSessionId: string }) {
   const { identity } = useShell();
   const navigate = useNavigate();
-  const { hand: selectedHand, step, compare } = historySearch(useSearch({ strict: false }));
+  const { hand: selectedHand, step, compare, hands, from } = historySearch(useSearch({ strict: false }));
+  // What every address of this screen keeps: which Hands the ledger lists, and the page the viewer came from.
+  const context = useMemo<HistoryContext>(() => ({ ...(hands ? { hands } : {}), ...(from ? { from } : {}) }), [hands, from]);
+  const scope: HandScope = hands ?? 'all';
+  const setScope = (next: HandScope) => void navigate({ href: historyPath(mode, tableSessionId, selectedHand, step, comparedStrategies(compare), { ...context, hands: next === 'dealt-in' ? 'dealt-in' : undefined }), replace: true });
   // The table's Score Summary is asked for explicitly; the Strategies compared in it live in the address.
   const [summarized, setSummarized] = useState(false);
+  // How many of the newest Hands the ledger draws; "Show earlier hands" draws more.
+  const [drawn, setDrawn] = useState(historyPageSize);
   const comparedSummaries = useMemo(() => comparedStrategies(compare), [compare]);
-  const compareSummaries = (strategies: readonly StrategyDescriptor[]) => void navigate({ href: historyPath(mode, tableSessionId, selectedHand, step, strategies), replace: true });
+  const compareSummaries = (strategies: readonly StrategyDescriptor[]) => void navigate({ href: historyPath(mode, tableSessionId, selectedHand, step, strategies, context), replace: true });
   // The shell's live connection keeps this table current; its view tells the viewer's turn and names the table.
   const read = useQuery({ queryKey: ['table-session', tableSessionId], queryFn: ({ signal }) => api.readSession(tableSessionId, signal), enabled: identity.isSuccess, structuralSharing: retainNewestTable });
   const table = read.data;
@@ -245,13 +294,19 @@ export function TableHistoryScreen({ mode, tableSessionId }: { mode: TableMode; 
   // Only the history decides who may read it: a former Participant cannot read the live table, and is not refused here.
   const missing = list.error instanceof RequestFailure && list.error.code === 'not-found';
   const facts = list.data;
-  // The Hand being replayed keeps its board and result out of the list until its replay reaches the result step (Story 21).
+  // The Hand being replayed keeps its cards, board and result out of the ledger until its replay reaches the result step (Story 21).
   const selectedReplay = useHandReplay(tableSessionId, selectedHand, identity.isSuccess).data;
   const concealed = concealedHand(selectedHand, selectedReplay, step);
-  const rows = useMemo(() => facts ? handRows(facts.hands, facts.viewerParticipantId, concealed) : undefined, [facts, concealed]);
+  const rows = useMemo(() => facts ? handRows(facts.hands, facts.viewerParticipantId, facts.stakes.bigBlind, concealed) : undefined, [facts, concealed]);
+  const shown = rows && scopedRows(rows, scope, selectedHand);
+  const page = shown && pagedRows(shown, drawn, selectedHand);
+  const neighbours = shown ? neighbourHands(shown, selectedHand) : {};
+  const counts = { all: rows?.length ?? 0, 'dealt-in': rows?.filter(row => row.dealtIn).length ?? 0 };
+  // A Hand the ledger does not hold (not complete yet, or not this table's) still opens, above the ledger, to say so.
+  const openInLedger = !!selectedHand && !!shown?.some(row => row.key === selectedHand);
   const standing = facts && historyStanding(facts);
   const tableMode = facts?.mode ?? table?.mode;
-  const correctedTo = tableMode && tableMode !== mode ? historyPath(tableMode, tableSessionId, selectedHand, step, comparedStrategies(compare)) : undefined;
+  const correctedTo = tableMode && tableMode !== mode ? historyPath(tableMode, tableSessionId, selectedHand, step, comparedStrategies(compare), context) : undefined;
   useEffect(() => { if (correctedTo) void navigate({ href: correctedTo, replace: true }); }, [correctedTo, navigate]);
   const format = facts ? { seatCount: facts.seatCount, smallBlind: facts.stakes.smallBlind, bigBlind: facts.stakes.bigBlind } : table?.view.configuration;
   usePageTitle(format ? { page: 'history', seatCount: format.seatCount, smallBlind: format.smallBlind, bigBlind: format.bigBlind } : missing ? { page: 'missing-table' } : undefined);
@@ -261,6 +316,8 @@ export function TableHistoryScreen({ mode, tableSessionId }: { mode: TableMode; 
     <p>Check the address you were given. A table’s history opens only for the people who have played at it.</p>
     <Link className="primary address-missing-link" to={listPath(mode)}>Go to {modeLabel(mode)} tables <Icon name="arrow" size={18} /></Link>
   </main>;
+  // Only a viewer with decisions here has anything to summarize.
+  const summarizable = counts['dealt-in'] > 0;
   return <>
     {bar && <aside className="live-strip is-turn history-return" aria-label="Your turn">
       <span className="live-strip-dot" aria-hidden="true" />
@@ -271,19 +328,35 @@ export function TableHistoryScreen({ mode, tableSessionId }: { mode: TableMode; 
     </aside>}
     <main id="main-table" className="history-page">
       <header className="history-heading">
-        {standing?.kind === 'closed'
-          ? <Link className="history-back" to={listPath(mode)}><span className="history-back-arrow"><Icon name="arrow" size={16} /></span>{modeLabel(mode)} tables</Link>
-          : <TableLink className="history-back" mode={mode} tableSessionId={tableSessionId}><span className="history-back-arrow"><Icon name="arrow" size={16} /></span>{standing ? 'Return to table' : 'Back to table'}</TableLink>}
-        <h1>Table History</h1>
-        {format && tableMode && <p>{tableFormat(format.seatCount)} Hold’em · {blindsLabel(format.smallBlind, format.bigBlind)} · {modeLabel(tableMode)}{rows ? ` · ${rows.length} ${rows.length === 1 ? 'hand' : 'hands'}` : ''}</p>}
+        <div>
+          {from ? <a className="history-back" href={from} onClick={event => { if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void navigate({ href: from }); }}><span className="history-back-arrow"><Icon name="arrow" size={16} /></span>{returnLabel(from)}</a>
+            : standing?.kind === 'closed'
+            ? <Link className="history-back" to={listPath(mode)}><span className="history-back-arrow"><Icon name="arrow" size={16} /></span>{modeLabel(mode)} tables</Link>
+            : <TableLink className="history-back" mode={mode} tableSessionId={tableSessionId}><span className="history-back-arrow"><Icon name="arrow" size={16} /></span>{standing ? 'Return to table' : 'Back to table'}</TableLink>}
+          <h1>Table History</h1>
+          {format && tableMode && <p>{tableFormat(format.seatCount)} Hold’em · {blindsLabel(format.smallBlind, format.bigBlind)} · {modeLabel(tableMode)}{rows ? ` · ${rows.length} ${rows.length === 1 ? 'hand' : 'hands'}` : ''}</p>}
+        </div>
+        {rows && rows.length > 0 && <div className="history-tools">
+          <ScopeChoice scope={scope} onScope={setScope} counts={counts} />
+          {summarizable && !summarized && <button type="button" className="quiet-button small-button" onClick={() => setSummarized(true)}><Icon name="chart" size={15} />Summarize my decisions</button>}
+        </div>}
       </header>
       {standing && <div className={`history-standing is-${standing.kind}`} role="note"><Icon name={standing.kind === 'closed' ? 'lock' : 'exit'} size={18} /><div><strong>{standing.title}</strong><p>{standing.detail}</p></div></div>}
-      {selectedHand && <HandReplay key={selectedHand} mode={mode} tableSessionId={tableSessionId} handId={selectedHand} step={step} compare={compare} />}
-      {rows && rows.length > 0 && facts?.hands.some(hand => hand.viewerDealtIn) && <TableHistorySummaryPanel tableSessionId={tableSessionId} completedHands={completedHands} compared={comparedSummaries} onCompare={compareSummaries} asked={summarized} onAsk={() => setSummarized(true)} />}
-      {list.isError && !missing && <div className="notice-error" role="alert"><p>{list.error.message}</p><button onClick={() => { if (read.isError) void read.refetch(); void list.refetch(); }}>Retry</button></div>}
+      {summarizable && summarized && <TableHistorySummaryPanel tableSessionId={tableSessionId} completedHands={completedHands} compared={comparedSummaries} onCompare={compareSummaries} asked onAsk={() => setSummarized(true)} />}
+      {list.isError && !missing && <div className="notice-error" role="alert"><p>{list.error.message}</p><button type="button" onClick={() => { if (read.isError) void read.refetch(); void list.refetch(); }}>Retry</button></div>}
+      {selectedHand && shown && !openInLedger && <HandReplay key={selectedHand} mode={mode} tableSessionId={tableSessionId} handId={selectedHand} step={step} compare={compare} context={context} />}
       {!rows && !list.isError && <HistorySkeleton />}
       {rows?.length === 0 && <div className="ledger-empty"><SeatGlyph seats={format?.seatCount ?? 6} /><div><h3>No completed hands yet</h3><p>A Hand appears here as soon as it is complete.</p></div></div>}
-      {rows && rows.length > 0 && <ol className="history-list" aria-label="Completed hands, newest first">{rows.map(row => <HandEntry key={row.key} row={row} selected={row.key === selectedHand} mode={mode} tableSessionId={tableSessionId} />)}</ol>}
+      {rows && rows.length > 0 && shown?.length === 0 && <div className="sheet-note"><p>You weren’t dealt into any of this table’s hands.</p><button type="button" className="quiet-button small-button" onClick={() => setScope('all')}>Show all hands</button></div>}
+      {!!page?.rows.length && <table className="ledger history-hands" aria-label="Completed hands, newest first">
+        <thead><tr><th scope="col">Hand</th><th scope="col">Your cards · Board</th><th scope="col">Won by</th><th scope="col" className="history-result-col">You</th></tr></thead>
+        <tbody>{page.rows.flatMap(row => {
+          const open = row.key === selectedHand;
+          const entry = <HandEntry key={row.key} row={row} open={open} mode={mode} tableSessionId={tableSessionId} context={context} />;
+          return open ? [entry, <tr key={`${row.key}-replay`} className="history-hand-replay"><td colSpan={4}><HandReplay key={row.key} mode={mode} tableSessionId={tableSessionId} handId={row.key} step={step} compare={compare} context={context} neighbours={neighbours} /></td></tr>] : [entry];
+        })}</tbody>
+      </table>}
+      {!!page?.earlier && <div className="sheet-more"><button type="button" className="text-button" onClick={() => setDrawn(page.rows.length + historyPageSize)}>Show {page.earlier} earlier {page.earlier === 1 ? 'hand' : 'hands'}</button></div>}
     </main>
   </>;
 }

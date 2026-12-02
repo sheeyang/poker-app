@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { Icon } from './icons.js';
 import { decisionActionTypes, decisionStreets, positions } from '@poker/contracts';
 import { Popover } from './sitting-filter-bar.js';
 import { actionNames, handFilterChip, handFilterLabels, handFilterSize, potText, scoreText, streetNames, toggledHand, withPot, withScore, type HandFilter, type ScoreField } from './hand-filters.js';
@@ -30,10 +31,25 @@ function ScoreRange({ field, filter, onChange }: { field: ScoreField; filter: Ha
 }
 
 /**
+ * A note about the controls beside it, behind an info button: shown while the button is pointed at or focused, and
+ * dismissed with Escape, which then goes no further, so it never also closes the sheet the controls sit in.
+ */
+function InfoTip({ label, children }: { label: string; children: string }) {
+  const id = useId();
+  const [dismissed, setDismissed] = useState(false);
+  return <span className={`info-tip${dismissed ? ' is-dismissed' : ''}`} onPointerLeave={() => setDismissed(false)}>
+    <button type="button" className="icon-button info-tip-button" aria-label={label} aria-describedby={id} onBlur={() => setDismissed(false)}
+      onKeyDown={event => { if (event.key === 'Escape' && !dismissed) { event.preventDefault(); setDismissed(true); } }}><Icon name="info" size={16} /></button>
+    <span role="tooltip" id={id} className="info-tip-text">{children}</span>
+  </span>;
+}
+
+/**
  * The hand filters in a Sitting's sheet (ADR-0042): Street, Position, Action, and More with Pot faced, Decision Score and
  * Action Rank Score, which choose which of its Hands show. A score range waits for analysis (`ScoreAnalysisLine`). They describe Hands, so they sit over the Hands they filter; Clear shows while any is set.
+ * `note`, how they behave as the viewer moves around the page, sits behind an info button at the end.
  */
-export function HandFilterBar({ filter, onChange }: { filter: HandFilter; onChange: (filter: HandFilter) => void }) {
+export function HandFilterBar({ filter, onChange, note }: { filter: HandFilter; onChange: (filter: HandFilter) => void; note?: string }) {
   const labels = handFilterLabels(filter), more = !!(filter.pot || filter.decisionScore || filter.actionRankScore);
   return <fieldset className="sitting-filters hand-filters" aria-label="Filter Hands">
     <Popover label={labels.street} active={!!filter.street?.length}>
@@ -64,6 +80,7 @@ export function HandFilterBar({ filter, onChange }: { filter: HandFilter; onChan
       </div>
     </Popover>
     {handFilterSize(filter) > 0 && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}
+    {note && <InfoTip label="About these filters">{note}</InfoTip>}
   </fieldset>;
 }
 

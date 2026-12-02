@@ -69,7 +69,7 @@ function HandCards({ row, seen }: { row: HandRow; seen: number | undefined }) {
 function Decisions({ row, mode, tableSessionId, focus }: { row: HandRow; mode: TableMode; tableSessionId: string; focus: (decision: DecisionButton | undefined) => void }) {
   if (!row.decisions.length) return <span className="sheet-no-decision">{row.noDecision}</span>;
   return <ol className="sheet-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key} onPointerEnter={() => focus(decision)} onPointerLeave={() => focus(undefined)} onFocus={() => focus(decision)} onBlur={() => focus(undefined)}>
-    <HistoryLink className={`sheet-decision${decision.dimmed ? ' is-dimmed' : ''}`} mode={mode} tableSessionId={tableSessionId} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
+    <HistoryLink fromHere className={`sheet-decision${decision.dimmed ? ' is-dimmed' : ''}`} mode={mode} tableSessionId={tableSessionId} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
       <abbr title={decision.title}>{decision.street}</abbr> {decision.action}{decision.score !== undefined && <span className="numeric sheet-decision-score" aria-hidden="true">{decision.score}</span>}
     </HistoryLink>
   </li>)}</ol>;
@@ -80,7 +80,7 @@ export function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode:
   const [seen, setSeen] = useState<number>();
   return <tr className="sheet-hand">
     <th scope="row"><span className="sheet-hand-id">
-      <HistoryLink className="sheet-hand-open" mode={mode} tableSessionId={tableSessionId} handId={row.handId}>{row.label}</HistoryLink>
+      <HistoryLink fromHere className="sheet-hand-open" mode={mode} tableSessionId={tableSessionId} handId={row.handId}>{row.label}</HistoryLink>
       <span className="numeric">{row.time} · {row.position}</span>
     </span></th>
     <td><HandCards row={row} seen={seen} /><Decisions row={row} mode={mode} tableSessionId={tableSessionId} focus={decision => setSeen(decision?.boardSeen)} /></td>
@@ -148,16 +148,15 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
         </dl>
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
-          <HistoryLink className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Open Table History</HistoryLink>
+          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Open Table History</HistoryLink>
           {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Sitting</button>}
         </div>
       </>}
     </header>
     <div className="sheet-tools">
-      <HandFilterBar filter={handFilter} onChange={onHandFilter} />
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you move between Sittings; the ledger’s Hands column counts what matches." />
       {first && <p className="sheet-count numeric" role="status">{matchCount(first.total, first.sitting.handCount)}</p>}
       <ScoreAnalysisLine followed={scoring} />
-      <p className="sheet-filter-note">These stay set as you move between Sittings; the ledger’s Hands column counts what matches.</p>
     </div>
     {summary.open && first && <SittingsSummaryPanel mode={mode} scope="sitting" filter={summaryFilter(summary.filter, first.sitting)} breakdown={summary.breakdown} compared={summary.compared} tableName={summary.tableName}
       onBreakdown={summary.onBreakdown} onCompare={summary.onCompare} onClose={() => summary.onOpen(false)} onReference={setOwn} />}

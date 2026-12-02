@@ -116,8 +116,13 @@ export function playedLabel(startedAt: number, endedAt: number, now: number): Pl
  */
 export function resultLabel(net: number, bigBlind: number): string {
   const rounded = Math.round((net / bigBlind) * 10) / 10;
-  const figure = new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(Math.abs(rounded));
-  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${figure} BB`;
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${bigBlindsLabel(net, bigBlind)}`;
+}
+
+/** An amount of chips in big blinds at the table's big blind, to one decimal place and unsigned: "7.5 BB". */
+export function bigBlindsLabel(amount: number, bigBlind: number): string {
+  const rounded = Math.round((amount / bigBlind) * 10) / 10;
+  return `${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(Math.abs(rounded))} BB`;
 }
 
 /** The pages of Sittings loaded so far, oldest page first, as one list: the newest page says how many there are and which tables have any. */
