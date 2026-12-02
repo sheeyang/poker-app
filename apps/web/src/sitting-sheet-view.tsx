@@ -8,7 +8,7 @@ import { Card } from './cards.js';
 import { Icon } from './icons.js';
 import { Skeleton } from './loading-skeleton.js';
 import { chips } from './table-model.js';
-import { HistoryLink } from './table-history-screen.js';
+import { HandRowView, HistoryLink } from './hand-row.js';
 import type { LiveDetails } from './saved-tables.js';
 import type { LedgerRow } from './sittings-ledger.js';
 import { handRow, moreHands, sheetRow, type DecisionButton, type HandRow, type SittingRef } from './sitting-sheet.js';
@@ -53,39 +53,6 @@ function TableAction({ row }: { row: SittingLedgerRow }) {
   return row.kind === 'practice'
     ? <Link className={`button-link ${className}`} to="/practice/$tableSessionId" params={{ tableSessionId }}>{row.action}<Icon name="arrow" size={15} /></Link>
     : <Link className={`button-link ${className}`} to="/online/$tableSessionId" params={{ tableSessionId }}>{row.action}<Icon name="arrow" size={15} /></Link>;
-}
-
-/** The Hand's cards as the app draws them: hole cards, a hairline, then the board; cards still to come at the decision pointed at stay face up, dimmed. */
-function HandCards({ row, seen }: { row: HandRow; seen: number | undefined }) {
-  return <span className="sheet-cards">
-    <span className="sheet-hole">{row.holeCards.map(card => <Card key={card} card={card} small />)}</span>
-    {row.board.length
-      ? <span className="sheet-board">{row.board.map((card, index) => <span key={card} className={`sheet-board-card${seen !== undefined && index >= seen ? ' is-to-come' : ''}`}><Card card={card} small /></span>)}</span>
-      : <span className="sheet-no-board">No flop</span>}
-  </span>;
-}
-
-/** Every decision as a line of text, each a link into the Replay of its Hand at that decision. Pointing at one shows what was still to come. */
-function Decisions({ row, mode, tableSessionId, focus }: { row: HandRow; mode: TableMode; tableSessionId: string; focus: (decision: DecisionButton | undefined) => void }) {
-  if (!row.decisions.length) return <span className="sheet-no-decision">{row.noDecision}</span>;
-  return <ol className="sheet-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key} onPointerEnter={() => focus(decision)} onPointerLeave={() => focus(undefined)} onFocus={() => focus(decision)} onBlur={() => focus(undefined)}>
-    <HistoryLink fromHere className={`sheet-decision${decision.dimmed ? ' is-dimmed' : ''}`} mode={mode} tableSessionId={tableSessionId} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
-      <abbr title={decision.title}>{decision.street}</abbr> {decision.action}{decision.score !== undefined && <span className="numeric sheet-decision-score" aria-hidden="true">{decision.score}</span>}
-    </HistoryLink>
-  </li>)}</ol>;
-}
-
-/** One Hand: its number, when it completed and the Position; its cards and decisions; the result. Its row opens the Replay of the Hand. */
-export function HandRowView({ row, mode, tableSessionId }: { row: HandRow; mode: TableMode; tableSessionId: string }) {
-  const [seen, setSeen] = useState<number>();
-  return <tr className="sheet-hand">
-    <th scope="row"><span className="sheet-hand-id">
-      <HistoryLink fromHere className="sheet-hand-open" mode={mode} tableSessionId={tableSessionId} handId={row.handId}>{row.label}</HistoryLink>
-      <span className="numeric">{row.time} · {row.position}</span>
-    </span></th>
-    <td><HandCards row={row} seen={seen} /><Decisions row={row} mode={mode} tableSessionId={tableSessionId} focus={decision => setSeen(decision?.boardSeen)} /></td>
-    <td className="numeric sheet-result">{row.result}</td>
-  </tr>;
 }
 
 /**
@@ -167,7 +134,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
     {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
-      <tbody>{rows.map(hand => <HandRowView key={hand.key} row={hand} mode={mode} tableSessionId={tableSessionId} />)}</tbody>
+      <tbody>{rows.map(hand => <HandRowView key={hand.key} row={hand} links={{ mode, tableSessionId, fromHere: true }} />)}</tbody>
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={hands.isFetchingNextPage} onClick={() => void hands.fetchNextPage()}>{hands.isFetchingNextPage ? 'Loading…' : more}</button></div>}
     {hands.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more Hands.</p><button type="button" onClick={() => void hands.fetchNextPage()}>Retry</button></div>}

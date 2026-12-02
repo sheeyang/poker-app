@@ -90,34 +90,54 @@ export interface DecisionButton {
   /** Only when the hand filters are set and this decision does not pass them: it shows dimmed in a Hand that does. */
   readonly dimmed?: true;
 }
-/** One Hand of the sheet's list. Opening it, or one of its decisions, is the Replay of `handId` in the table's Table History. */
-export interface HandRow {
+/**
+ * One Hand as a list of Hands shows it, in a Sitting's sheet, Find hands or Table History. Opening it, or one of its
+ * decisions, is the Replay of `handId` in the table's Table History.
+ */
+export interface ListedHand {
   readonly key: string;
   readonly handId: string;
   /** "Hand 12": the table-wide number. */
   readonly label: string;
   /** When it completed, "19:07". */
   readonly time: string;
+  /** The viewer's Position; absent in a Watched Hand. */
+  readonly position?: string;
+  /** The viewer's own hole cards; absent in a Watched Hand. */
+  readonly holeCards?: readonly Card[];
+  /** The final board; absent while it is held back until the replay's result step. */
+  readonly board?: readonly Card[];
+  readonly decisions: readonly DecisionButton[];
+  /** Only a Hand the viewer was dealt into with no decision of theirs: a walk. */
+  readonly noDecision?: 'No decision';
+  /** The net result in big blinds at the table's big blind, signed and styled alike up or down; absent in a Watched Hand. */
+  readonly result?: string;
+}
+/** One Hand of a Sitting's sheet: always one the viewer was dealt into. */
+export interface HandRow extends ListedHand {
   readonly position: string;
   readonly holeCards: readonly Card[];
   readonly board: readonly Card[];
-  readonly decisions: readonly DecisionButton[];
-  /** Only a Hand with no decision of the User's: a walk. */
-  readonly noDecision?: 'No decision';
-  /** The net result in big blinds at the table's big blind, signed and styled alike up or down. */
   readonly result: string;
+}
+/**
+ * One of the viewer's decisions as a button into the Replay at its step: its street, the action, and its Decision Score
+ * (0 to 1) once a finished summary covers it. `title` says what pointing at it tells; `dimmed` that the hand filters pass
+ * the Hand but not this decision.
+ */
+export function decisionButton(decision: { readonly decisionId: string; readonly street: Street; readonly action: SittingHand['decisions'][number]['action']; readonly step: string }, score: number | undefined, title: string, dimmed = false): DecisionButton {
+  return {
+    ...scoreOf(score),
+    key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
+    boardSeen: boardSeen(decision.street), title, ...(dimmed ? { dimmed: true as const } : {}),
+  };
 }
 /** A Hand's row; `score` gives a decision's Decision Score (0 to 1) when a finished summary covers it. */
 export function handRow(hand: SittingHand, bigBlind: number, score: (decisionId: string) => number | undefined = () => undefined): HandRow {
   return {
     key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clockTime(new Date(hand.completedAt)), position: hand.position,
     holeCards: hand.holeCards, board: hand.board,
-    decisions: hand.decisions.map(decision => ({
-      ...scoreOf(score(decision.decisionId)),
-      key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
-      boardSeen: boardSeen(decision.street), title: `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`,
-      ...(decision.matches ? {} : { dimmed: true as const }),
-    })),
+    decisions: hand.decisions.map(decision => decisionButton(decision, score(decision.decisionId), `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`, !decision.matches)),
     ...(hand.decisions.length === 0 ? { noDecision: 'No decision' as const } : {}),
     result: resultLabel(hand.net, bigBlind),
   };

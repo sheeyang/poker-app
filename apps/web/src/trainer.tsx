@@ -13,7 +13,7 @@ import { liveFelt } from './felt-view.js';
 import { ActionTray, CommandFeedback } from './controls.js';
 import { TableSettings } from './settings.js';
 import { JoinLinkDialog, JoinTable, JoinTableSkeleton } from './join-table.js';
-import { HistoryLink } from './table-history-screen.js';
+import { HistoryLink } from './hand-row.js';
 import { handResult } from './hand-result.js';
 import { nextHandLabel } from './online-status.js';
 import { useTableInteractions } from './table-interactions.js';

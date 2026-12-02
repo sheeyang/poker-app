@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { AnalysisUpdate, ScoreSummary, ScoreSummaryScope, StrategyDescriptor } from '@poker/contracts';
+import type { AnalysisUpdate, TableSummaryDecision, ScoreSummary, ScoreSummaryScope, StrategyDescriptor } from '@poker/contracts';
 import { immutableData } from '@poker/strategies';
 import type { createAnalysis, FrozenEvaluationInput } from './analysis.js';
 import type { AcceptTableJobResult } from './mutations.js';
 import type { ProgressChannel } from './progress.js';
 import { pendingRequest } from './pending-request.js';
-import { progressOf, type Entry, type SharedAnalysisCoordinator } from './shared-analyses.js';
+import { progressOf, scoresOfMember, type Entry, type SharedAnalysisCoordinator } from './shared-analyses.js';
 /** `participantId` keys the summary: only that player's User reads or retries it. */
 interface FrozenSummaryMetadata {
   readonly participantId: string; readonly tableSessionId: string;
@@ -18,6 +18,17 @@ interface FrozenSummaryMetadata {
   readonly historyUserId?: string;
 }
 export type FrozenScoreSummary = FrozenSummaryMetadata & ScoreSummaryScope;
+/**
+ * Every decision a complete summary covers, with its scores under the summary's Strategy, so Table History can show each
+ * beside its decision. Nothing until the summary is complete, so no score shows before it has finished.
+ */
+function scoredDecisions(entry: Entry): { decisions?: TableSummaryDecision[] } {
+  if (entry.outcome.status !== 'complete') return {};
+  return { decisions: entry.members.flatMap(member => {
+    const scores = scoresOfMember(member);
+    return scores ? [{ decisionId: member.input.identity.decisionId, decisionScore: scores.decisionScore, actionRankScore: scores.actionRankScore }] : [];
+  }) };
+}
 interface TableRequest { readonly input: FrozenScoreSummary; identity: Omit<ScoreSummary, 'status' | 'progress'>; readonly entry: Entry; readonly userId: string; readonly follow: () => void }
 /**
  * A table's Score Summaries: a Hand's or the Table Session's, read and retried by the Participant they are for. Its
@@ -28,7 +39,7 @@ interface TableRequest { readonly input: FrozenScoreSummary; identity: Omit<Scor
 export function createTableSummaries(analysis: ReturnType<typeof createAnalysis>, shared: SharedAnalysisCoordinator, publish: (participantId: string, update: AnalysisUpdate, userId: string) => void, acceptJobResult: AcceptTableJobResult, progress: ProgressChannel) {
   const { ask, watch, reduce, pump, dependenciesOf, entryOf, retryEntry } = shared;
   const requests = new Map<string, TableRequest>();
-  const tableSummary = (request: TableRequest): ScoreSummary => immutableData({ ...request.identity, attemptId: request.entry.attempt, progress: progressOf(request.entry), ...request.entry.outcome } as ScoreSummary);
+  const tableSummary = (request: TableRequest): ScoreSummary => immutableData({ ...request.identity, attemptId: request.entry.attempt, progress: progressOf(request.entry), ...request.entry.outcome, ...scoredDecisions(request.entry) } as ScoreSummary);
   return {
     /** Starts the summary `input` froze, for the User `userId` that asked for it: they alone are told of it. */
     async create(input: FrozenScoreSummary, userId: string): Promise<ScoreSummary> {

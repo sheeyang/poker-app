@@ -12,7 +12,8 @@ import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';
 import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle } from './find-hands.js';
 import { moreHands, type SittingRef } from './sitting-sheet.js';
 import { scoredDecisions } from './sitting-summaries.js';
-import { HandRowView, useSheetKeys } from './sitting-sheet-view.js';
+import { useSheetKeys } from './sitting-sheet-view.js';
+import { HandRowView } from './hand-row.js';
 import { foundHandsKey } from './live-sittings.js';
 
 /**
@@ -64,7 +65,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
           <button type="button" className="found-sitting" aria-label={`Open ${group.label}`} onClick={() => onOpen(group.ref)}><span className="found-name">{group.name}</span><span className="sheet-number">{group.sitting}</span><Icon name="chevron" size={13} /></button>
           <span className="found-meta numeric">{group.played}, {group.span.split(' · ')[0]} · {group.found}</span>
         </th></tr>
-        {group.rows.map(row => <HandRowView key={row.key} row={row} mode={mode} tableSessionId={group.tableSessionId} />)}
+        {group.rows.map(row => <HandRowView key={row.key} row={row} links={{ mode, tableSessionId: group.tableSessionId, fromHere: true }} />)}
       </tbody>)}
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{found.isFetchingNextPage ? 'Loading…' : more}</button></div>}

@@ -18,7 +18,7 @@ import { Skeleton } from './loading-skeleton.js';
 import { FeltPreview, SeatGlyph, type SeatMark } from './felt.js';
 import { usePageTitle, useShell } from './app-shell.js';
 import { CurrentTableRefusal } from './current-table-refusal.js';
-import { HistoryLink } from './table-history-screen.js';
+import { HistoryLink } from './hand-row.js';
 import { SittingSheet } from './sitting-sheet-view.js';
 import { HandFilterChip } from './hand-filter-bar.js';
 import { ScoreAnalysisLine, useScoreAnalysis } from './score-analysis-line.js';

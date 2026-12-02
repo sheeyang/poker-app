@@ -104,7 +104,7 @@ test('unequal Hands produce decision-weighted session means and share member job
     const live=f.connect(t),other=f.connect(stranger);await expect.poll(()=>live.messages.some(message=>message.type==='user-channel-ready')).toBe(true);
     const [session,handA,handB]=await Promise.all([f.post(t,'session-summaries',{}),f.post(t,'hand-summaries',{handId:'hand-1'}),f.post(t,'hand-summaries',{handId:'hand-2'})].map(async response=>(await response).json()));
     expect(session).toMatchObject({scope:'table-session',status:'pending',decisionCount:4,capturedPokerRevision:before.pokerRevision,referenceStrategy:reference,decisionIds:['hand-1/decision-1','hand-2/decision-2','hand-2/decision-3','hand-2/decision-5']});
-    expect(session).not.toHaveProperty('averages');expect(handA.scope).toBe('hand');
+    expect(session).not.toHaveProperty('averages');expect(session).not.toHaveProperty('decisions');expect(handA.scope).toBe('hand');
     const readable:Promise<unknown>[]=[];live.socket.on('message',raw=>{const message=JSON.parse(raw.toString());if(message.resource==='summary'&&message.requestId===session.requestId)readable.push(f.summary(t,message.requestId).then(response=>response.json()));});
     await expect.poll(()=>f.evaluations.length).toBe(2);
     for(const evaluation of f.evaluations.slice())evaluation.result.resolve(independentPolicy(evaluation.view));
@@ -113,6 +113,10 @@ test('unequal Hands produce decision-weighted session means and share member job
     await expect.poll(async()=>(await(await f.summary(t,session.requestId)).json()).status).toBe('complete');
     const complete=await(await f.summary(t,session.requestId)).json();
     expect(complete.averages).toEqual({decisionScore:.325,actionRankScore:.375});
+    // A complete summary lists each decision it covers with its scores, whose means are the averages.
+    expect(complete.decisions.map((decision:{decisionId:string})=>decision.decisionId)).toEqual(session.decisionIds);
+    const mean=(key:'decisionScore'|'actionRankScore')=>complete.decisions.reduce((total:number,decision:Record<string,number>)=>total+decision[key]!,0)/complete.decisions.length;
+    expect(mean('decisionScore')).toBeCloseTo(.325,14);expect(mean('actionRankScore')).toBeCloseTo(.375,14);
     await expect.poll(()=>readable.length).toBe(1);expect(await Promise.all(readable)).toEqual([expect.objectContaining({status:'complete',averages:{decisionScore:.325,actionRankScore:.375}})]);
     await expect.poll(async()=>(await(await f.summary(t,handA.requestId)).json()).status).toBe('complete');
     await expect.poll(async()=>(await(await f.summary(t,handB.requestId)).json()).status).toBe('complete');
