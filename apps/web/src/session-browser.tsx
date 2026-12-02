@@ -158,7 +158,7 @@ function LedgerStatus({ row }: { row: Extract<LedgerRow, { row: 'sitting' | 'no-
  */
 function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<LedgerRow, { row: 'sitting' | 'no-hands' }>; children: ReactNode }) {
   const { tableSessionId, label } = row;
-  if (row.kind === 'closed') return <HistoryLink className="ledger-open" mode={mode} tableSessionId={tableSessionId} label={label}>{children}</HistoryLink>;
+  if (row.kind === 'closed') return <HistoryLink fromHere className="ledger-open" mode={mode} tableSessionId={tableSessionId} label={label}>{children}</HistoryLink>;
   return row.kind === 'practice'
     ? <Link className="ledger-open" aria-label={label} to="/practice/$tableSessionId" params={{ tableSessionId }}>{children}</Link>
     : <Link className="ledger-open" aria-label={label} to="/online/$tableSessionId" params={{ tableSessionId }}>{children}</Link>;

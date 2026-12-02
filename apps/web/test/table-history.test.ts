@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
-import { completedLabel, handRows, historyStanding, returnBar } from '../src/table-history.js';
+import { completedLabel, handRows, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows } from '../src/table-history.js';
 import { summaryFigures } from '../src/summary-figures.js';
 
 const hand = (change: Partial<TableHistoryHand> = {}): TableHistoryHand => ({
@@ -9,40 +9,99 @@ const hand = (change: Partial<TableHistoryHand> = {}): TableHistoryHand => ({
   payouts: [{ participantId: 'you', amount: 140 }], ...change,
 });
 
-describe('the Table History rows', () => {
+describe('the Table History ledger rows', () => {
   it('number each Hand with the table-wide number and list the newest first', () => {
-    const rows = handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand()], 'you');
+    const rows = handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand()], 'you', 20);
     expect(rows.map(row => [row.key, row.label])).toEqual([['hand-37', 'Hand 37'], ['hand-36', 'Hand 36']]);
   });
-  it('name the viewer "You", show cards only where the server gave them, and say who won what', () => {
-    const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex' }], showdown: false, payouts: [{ participantId: 'rex', amount: 60 }, { participantId: 'rex', amount: 20 }] })], 'you');
-    expect(row!.participants).toEqual([{ participantId: 'you', name: 'You', cards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', cards: undefined }]);
-    expect(row!.result).toBe('Rex won 80');
+  it('give the viewer’s own cards, count who was dealt in, and set a showdown’s cards beside the winner who showed them', () => {
+    const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo' }], payouts: [{ participantId: 'rex', amount: 140 }] })], 'you', 20);
+    expect(row).toMatchObject({ players: 3, holeCards: ['Ah', 'Qs'], winners: [{ participantId: 'rex', name: 'Rex', amount: '7 BB', cards: ['9d', '9s'] }], alsoShown: [] });
+  });
+  it('list the cards a showdown revealed of anyone else who did not win, and never the viewer’s own as shown', () => {
+    const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }] })], 'you', 20);
+    expect(row!.winners).toEqual([{ participantId: 'you', name: 'You', amount: '7 BB' }]);
+    expect(row!.alsoShown).toEqual([{ participantId: 'rex', name: 'Rex', cards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', cards: ['2c', '2d'] }]);
+  });
+  it('name each winner once, the viewer as "You", with their share in big blinds', () => {
+    const [row] = handRows([hand({ showdown: false, dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex' }], payouts: [{ participantId: 'rex', amount: 60 }, { participantId: 'rex', amount: 20 }, { participantId: 'you', amount: 30 }] })], 'you', 20);
+    expect(row!.winners).toEqual([{ participantId: 'rex', name: 'Rex', amount: '4 BB' }, { participantId: 'you', name: 'You', amount: '1.5 BB' }]);
     expect(row!.ending).toBe('No showdown');
   });
-  it('report a split pot as each winner’s share, and whether the viewer was dealt in', () => {
-    const [row] = handRows([hand({ viewerDealtIn: false, payouts: [{ participantId: 'you', amount: 70 }, { participantId: 'rex', amount: 70 }] })], 'you');
-    expect(row!.result).toBe('You won 70 · Rex won 70');
-    expect(row!.ending).toBe('Showdown');
-    expect(row!.dealtIn).toBe(false);
+  it('give the viewer’s net result in signed big blinds, as the Sittings ledger does', () => {
+    expect(handRows([hand({ viewerNet: 70 })], 'you', 20)[0]!.result).toBe('+3.5 BB');
+    expect(handRows([hand({ viewerNet: -40 })], 'you', 20)[0]!.result).toBe('−2 BB');
+    expect(handRows([hand({ viewerNet: 0 })], 'you', 20)[0]!.result).toBe('0 BB');
+  });
+  it('give a Watched Hand no cards of the viewer’s and no result', () => {
+    const [row] = handRows([hand({ viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }], payouts: [{ participantId: 'rex', amount: 70 }, { participantId: 'mo', amount: 70 }] })], 'you', 20);
+    expect(row).toMatchObject({ dealtIn: false, holeCards: undefined, result: undefined, ending: 'Showdown', alsoShown: [] });
+    expect(row!.winners.map(winner => `${winner.name} ${winner.amount} ${winner.cards?.join(' ')}`)).toEqual(['Rex 3.5 BB 9d 9s', 'Mo 3.5 BB 2c 2d']);
   });
 });
 
 describe('the Table History row of the Hand being replayed', () => {
-  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand()], 'you', concealed);
-  it('shows only its number, completion time and who was dealt in until its result step: no board, result, ending or cards', () => {
+  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70 })], 'you', 20, concealed);
+  it('shows only its number, completion time, how many were dealt in and the viewer’s own cards until its result step: no board, winners, shown cards or result', () => {
     const [selected] = before('hand-37');
-    expect(selected).toMatchObject({ key: 'hand-37', label: 'Hand 37', completed: completedLabel(Date.UTC(2026, 10, 22, 14, 5)), dealtIn: true, concealed: true, board: undefined, result: undefined, ending: undefined });
-    expect(selected!.participants).toEqual([{ participantId: 'you', name: 'You', cards: undefined }, { participantId: 'rex', name: 'Rex', cards: undefined }]);
+    expect(selected).toEqual({ key: 'hand-37', handNumber: 37, label: 'Hand 37', completed: completedLabel(Date.UTC(2026, 10, 22, 14, 5)), players: 2, dealtIn: true, concealed: true,
+      holeCards: ['Ah', 'Qs'], board: undefined, winners: [], alsoShown: [], ending: undefined, result: undefined });
   });
-  it('shows its board, result, ending and cards at the result step', () => {
+  it('shows its board, winners, shown cards and result at the result step', () => {
     const [selected] = before(undefined);
-    expect(selected).toMatchObject({ concealed: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], result: 'You won 140', ending: 'Showdown' });
-    expect(selected!.participants.map(participant => participant.cards)).toEqual([['Ah', 'Qs'], ['9d', '9s']]);
+    expect(selected).toMatchObject({ concealed: false, holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], ending: 'Showdown', result: '+3.5 BB' });
+    expect(selected!.winners).toEqual([{ participantId: 'you', name: 'You', amount: '7 BB' }]);
+    expect(selected!.alsoShown).toEqual([{ participantId: 'rex', name: 'Rex', cards: ['9d', '9s'] }]);
   });
   it('leaves every other Hand’s row as it is, whether or not one is concealed', () => {
     expect(before('hand-37')[1]).toEqual(before(undefined)[1]);
-    expect(before('hand-37')[1]).toMatchObject({ concealed: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], result: 'You won 140', ending: 'Showdown' });
+    expect(before('hand-37')[1]).toMatchObject({ concealed: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], ending: 'Showdown' });
+  });
+});
+
+describe('which Hands the Table History ledger lists', () => {
+  const rows = handRows([hand({ handId: 'hand-35', handNumber: 35 }), hand({ handId: 'hand-36', handNumber: 36, viewerDealtIn: false }), hand()], 'you', 20);
+  it('lists every Hand, or only those the viewer was dealt into', () => {
+    expect(scopedRows(rows, 'all', undefined).map(row => row.handNumber)).toEqual([37, 36, 35]);
+    expect(scopedRows(rows, 'dealt-in', undefined).map(row => row.handNumber)).toEqual([37, 35]);
+  });
+  it('keeps a Watched Hand that is open in the replay, so choosing "Dealt in" never closes it', () => {
+    expect(scopedRows(rows, 'dealt-in', 'hand-36').map(row => row.handNumber)).toEqual([37, 36, 35]);
+  });
+});
+
+describe('the Table History ledger’s pages', () => {
+  const many = handRows(Array.from({ length: 120 }, (_, index) => hand({ handId: `hand-${index + 1}`, handNumber: index + 1 })), 'you', 20);
+  it('draws the newest fifty first, and says how many "Show earlier hands" draws next', () => {
+    const page = pagedRows(many, historyPageSize, undefined);
+    expect(page.rows.map(row => row.handNumber).slice(0, 2)).toEqual([120, 119]);
+    expect(page.rows).toHaveLength(50);
+    expect(page.earlier).toBe(50);
+    expect(pagedRows(many, 100, undefined).earlier).toBe(20);
+    expect(pagedRows(many, 150, undefined)).toMatchObject({ earlier: 0 });
+  });
+  it('always draws as far back as the open Hand, wherever it is', () => {
+    const page = pagedRows(many, historyPageSize, 'hand-3');
+    expect(page.rows.at(-1)!.handNumber).toBe(3);
+    expect(page.earlier).toBe(2);
+  });
+});
+
+describe('previous and next Hand', () => {
+  const rows = handRows([hand({ handId: 'hand-35', handNumber: 35 }), hand({ handId: 'hand-36', handNumber: 36 }), hand()], 'you', 20);
+  it('go to the Hand played before and after the open one', () => {
+    const { previous, next } = neighbourHands(rows, 'hand-36');
+    expect([previous?.handNumber, next?.handNumber]).toEqual([35, 37]);
+  });
+  it('stop at the first and the latest Hand, and go nowhere when the ledger does not list the open Hand', () => {
+    expect(neighbourHands(rows, 'hand-35')).toEqual({ next: rows[1] });
+    expect(neighbourHands(rows, 'hand-37')).toEqual({ previous: rows[1] });
+    expect(neighbourHands(rows, 'hand-99')).toEqual({});
+    expect(neighbourHands(rows, undefined)).toEqual({});
+  });
+  it('step over the Watched Hands the ledger does not list', () => {
+    const listed = scopedRows(handRows([hand({ handId: 'hand-35', handNumber: 35 }), hand({ handId: 'hand-36', handNumber: 36, viewerDealtIn: false }), hand()], 'you', 20), 'dealt-in', 'hand-37');
+    expect(neighbourHands(listed, 'hand-37').previous?.handNumber).toBe(35);
   });
 });
 
