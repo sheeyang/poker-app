@@ -76,21 +76,32 @@ describe('a Hand of the sheet', () => {
     expect(handRow(hand({ net: -10 }), 20).result).toBe('−0.5 BB');
   });
 
-  it('lists every decision as text, the street and the action, each opening the Replay of its Hand at its step', () => {
+  it('lists every decision with its street, the action, the pot it faced and how much of the board was out, each opening the Replay of its Hand at its step', () => {
     expect(handRow(hand(), 20).decisions).toEqual([
-      { key: 'hand-12/decision-1', street: 'Pre', streetName: 'Preflop', action: 'Raise-to 60', step: 'decision-1', boardSeen: 0, title: 'Pot 1.5 BB · open the Replay at this decision' },
-      { key: 'hand-12/decision-4', street: 'Flop', streetName: 'Flop', action: 'Bet-to 100', step: 'decision-4', boardSeen: 3, title: 'Pot 18.5 BB · open the Replay at this decision' },
-      { key: 'hand-12/decision-6', street: 'River', streetName: 'River', action: 'Check', step: 'decision-6', boardSeen: 5, title: 'Pot 18.5 BB · open the Replay at this decision' },
+      { key: 'hand-12/decision-1', street: 'Preflop', action: 'Raise-to 60', step: 'decision-1', pot: '1.5 BB', boardSeen: 0 },
+      { key: 'hand-12/decision-4', street: 'Flop', action: 'Bet-to 100', step: 'decision-4', pot: '18.5 BB', boardSeen: 3 },
+      { key: 'hand-12/decision-6', street: 'River', action: 'Check', step: 'decision-6', pot: '18.5 BB', boardSeen: 5 },
     ]);
+  });
+
+  it('knows how much of the board was out at each street, so the cards still to come can be dimmed', () => {
+    expect(['preflop', 'flop', 'turn', 'river'].map(street => boardSeen(street as 'preflop'))).toEqual([0, 3, 4, 5]);
+  });
+
+  it('gives a decision its Decision Score out of 100 once a finished summary covers it, and dims one the hand filters do not pass', () => {
+    const [first, second] = handRow(hand({ decisions: [
+      { decisionId: 'hand-12/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'call' }, pot: 30, potBigBlinds: 1.5, matches: true },
+      { decisionId: 'hand-12/decision-4', step: 'decision-4', street: 'flop', action: { type: 'check' }, pot: 60, potBigBlinds: 3, matches: false },
+    ] }), 20, id => id === 'hand-12/decision-1' ? .734 : undefined).decisions;
+    expect(first).toMatchObject({ score: '73', scoreLabel: 'Decision Score 73 out of 100' });
+    expect(first).not.toHaveProperty('dimmed');
+    expect(second).toMatchObject({ dimmed: true });
+    expect(second).not.toHaveProperty('score');
   });
 
   it('says No decision for a Hand the User only watched, a walk', () => {
     expect(handRow(hand({ decisions: [], board: [], net: 10 }), 20)).toMatchObject({ decisions: [], noDecision: 'No decision', board: [], result: '+0.5 BB' });
     expect(handRow(hand(), 20)).not.toHaveProperty('noDecision');
-  });
-
-  it('knows how much of the board was out at each street, so the cards still to come can be dimmed', () => {
-    expect(['preflop', 'flop', 'turn', 'river'].map(street => boardSeen(street as 'preflop'))).toEqual([0, 3, 4, 5]);
   });
 });
 

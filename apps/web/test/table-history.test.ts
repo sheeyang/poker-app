@@ -19,18 +19,13 @@ describe('the Table History ledger rows', () => {
     const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo' }], payouts: [{ participantId: 'rex', amount: 140 }] })], 'you', 20);
     expect(row).toMatchObject({ holeCards: ['Ah', 'Qs'], winners: [{ participantId: 'rex', name: 'Rex', amount: '7 BB', cards: ['9d', '9s'] }], alsoShown: [] });
   });
-  it('give the time it completed, the viewer’s Position, their Sitting and their decisions, each opening the Replay at its step, as a Sitting’s sheet lists them', () => {
+  it('give the time it completed, the viewer’s Position and their Sitting, but not their decisions: reviewing those is a Sitting’s', () => {
     const [row] = handRows([hand({ position: 'BTN', sitting: 2, decisions: [
       { decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 } },
-      { decisionId: 'hand-37/decision-4', step: 'decision-4', street: 'flop', action: { type: 'bet', betTo: 100 } },
-    ] })], 'you', 20, undefined, id => id === 'hand-37/decision-1' ? .734 : undefined);
+    ] })], 'you', 20);
     expect(row).toMatchObject({ handId: 'hand-37', time: clockTime(new Date(Date.UTC(2026, 10, 22, 14, 5))), position: 'BTN', sitting: 2 });
-    expect(row!.decisions.map(decision => [decision.street, decision.step, decision.score])).toEqual([['Pre', 'decision-1', '73'], ['Flop', 'decision-4', undefined]]);
+    expect(row).not.toHaveProperty('decisions');
     expect(row).not.toHaveProperty('noDecision');
-  });
-  it('say "No decision" of a Hand the viewer was dealt into without deciding, and nothing of a Watched Hand', () => {
-    expect(handRows([hand({ decisions: [] })], 'you', 20)[0]).toMatchObject({ decisions: [], noDecision: 'No decision' });
-    expect(handRows([hand({ viewerDealtIn: false })], 'you', 20)[0]).not.toHaveProperty('noDecision');
   });
   it('list the cards a showdown revealed of anyone else who did not win, and never the viewer’s own as shown', () => {
     const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }] })], 'you', 20);
@@ -49,7 +44,7 @@ describe('the Table History ledger rows', () => {
   });
   it('give a Watched Hand no cards of the viewer’s and no result', () => {
     const [row] = handRows([hand({ viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }], payouts: [{ participantId: 'rex', amount: 70 }, { participantId: 'mo', amount: 70 }] })], 'you', 20);
-    expect(row).toMatchObject({ dealtIn: false, decisions: [], ending: 'Showdown', alsoShown: [] });
+    expect(row).toMatchObject({ dealtIn: false, ending: 'Showdown', alsoShown: [] });
     for (const absent of ['holeCards', 'position', 'sitting', 'result']) expect(row).not.toHaveProperty(absent);
     expect(row!.winners.map(winner => `${winner.name} ${winner.amount} ${winner.cards?.join(' ')}`)).toEqual(['Rex 3.5 BB 9d 9s', 'Mo 3.5 BB 2c 2d']);
   });
@@ -58,16 +53,15 @@ describe('the Table History ledger rows', () => {
 describe('the Table History row of the Hand being replayed', () => {
   const decisions = [{ decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop' as const, action: { type: 'call' as const } }];
   const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70, position: 'BB', sitting: 1, decisions })], 'you', 20, concealed);
-  it('shows only its number, time, the viewer’s Position and own cards until its result step: no board, decisions, winners, shown cards or result', () => {
+  it('shows only its number, time, the viewer’s Position and own cards until its result step: no board, winners, shown cards or result', () => {
     const [selected] = before('hand-37');
     const completedAt = Date.UTC(2026, 10, 22, 14, 5);
     expect(selected).toEqual({ key: 'hand-37', handId: 'hand-37', handNumber: 37, label: 'Hand 37', completedAt, time: clockTime(new Date(completedAt)), dealtIn: true, concealed: true,
-      position: 'BB', holeCards: ['Ah', 'Qs'], sitting: 1, decisions: [], winners: [], alsoShown: [], ending: undefined });
+      position: 'BB', holeCards: ['Ah', 'Qs'], sitting: 1, winners: [], alsoShown: [], ending: undefined });
   });
   it('shows its board, winners, shown cards and result at the result step', () => {
     const [selected] = before(undefined);
     expect(selected).toMatchObject({ concealed: false, holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], ending: 'Showdown', result: '+3.5 BB' });
-    expect(selected!.decisions.map(decision => decision.step)).toEqual(['decision-1']);
     expect(selected!.winners).toEqual([{ participantId: 'you', name: 'You', amount: '7 BB' }]);
     expect(selected!.alsoShown).toEqual([{ participantId: 'rex', name: 'Rex', cards: ['9d', '9s'] }]);
   });

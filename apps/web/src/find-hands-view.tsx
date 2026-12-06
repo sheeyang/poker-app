@@ -13,7 +13,7 @@ import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle } from '.
 import { moreHands, type SittingRef } from './sitting-sheet.js';
 import { scoredDecisions } from './sitting-summaries.js';
 import { useSheetKeys } from './sitting-sheet-view.js';
-import { HandRowView } from './hand-row.js';
+import { ReviewHead, ReviewRow } from './hand-row.js';
 import { foundHandsKey } from './live-sittings.js';
 
 /**
@@ -59,13 +59,13 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
     {found.isError && !found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t find Hands.</p><button type="button" onClick={() => void found.refetch()}>Retry</button></div>}
     {first && first.total === 0 && <div className="sheet-note"><p>{first.listedSittings === 0 ? 'No Sittings shown, so there are no Hands to find.' : 'No Hands match.'}</p>{filtered && <button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button>}</div>}
     {!!groups.length && <table className="ledger sheet-hands found-hands">
-      <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
+      <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       {groups.map(group => <tbody key={group.key} aria-label={group.label}>
         <tr className="found-group"><th colSpan={3} scope="rowgroup">
           <button type="button" className="found-sitting" aria-label={`Open ${group.label}`} onClick={() => onOpen(group.ref)}><span className="found-name">{group.name}</span><span className="sheet-number">{group.sitting}</span><Icon name="chevron" size={13} /></button>
           <span className="found-meta numeric">{group.played}, {group.span.split(' · ')[0]} · {group.found}</span>
         </th></tr>
-        {group.rows.map(row => <HandRowView key={row.key} row={row} links={{ mode, tableSessionId: group.tableSessionId, fromHere: true }} />)}
+        {group.rows.map(row => <ReviewRow key={row.key} row={row} links={{ mode, tableSessionId: group.tableSessionId, fromHere: true }} />)}
       </tbody>)}
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{found.isFetchingNextPage ? 'Loading…' : more}</button></div>}

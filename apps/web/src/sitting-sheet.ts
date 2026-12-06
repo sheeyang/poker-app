@@ -66,24 +66,26 @@ export function sheetRow(saved: readonly SavedTable[], sitting: Sitting, mode: T
   return table && table.kind !== 'unreadable' ? sittingRow(table, sitting, now) : undefined;
 }
 
-const streetShort: Readonly<Record<Street, string>> = { preflop: 'Pre', flop: 'Flop', turn: 'Turn', river: 'River' };
-const streetFull: Readonly<Record<Street, string>> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
+const streetName: Readonly<Record<Street, string>> = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const boardAtStreet: Readonly<Record<Street, number>> = { preflop: 0, flop: 3, turn: 4, river: 5 };
 /** How many board cards were out when a decision was taken on `street`. */
 export const boardSeen = (street: Street): number => boardAtStreet[street];
 
-/** One of the User's decisions, as the Hand's line of text shows it: a button that opens the Replay of its Hand at `step`. */
+/**
+ * One of the User's decisions as their review lists it, a link that opens the Replay of its Hand at `step`: the street,
+ * the action, the pot it faced and, once a finished summary covers it, its Decision Score.
+ */
 export interface DecisionButton {
   readonly key: string;
-  /** "Pre", "Flop", "Turn", "River"; `streetName` is whole. */
+  /** "Preflop", "Flop", "Turn", "River". */
   readonly street: string;
-  readonly streetName: string;
   /** "Raise-to 60". */
   readonly action: string;
   readonly step: string;
-  /** How many of the Hand's board cards were out; the rest are still to come at this decision. */
+  /** The pot it faced in big blinds, "18.5 BB". */
+  readonly pot: string;
+  /** How many of the Hand's board cards were out; the rest were still to come at this decision. */
   readonly boardSeen: number;
-  readonly title: string;
   /** Its Decision Score out of 100, "92", once a summary covering it has finished; `scoreLabel` says it in words. */
   readonly score?: string;
   readonly scoreLabel?: string;
@@ -91,45 +93,36 @@ export interface DecisionButton {
   readonly dimmed?: true;
 }
 /**
- * One Hand as a list of Hands shows it, in a Sitting's sheet, Find hands or Table History. Opening it, or one of its
- * decisions, is the Replay of `handId` in the table's Table History.
+ * One Hand of the User's review, in a Sitting's sheet or Find hands: always one they were dealt into. It is built around
+ * their decisions, with their cards and the board each was taken against; who won is Table History's. Opening it, or one
+ * of its decisions, is the Replay of `handId` in the table's Table History.
  */
-export interface ListedHand {
+export interface HandRow {
   readonly key: string;
   readonly handId: string;
   /** "Hand 12": the table-wide number. */
   readonly label: string;
   /** When it completed, "19:07". */
   readonly time: string;
-  /** The viewer's Position; absent in a Watched Hand. */
-  readonly position?: string;
-  /** The viewer's own hole cards; absent in a Watched Hand. */
-  readonly holeCards?: readonly Card[];
-  /** The final board; absent while it is held back until the replay's result step. */
-  readonly board?: readonly Card[];
-  readonly decisions: readonly DecisionButton[];
-  /** Only a Hand the viewer was dealt into with no decision of theirs: a walk. */
-  readonly noDecision?: 'No decision';
-  /** The net result in big blinds at the table's big blind, signed and styled alike up or down; absent in a Watched Hand. */
-  readonly result?: string;
-}
-/** One Hand of a Sitting's sheet: always one the viewer was dealt into. */
-export interface HandRow extends ListedHand {
   readonly position: string;
   readonly holeCards: readonly Card[];
+  /** The final board. */
   readonly board: readonly Card[];
+  readonly decisions: readonly DecisionButton[];
+  /** Only a Hand with no decision of the User's: a walk. */
+  readonly noDecision?: 'No decision';
+  /** The net result in big blinds at the table's big blind, signed and styled alike up or down. */
   readonly result: string;
 }
 /**
- * One of the viewer's decisions as a button into the Replay at its step: its street, the action, and its Decision Score
- * (0 to 1) once a finished summary covers it. `title` says what pointing at it tells; `dimmed` that the hand filters pass
- * the Hand but not this decision.
+ * One of the User's decisions as a link into the Replay at its step; `score` is its Decision Score (0 to 1) once a
+ * finished summary covers it, and `dimmed` says the hand filters pass the Hand but not this decision.
  */
-export function decisionButton(decision: { readonly decisionId: string; readonly street: Street; readonly action: SittingHand['decisions'][number]['action']; readonly step: string }, score: number | undefined, title: string, dimmed = false): DecisionButton {
+export function decisionButton(decision: SittingHand['decisions'][number], score: number | undefined): DecisionButton {
   return {
     ...scoreOf(score),
-    key: decision.decisionId, street: streetShort[decision.street], streetName: streetFull[decision.street], action: actionLabel(decision.action), step: decision.step,
-    boardSeen: boardSeen(decision.street), title, ...(dimmed ? { dimmed: true as const } : {}),
+    key: decision.decisionId, street: streetName[decision.street], action: actionLabel(decision.action), step: decision.step,
+    pot: `${Number(decision.potBigBlinds.toFixed(1))} BB`, boardSeen: boardSeen(decision.street), ...(decision.matches ? {} : { dimmed: true as const }),
   };
 }
 /** A Hand's row; `score` gives a decision's Decision Score (0 to 1) when a finished summary covers it. */
@@ -137,7 +130,7 @@ export function handRow(hand: SittingHand, bigBlind: number, score: (decisionId:
   return {
     key: hand.handId, handId: hand.handId, label: `Hand ${hand.handNumber}`, time: clockTime(new Date(hand.completedAt)), position: hand.position,
     holeCards: hand.holeCards, board: hand.board,
-    decisions: hand.decisions.map(decision => decisionButton(decision, score(decision.decisionId), `Pot ${Number(decision.potBigBlinds.toFixed(1))} BB · open the Replay at this decision`, !decision.matches)),
+    decisions: hand.decisions.map(decision => decisionButton(decision, score(decision.decisionId))),
     ...(hand.decisions.length === 0 ? { noDecision: 'No decision' as const } : {}),
     result: resultLabel(hand.net, bigBlind),
   };

@@ -8,10 +8,10 @@ import { Card } from './cards.js';
 import { Icon } from './icons.js';
 import { Skeleton } from './loading-skeleton.js';
 import { chips } from './table-model.js';
-import { HandRowView, HistoryLink } from './hand-row.js';
+import { HistoryLink, ReviewHead, ReviewRow } from './hand-row.js';
 import type { LiveDetails } from './saved-tables.js';
 import type { LedgerRow } from './sittings-ledger.js';
-import { handRow, moreHands, sheetRow, type DecisionButton, type HandRow, type SittingRef } from './sitting-sheet.js';
+import { handRow, moreHands, sheetRow, type SittingRef } from './sitting-sheet.js';
 import { scoredDecisions, summaryFilter, type SummaryOptions } from './sitting-summaries.js';
 import { SittingsSummaryPanel } from './sitting-summary-view.js';
 
@@ -69,8 +69,9 @@ export function useSheetKeys(onClose: () => void, scroller: RefObject<HTMLElemen
 }
 
 /**
- * A Sitting opened beside the ledger (ADR-0042): its facts, the way back to its table (the latest Sitting only), Open
- * Table History, the hand filters, and the Hands they admit, newest first, fifty at a time. The hand filters belong to the
+ * A Sitting opened beside the ledger for review (ADR-0042): its facts, the way back to its table (the latest Sitting
+ * only), a link to everything at the table (its Table History), the hand filters, and the Hands they admit, newest first,
+ * fifty at a time, each listing the User's decisions with their scores. The hand filters belong to the
  * page, not the sheet: they stay set as another Sitting opens. Escape and the close button close it, unless the Escape
  * closes a filter's menu; on a phone it fills the screen and "All Sittings" leads back to the ledger.
  */
@@ -105,6 +106,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
       {onFoundHands && <button type="button" className="text-button sheet-found" onClick={onFoundHands}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>Found hands</button>}
       <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sittings</button>
       <button type="button" className="icon-button sheet-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
+      <p className="sheet-kicker">Review</p>
       <h2 id="sitting-sheet-title" tabIndex={-1} ref={heading}>{row ? <>{row.name} <span className="sheet-number">{row.sitting}</span></> : label}</h2>
       {row && <>
         <dl className="sheet-facts">
@@ -115,7 +117,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
         </dl>
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
-          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Open Table History</HistoryLink>
+          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Everything at this table</HistoryLink>
           {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Sitting</button>}
         </div>
       </>}
@@ -133,8 +135,8 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
       : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Sitting’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
     {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
-      <thead><tr><th scope="col">Hand</th><th scope="col">Cards</th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
-      <tbody>{rows.map(hand => <HandRowView key={hand.key} row={hand} links={{ mode, tableSessionId, fromHere: true }} />)}</tbody>
+      <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
+      <tbody>{rows.map(hand => <ReviewRow key={hand.key} row={hand} links={{ mode, tableSessionId, fromHere: true }} />)}</tbody>
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={hands.isFetchingNextPage} onClick={() => void hands.fetchNextPage()}>{hands.isFetchingNextPage ? 'Loading…' : more}</button></div>}
     {hands.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more Hands.</p><button type="button" onClick={() => void hands.fetchNextPage()}>Retry</button></div>}

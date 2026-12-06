@@ -3,25 +3,39 @@ import { actionWindowOpen, deadlineCountdown } from './presentation.js';
 import { chips } from './table-model.js';
 import { tablePath } from './table-address.js';
 import { bigBlindsLabel, clockTime, playedLabel, resultLabel as netLabel, type PlayedLabel } from './sittings-ledger.js';
-import { decisionButton, type ListedHand } from './sitting-sheet.js';
 import type { Followed } from './request-progress.js';
 
 /**
- * One completed Hand as a row of the Table History ledger, in the same shape as a Sitting's sheet lists it (`ListedHand`):
- * its number, time and the viewer's Position; their cards beside the board, with their decisions; who won with the cards a
- * showdown revealed; and their own result. Pure: the server alone decides what each viewer may see.
+ * One completed Hand as a row of the Table History ledger, which tells what happened at the table: its number, time and
+ * the viewer's Position; their cards beside the board; who won with the cards a showdown revealed; and their own result.
+ * The viewer's decisions are not listed here: reviewing them is a Sitting's (its sheet and Find hands). Pure: the server
+ * alone decides what each viewer may see.
  */
-export interface HandRow extends ListedHand {
+export interface HandRow {
+  readonly key: string;
+  readonly handId: string;
+  /** "Hand 12": the table-wide number. */
+  readonly label: string;
+  /** When it completed, "19:07". */
+  readonly time: string;
+  /** The viewer's Position; absent in a Watched Hand. */
+  readonly position?: string;
+  /** The viewer's own hole cards; absent in a Watched Hand. */
+  readonly holeCards?: readonly Card[];
+  /** The final board; absent while it is held back until the replay's result step. */
+  readonly board?: readonly Card[];
+  /** The net result in big blinds at the table's big blind, signed and styled alike up or down; absent in a Watched Hand. */
+  readonly result?: string;
   readonly handNumber: number;
   readonly completedAt: number;
-  /** The viewer was dealt in, so made decisions in this Hand; otherwise it is a Watched Hand. */
+  /** The viewer was dealt in; otherwise it is a Watched Hand. */
   readonly dealtIn: boolean;
   /** The viewer's Sitting the Hand belongs to; absent in a Watched Hand. */
   readonly sitting?: number;
   /**
    * The Hand is being replayed and has not reached its result step: its row then gives only its number, time, the viewer's
    * Position and their own hole cards, which the replay shows from its first step, so the ledger never shows what the
-   * replay has not yet reached (Story 21). It has no board, decisions, winners, shown cards, ending or result.
+   * replay has not yet reached (Story 21). It has no board, winners, shown cards, ending or result.
    */
   readonly concealed: boolean;
   /** Each winner, the viewer as "You", with their share of the payouts in big blinds ("7.5 BB") and the cards a showdown revealed of theirs. */
@@ -46,10 +60,9 @@ export function resultLabel(payouts: TableHistoryOutcome['payouts'], nameOf: (pa
 /**
  * The Hands of a Table History as ledger rows, newest first, amounts in big blinds at `bigBlind`. `concealed` names the
  * Hand being replayed whose result step has not been reached: its row shows only its number, time, the viewer's Position
- * and own cards, with no board, decisions, winners, shown cards or result. Every other row is unchanged. `score` gives a
- * decision's Decision Score (0 to 1) once a finished summary covers it.
+ * and own cards, with no board, winners, shown cards or result. Every other row is unchanged.
  */
-export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId: string, bigBlind: number, concealed?: string, score: (decisionId: string) => number | undefined = () => undefined): HandRow[] {
+export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId: string, bigBlind: number, concealed?: string): HandRow[] {
   return [...hands].sort((a, b) => b.handNumber - a.handNumber).map(hand => {
     const name = (participantId: string) => participantId === viewerParticipantId ? 'You' : hand.dealtIn.find(dealt => dealt.participantId === participantId)?.name ?? '';
     const hidden = hand.handId === concealed;
@@ -58,14 +71,11 @@ export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId
     // Cards a showdown revealed: the viewer's own are their hole cards, never "shown".
     const shownCards = (participantId: string) => participantId === viewerParticipantId ? undefined : hand.dealtIn.find(dealt => dealt.participantId === participantId)?.holeCards;
     const holeCards = hand.dealtIn.find(dealt => dealt.participantId === viewerParticipantId)?.holeCards;
-    const decisions = hidden ? [] : (hand.decisions ?? []).map(decision => decisionButton(decision, score(decision.decisionId), 'Open the Replay at this decision'));
     return {
       key: hand.handId, handId: hand.handId, handNumber: hand.handNumber, label: `Hand ${hand.handNumber}`, completedAt: hand.completedAt, time: clockTime(new Date(hand.completedAt)),
       dealtIn: hand.viewerDealtIn, concealed: hidden,
       ...(hand.position ? { position: hand.position } : {}), ...(holeCards ? { holeCards } : {}), ...(hand.sitting ? { sitting: hand.sitting } : {}),
       ...(hidden ? {} : { board: hand.board }),
-      decisions,
-      ...(!hidden && hand.viewerDealtIn && decisions.length === 0 ? { noDecision: 'No decision' as const } : {}),
       winners: hidden ? [] : [...won].map(([participantId, amount]) => {
         const cards = shownCards(participantId);
         return { participantId, name: name(participantId), amount: bigBlindsLabel(amount, bigBlind), ...(cards ? { cards } : {}) };

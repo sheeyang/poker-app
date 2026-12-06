@@ -166,8 +166,8 @@ function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<Ledger
 
 /**
  * One row of the ledger: a Sitting, a table with no Hands yet, or a saved table that couldn't be read. A Sitting's row
- * opens its table like any other; the latest Sitting of a table also spells out its action, and its Hands button opens the
- * Sitting in the sheet beside the ledger. An earlier Sitting's action appears only while its row is pointed at or focused.
+ * opens its table like any other; the latest Sitting of a table also spells out its action, and its Review button opens the
+ * Sitting in the sheet beside the ledger, to review the User's decisions there. An earlier Sitting's action appears only while its row is pointed at or focused.
  */
 function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; row: LedgerRow; retry: () => void; opened: boolean; onHands: (sitting: SittingRef | undefined) => void }) {
   if (row.row === 'unreadable') return <tr className="ledger-row is-unreadable"><th scope="row" colSpan={6}><span className="muted">This saved table couldn’t be read.</span></th><td className="ledger-action"><button type="button" className="text-button" onClick={retry}>Retry</button></td></tr>;
@@ -186,9 +186,9 @@ function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; r
     <td className="ledger-action">{actionText}</td>
   </tr>;
   const played = `${row.played.day}, ${row.played.span}`;
-  // Where today's saved-tables row had its Table History link: Hands opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
-  const hands = <button type="button" className={`ledger-history sittings-hands-button${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Hands: ${name}, ${row.sitting}, ${blinds} blinds`}
-    onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="cards" size={15} /><span>Hands</span></button>;
+  // Review opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
+  const hands = <button type="button" className={`ledger-history sittings-hands-button${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Review ${name}, ${row.sitting}, ${blinds} blinds`}
+    onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="chart" size={15} /><span>Review</span></button>;
   // Under the hand filters: "3 / 14", the total quieter; a Sitting with no matching Hand is dimmed, not hidden.
   const [matching, of] = row.hands.split(' / ');
   return <tr className={`ledger-row is-${seated ? 'seated' : kind}${opened ? ' is-picked' : ''}${row.noMatch ? ' is-no-match' : ''}`}>

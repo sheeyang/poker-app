@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import type { TableMode } from '@poker/contracts';
+import type { Card as CardCode } from '@poker/contracts';
 import { Card } from './cards.js';
 import type { HistoryContext } from './table-address.js';
-import type { DecisionButton, ListedHand } from './sitting-sheet.js';
+import type { HandRow as ReviewHand } from './sitting-sheet.js';
+import type { HandRow as TableHand } from './table-history.js';
 
 /**
  * A link into a table's Table History, at one Hand's replay when given, and at one of its Replay Steps. `context` carries
@@ -23,45 +25,69 @@ export function HistoryLink({ mode, tableSessionId, handId, step, context, fromH
 export interface RowLinks { readonly mode: TableMode; readonly tableSessionId: string; readonly fromHere?: boolean; readonly context?: HistoryContext }
 
 /**
- * The Hand's cards as the app draws them: the viewer's hole cards ("Watched" in a Watched Hand), a hairline, then the
- * board; cards still to come at the decision pointed at stay face up, dimmed. A board held back until the replay's result
- * step says so.
+ * One Hand of the User's review, in a Sitting's sheet and Find hands: its number, time and their Position; their cards
+ * beside the board, then each of their decisions on its own line (the street, the action, the pot it faced and its
+ * Decision Score once a finished summary covers it); their result. Pointing at or focusing a decision dims the board cards
+ * still to come at it. Its number opens the Replay of the Hand, and the whole row is the link's target; each decision
+ * opens it at that decision. It has no winners: that is Table History's row.
  */
-function HandCards({ row, seen }: { row: ListedHand; seen: number | undefined }) {
+export function ReviewRow({ row, links }: { row: ReviewHand; links: RowLinks }) {
+  const [seen, setSeen] = useState<number>();
+  return <tr className="sheet-hand review-hand">
+    <th scope="row"><span className="sheet-hand-id">
+      <HistoryLink {...links} className="sheet-hand-open" handId={row.handId}>{row.label}</HistoryLink>
+      <span className="numeric">{row.time} · {row.position}</span>
+    </span></th>
+    <td>
+      <HandCards holeCards={row.holeCards} board={row.board} seen={seen} />
+      {row.decisions.length === 0 ? <span className="sheet-no-decision">{row.noDecision}</span>
+        : <ol className="review-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key}
+          onPointerEnter={() => setSeen(decision.boardSeen)} onPointerLeave={() => setSeen(undefined)} onFocus={() => setSeen(decision.boardSeen)} onBlur={() => setSeen(undefined)}>
+          <HistoryLink {...links} className={`review-decision${decision.dimmed ? ' is-dimmed' : ''}`} handId={row.handId} step={decision.step}
+            label={`${row.label}, ${decision.street}: ${decision.action}, facing ${decision.pot}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
+            <span className="review-street">{decision.street}</span>
+            <span className="review-action">{decision.action}</span>
+            <span className="review-pot numeric">{decision.pot}</span>
+            <span className={`review-score numeric${decision.score === undefined ? ' is-unscored' : ''}`}>{decision.score ?? '—'}</span>
+          </HistoryLink>
+        </li>)}</ol>}
+    </td>
+    <td className="numeric sheet-result">{row.result}</td>
+  </tr>;
+}
+
+/** The review's column heads over its decisions, aligned with each decision's line. */
+export function ReviewHead() {
+  return <span className="review-head"><span>Your decisions</span><span>Pot faced</span><span>Score</span></span>;
+}
+
+/**
+ * The viewer's cards ("Watched" in a Watched Hand), a hairline, then the board; a board held back until the replay's
+ * result step says so. With `seen`, the board cards after the first `seen` were still to come and are dimmed.
+ */
+function HandCards({ holeCards, board, seen }: { holeCards: readonly CardCode[] | undefined; board: readonly CardCode[] | undefined; seen?: number | undefined }) {
   return <span className="sheet-cards">
-    {row.holeCards ? <span className="sheet-hole" role="group" aria-label="Your cards">{row.holeCards.map(card => <Card key={card} card={card} small />)}</span> : <span className="sheet-watched">Watched</span>}
-    {!row.board ? <span className="sheet-no-board">Board at the result step</span>
-      : row.board.length
-        ? <span className="sheet-board" role="group" aria-label="Final board">{row.board.map((card, index) => <span key={card} className={`sheet-board-card${seen !== undefined && index >= seen ? ' is-to-come' : ''}`}><Card card={card} small /></span>)}</span>
+    {holeCards ? <span className="sheet-hole" role="group" aria-label="Your cards">{holeCards.map(card => <Card key={card} card={card} small />)}</span> : <span className="sheet-watched">Watched</span>}
+    {!board ? <span className="sheet-no-board">Board at the result step</span>
+      : board.length
+        ? <span className="sheet-board" role="group" aria-label="Final board">{board.map((card, index) => <span key={card} className={`sheet-board-card${seen !== undefined && index >= seen ? ' is-to-come' : ''}`}><Card card={card} small /></span>)}</span>
         : <span className="sheet-no-board">No flop</span>}
   </span>;
 }
 
-/** Every decision as a line of text, each a link into the Replay of its Hand at that decision. Pointing at one shows what was still to come. */
-function Decisions({ row, links, focus }: { row: ListedHand; links: RowLinks; focus: (decision: DecisionButton | undefined) => void }) {
-  if (!row.decisions.length) return row.noDecision ? <span className="sheet-no-decision">{row.noDecision}</span> : null;
-  return <ol className="sheet-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key} onPointerEnter={() => focus(decision)} onPointerLeave={() => focus(undefined)} onFocus={() => focus(decision)} onBlur={() => focus(undefined)}>
-    <HistoryLink {...links} className={`sheet-decision${decision.dimmed ? ' is-dimmed' : ''}`} handId={row.handId} step={decision.step} label={`${row.label}, ${decision.streetName}: ${decision.action}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
-      <abbr title={decision.title}>{decision.street}</abbr> {decision.action}{decision.score !== undefined && <span className="numeric sheet-decision-score" aria-hidden="true">{decision.score}</span>}
-    </HistoryLink>
-  </li>)}</ol>;
-}
-
 /**
- * One Hand of a list of Hands, the same in a Sitting's sheet, Find hands and Table History: its number, when it completed
- * and the viewer's Position; their cards and decisions; the result. Its number opens the Replay of the Hand, and the whole
- * row is the link's target. Table History adds its Won by cell (`wonBy`), marks a Watched Hand, and opens the Hand in place
- * (`open`), where the Hand's number closes it again.
+ * One Hand of Table History, which tells what happened at the table: its number, when it completed and the viewer's
+ * Position; their cards beside the board; who won (`wonBy`); their result. Its number opens the Hand's replay in place,
+ * under the row (`open`), and closes it again. A Watched Hand is marked and muted by colour.
  */
-export function HandRowView({ row, links, wonBy, watched = false, open = false }: { row: ListedHand; links: RowLinks; wonBy?: ReactNode; watched?: boolean; open?: boolean }) {
-  const [seen, setSeen] = useState<number>();
-  return <tr className={`sheet-hand${watched ? ' is-watched' : ''}${open ? ' is-open' : ''}`} aria-current={open ? 'true' : undefined}>
+export function TableHandRow({ row, links, wonBy, open }: { row: TableHand; links: RowLinks; wonBy: ReactNode; open: boolean }) {
+  return <tr className={`sheet-hand${row.dealtIn ? '' : ' is-watched'}${open ? ' is-open' : ''}`} aria-current={open ? 'true' : undefined}>
     <th scope="row"><span className="sheet-hand-id">
       <HistoryLink {...links} className="sheet-hand-open" handId={open ? undefined : row.handId} label={open ? `${row.label}, close its replay` : undefined}>{row.label}</HistoryLink>
       <span className="numeric">{row.time}{row.position ? ` · ${row.position}` : ''}</span>
     </span></th>
-    <td><HandCards row={row} seen={seen} /><Decisions row={row} links={links} focus={decision => setSeen(decision?.boardSeen)} /></td>
-    {wonBy !== undefined && <td className="sheet-won-by">{wonBy}</td>}
+    <td><HandCards holeCards={row.holeCards} board={row.board} /></td>
+    <td className="sheet-won-by">{wonBy}</td>
     <td className="numeric sheet-result">{row.result ?? <span className="muted">—</span>}</td>
   </tr>;
 }

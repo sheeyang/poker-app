@@ -1184,13 +1184,21 @@ fieldset.composer-field { display: block; }
 .sheet-board-card { display: inline-flex; transition: filter 160ms cubic-bezier(.16, 1, .3, 1); }
 .sheet-board-card.is-to-come { filter: brightness(.38); }
 .sheet-no-board { color: var(--muted); font-size: .82rem; }
-.sheet-decisions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 0 -5px; padding: 0; list-style: none; }
-.sheet-decision { position: relative; z-index: 1; display: inline-block; padding: 2px 5px; border-radius: 4px; color: var(--text); font-size: .86rem; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color 150ms, color 150ms; }
-.sheet-decision:hover { background: var(--raised); color: var(--gold-hover); }
-.sheet-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
-/* A decision's Decision Score, once a Score Summary covering it has finished: small brass figures beside its text. */
-.sheet-decision-score { margin-left: 6px; color: var(--gold); font-size: .78rem; font-weight: 600; }
-.sheet-decision abbr { color: var(--muted); font-size: .76rem; text-decoration: none; }
+/* A Sitting's sheet and Find hands review the User's decisions: each on its own line, in columns under the head's own
+   (street, action, the pot it faced, its Decision Score in brass once a Score Summary covering it has finished). */
+.sheet-kicker { margin: 0 0 -10px; color: var(--gold); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.review-head, .review-decision { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px 40px; align-items: baseline; gap: 8px; }
+.review-head > span:first-child { grid-column: 1 / 3; }
+.review-head > span:nth-child(n + 2) { text-align: right; }
+.review-decisions { display: grid; gap: 1px; margin: 0 -8px -4px; padding: 0; list-style: none; }
+.review-decision { position: relative; z-index: 1; padding: 4px 8px; border-radius: 5px; color: var(--text); font-size: .86rem; text-decoration: none; transition: background-color 150ms, color 150ms; }
+.review-decision:hover { background: var(--raised); color: var(--gold-hover); }
+.review-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.review-street { color: var(--muted); font-size: .78rem; }
+.review-action { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.review-pot { color: var(--muted); font-size: .8rem; text-align: right; white-space: nowrap; }
+.review-score { color: var(--gold); font-size: 1rem; font-weight: 600; text-align: right; }
+.review-score.is-unscored { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .sheet-no-decision { color: var(--muted); font-size: .84rem; font-style: italic; }
 .sheet-more { padding: 10px 24px 24px; }
 .sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
@@ -1210,8 +1218,8 @@ fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
 .hand-more { display: grid; gap: 14px; }
 .hand-more > .text-button { justify-self: start; }
 .hand-unit { padding-bottom: 9px; color: var(--muted); font-size: .8rem; }
-.sheet-decision.is-dimmed { opacity: .42; }
-.sheet-decision.is-dimmed:hover, .sheet-decision.is-dimmed:focus-visible { opacity: 1; }
+.review-decision.is-dimmed { opacity: .42; }
+.review-decision.is-dimmed:hover, .review-decision.is-dimmed:focus-visible { opacity: 1; }
 /* A score range that has not applied yet: a brass count over a fine brass rule, or the warm Error notice with Retry. */
 .score-wait { display: grid; gap: 6px; flex-basis: 100%; margin: 0 0 12px; max-width: 640px; }
 .sheet-tools .score-wait { margin: 0; }
@@ -1493,6 +1501,7 @@ a.quiet-button:hover { background: var(--control-hover); border-color: #6c8070; 
 .history-scope-count { margin-left: 3px; color: var(--muted); font-weight: 400; }
 .history-heading h1 { font-size: 2rem; font-weight: 600; margin-bottom: 4px; }
 .history-heading p { color: var(--muted); font-size: .95rem; }
+.history-heading .history-lead { max-width: 64ch; margin-bottom: 2px; color: var(--text); }
 .history-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px; color: var(--gold); font-size: .86rem; font-weight: 600; text-decoration: none; }
 .history-back:hover { color: var(--gold-hover); text-decoration: underline; text-underline-offset: 4px; }
 .history-back-arrow { display: inline-flex; rotate: 180deg; transition: translate 150ms cubic-bezier(.16,1,.3,1); }
@@ -1502,7 +1511,7 @@ a.quiet-button:hover { background: var(--control-hover); border-color: #6c8070; 
 .history-standing > svg { flex: none; margin-top: 1px; color: var(--gold); }
 .history-standing strong { display: block; color: var(--text); font-size: .95rem; font-weight: 600; }
 .history-standing p { margin: 2px 0 0; font-size: .88rem; line-height: 1.5; }
-/* The ledger of Hands: the Sitting sheet's rows, for every Hand of the table, with Won by. A Watched Hand is quiet; the open one carries a brass edge down into its replay. */
+/* The ledger of Hands: what happened at the table, every Hand with your cards beside the board and Won by. A Watched Hand is quiet; the open one carries a brass edge down into its replay. */
 .history-hands .sheet-hand > th { width: 17%; padding-left: 12px; }
 .history-hands .sheet-hand > td:last-child { padding-right: 12px; }
 .history-hands thead th.sheet-result { text-align: right; }
@@ -1516,13 +1525,13 @@ a.quiet-button:hover { background: var(--control-hover); border-color: #6c8070; 
 .history-shown > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .history-shown-cards { display: inline-flex; gap: 3px; margin-left: 2px; }
 .history-name { color: var(--muted); font-size: .82rem; font-weight: 600; }
-/* A divider over a run of Hands: a Sitting named and linked to its sheet, or, quieter, a run of Watched Hands. */
+/* A divider over a run of Hands: a Sitting, whose "Review Sitting 2" leads to its sheet, or, quieter, a run of Watched Hands. */
 .history-divider > th { padding: 18px 12px 8px; border-bottom: 1px solid var(--line); text-align: left; font-size: .8rem; font-weight: 400; color: var(--muted); }
 .history-hands tbody:first-of-type .history-divider > th { padding-top: 12px; }
 .history-divider-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .history-divider-facts > * + *::before { content: "·"; margin-right: 8px; color: var(--muted); }
 .history-divider-name { color: var(--text); font-size: .86rem; font-weight: 600; text-decoration: none; }
-a.history-divider-name { color: var(--gold); }
+a.history-divider-name { display: inline-flex; align-items: center; gap: 3px; color: var(--gold); }
 a.history-divider-name:hover { color: var(--gold-hover); text-decoration: underline; text-underline-offset: 4px; }
 .history-divider.is-watched .history-divider-name { color: var(--muted); font-weight: 500; font-style: italic; }
 .history-divider-result { color: var(--text); font-weight: 600; }
@@ -1533,7 +1542,7 @@ a.history-divider-name:hover { color: var(--gold-hover); text-decoration: underl
 @media (max-width: 860px) {
   .history-page { padding-top: 20px; }
   .history-heading h1 { font-size: 1.6rem; }
-  /* On a phone a Hand stacks: its number and your result, then the cards and decisions, then who won. */
+  /* On a phone a Hand stacks: its number and your result, then the cards, then who won. */
   .history-hands, .history-hands tbody { display: block; }
   .history-hands thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .history-divider, .history-divider > th { display: block; }
