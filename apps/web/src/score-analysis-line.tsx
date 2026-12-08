@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SittingsScoreAnalysis } from '@poker/contracts';
+import type { SessionsScoreAnalysis } from '@poker/contracts';
 import { api } from '@poker/client';
 import { useShell } from './app-shell.js';
 import { useFollowedCount } from './use-followed-request.js';
 import { followedScoreAnalysis, scoreAnalysisLine } from './score-analysis.js';
 
 /**
- * A Sittings read's score analysis, followed (ADR-0026, ADR-0042): its count rises with the User's `progress` messages
+ * A Sessions read's score analysis, followed (ADR-0026, ADR-0042): its count rises with the User's `progress` messages
  * while it is Analyzing, and the read is made again (`readAgain`) on its completion or failure notice, and when the user
  * channel is ready again with it still Analyzing. Nothing reads it on a timer. Retry asks again for the failed analyses,
- * then reads again. Any read that waits on a score range uses it: the ledger, a Sitting's sheet, and Find hands.
+ * then reads again. Any read that waits on a score range uses it: the ledger, a Session's sheet, and Find hands.
  */
-export function useScoreAnalysis(analysis: SittingsScoreAnalysis | undefined, readAgain: () => void) {
+export function useScoreAnalysis(analysis: SessionsScoreAnalysis | undefined, readAgain: () => void) {
   const { followRequests } = useShell();
   const shown = useFollowedCount(followedScoreAnalysis, analysis);
   const latest = useRef({ analysis, readAgain });
@@ -19,7 +19,7 @@ export function useScoreAnalysis(analysis: SittingsScoreAnalysis | undefined, re
   useEffect(() => followRequests({
     ready() { if (latest.current.analysis?.status === 'pending') latest.current.readAgain(); },
     progress() {},
-    // A notice can come before the read naming its request has answered, so any `sittings-scored` notice reads a
+    // A notice can come before the read naming its request has answered, so any `sessions-scored` notice reads a
     // waiting analysis again.
     notice(update) {
       const held = latest.current.analysis;
@@ -30,8 +30,8 @@ export function useScoreAnalysis(analysis: SittingsScoreAnalysis | undefined, re
   async function retry() {
     if (!analysis || retrying) return;
     setRetrying(true); setProblem(undefined);
-    try { await api.retrySittingsScoreAnalysis(analysis.requestId); latest.current.readAgain(); }
-    catch { setProblem('Retry couldn’t start. Try again.'); }
+    try { await api.retrySessionsScoreAnalysis(analysis.requestId); latest.current.readAgain(); }
+    catch { setProblem('That didn’t start. Try again.'); }
     finally { setRetrying(false); }
   }
   return { analysis: shown, retrying, problem, retry };
@@ -47,7 +47,7 @@ export function ScoreAnalysisLine({ followed }: { followed: ReturnType<typeof us
   if (!line || !followed.analysis) return null;
   if (line.retry) return <div className="notice-error score-wait is-error" role="alert">
     <p><strong>{line.state}</strong> · {followed.problem ?? line.note}</p>
-    <button type="button" className="small-button" disabled={followed.retrying} onClick={() => void followed.retry()}>{followed.retrying ? 'Retrying…' : 'Retry'}</button>
+    <button type="button" className="small-button" disabled={followed.retrying} onClick={() => void followed.retry()}>{followed.retrying ? 'Trying again…' : 'Try again'}</button>
   </div>;
   return <div className="score-wait" role="status" aria-live="polite">
     <p><strong className="numeric">{line.state}</strong> <span>{line.note}</span></p>

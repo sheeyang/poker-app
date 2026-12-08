@@ -49,7 +49,7 @@ test('seating implicitly joins, and a Participant who stands up stays joined and
   expect(watching.state).toMatchObject({ status: 'active-hand', handId: 'hand-2', legalActions: [] });
   expect(watching.state.participants.find(p => p.participantId === 'alice')).toEqual({ participantId: 'alice', seat: null, stack: 0, sittingOut: false });
   expect(watching.state.participants.some(p => p.holeCards)).toBe(false);
-  // Carol, seated after Hand 1, sees it too: history covers the whole Table Session.
+  // Carol, seated after Hand 1, sees it too: history covers the whole table.
   expect(cashGame.forParticipant('carol').getView().history.map(h => h.handId)).toEqual(['hand-1']);
   while (cashGame.forParticipant('alice').getView().state.actorId) cashGame.act(cashGame.forParticipant('alice').getView().state.actorId!, { type: 'fold' });
   expect(cashGame.forParticipant('alice').getView().history.map(h => h.handId)).toEqual(['hand-1', 'hand-2']);

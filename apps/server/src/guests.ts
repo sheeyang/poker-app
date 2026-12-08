@@ -1,7 +1,7 @@
 import { and, eq, isNull, lt, notExists, sql } from 'drizzle-orm';
 import type { ServerClock } from './clock.js';
 import type { openDatabase } from './db/database.js';
-import { creationRequests, localUsers, tableMemberships, tableSessions } from './db/schema.js';
+import { creationRequests, localUsers, tableMemberships, pokerTables } from './db/schema.js';
 type Database = Omit<ReturnType<typeof openDatabase>['db'], '$client'>;
 
 /** How long a Guest's cookie lasts from each time it is set: a year. */
@@ -20,7 +20,7 @@ export const guestSweepMs = 24 * 60 * 60_000;
 export async function purgeIdleGuests(db: Database, cutoff: number): Promise<void> {
   const exists = sql`1`;
   await db.delete(localUsers).where(and(isNull(localUsers.displayName), lt(localUsers.lastSeenAt, cutoff),
-    notExists(db.select({ exists }).from(tableSessions).where(eq(tableSessions.ownerUserId, localUsers.id))),
+    notExists(db.select({ exists }).from(pokerTables).where(eq(pokerTables.ownerUserId, localUsers.id))),
     notExists(db.select({ exists }).from(tableMemberships).where(eq(tableMemberships.userId, localUsers.id))),
     notExists(db.select({ exists }).from(creationRequests).where(eq(creationRequests.userId, localUsers.id)))));
 }

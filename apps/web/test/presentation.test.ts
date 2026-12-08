@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableCashGameState, type ObservableTableSession, type PresentationPhase, type TableSchedule } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableCashGameState, type ObservableTable, type PresentationPhase, type TableSchedule } from '@poker/contracts';
 import { actionWindowOpen, dealOpen, deadlineCountdown, estimateClockOffset, handEnded, handInProgress, nextHandCountdown, nextPresentationChange, presentTable, recordClockSample } from '../src/presentation.js';
 
 const deal = (startsAt: number, handId = 'hand-1'): PresentationPhase => ({ kind: 'deal', handId, street: 'preflop', startsAt, endsAt: startsAt + 1500, durationMs: 1500, inputs: { dealt: [], blinds: [], refills: [] } });
@@ -7,8 +7,8 @@ const street = (name: 'flop' | 'turn' | 'river', startsAt: number): Presentation
 const showdown = (startsAt: number, name: 'preflop' | 'flop' | 'turn' | 'river'): PresentationPhase => ({ kind: 'showdown', handId: 'hand-1', street: name, startsAt, endsAt: startsAt + 2000, durationMs: 2000 });
 const payout = (startsAt: number): PresentationPhase => ({ kind: 'payout', handId: 'hand-1', street: 'river', startsAt, endsAt: startsAt + 2000, durationMs: 2000 });
 const settle = (startsAt: number, durationMs: number, name: PresentationPhase['street'] = 'river'): PresentationPhase => ({ kind: 'settle', handId: 'hand-1', street: name, startsAt, endsAt: startsAt + durationMs, durationMs });
-function table(state: Partial<ObservableCashGameState>, schedule: TableSchedule): ObservableTableSession {
-  return { tableSessionId: 't', mode: 'practice', viewerParticipantId: 'you', pokerRevision: 5, sessionRevision: 5, serverTime: 0, schedule, pendingChanges: [], trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+function table(state: Partial<ObservableCashGameState>, schedule: TableSchedule): ObservableTable {
+  return { tableId: 't', mode: 'practice', viewerParticipantId: 'you', pokerRevision: 5, tableRevision: 5, serverTime: 0, schedule, pendingChanges: [], trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     bindings: [{ participantId: 'you', name: 'You', controller: { kind: 'player' } }, { participantId: 'bot', name: 'Bot', controller: { kind: 'bot', playingStrategy: baselinePlayingStrategy } }],
     view: { configuration: { ...defaultConfiguration, seatCount: 2 }, history: [], state: {
       status: 'active-hand', buttonSeat: 1, handId: 'hand-1', street: 'preflop', board: [], pots: [], actorId: 'you', decisionId: 'hand-1/decision-1', legalActions: [{ type: 'fold' }, { type: 'call' }],
@@ -17,7 +17,7 @@ function table(state: Partial<ObservableCashGameState>, schedule: TableSchedule)
         { participantId: 'bot', seat: 2, stack: 980, sittingOut: false, inHand: true, cardCount: 2, contribution: 20, wager: 20 },
       ], ...state } } };
 }
-const shown = (t: ObservableTableSession) => ({ status: t.view.state.status, board: t.view.state.board, cards: t.view.state.participants.map(p => p.cardCount ?? 0), stacks: t.view.state.participants.map(p => p.stack), payouts: t.view.state.payouts ?? [] });
+const shown = (t: ObservableTable) => ({ status: t.view.state.status, board: t.view.state.board, cards: t.view.state.participants.map(p => p.cardCount ?? 0), stacks: t.view.state.participants.map(p => p.stack), payouts: t.view.state.payouts ?? [] });
 
 describe('server clock estimation from view timestamps', () => {
   it('reads a view’s server time as at most its arrival time on the server clock', () => {

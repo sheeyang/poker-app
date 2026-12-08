@@ -15,7 +15,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let beforeCommit: (context: { tableSessionId: string; requestId: string }) => Promise<void> = async () => {};
+let beforeCommit: (context: { tableId: string; requestId: string }) => Promise<void> = async () => {};
 beforeAll(async () => {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl, schema, mutationTransactionFaults: { beforeCommit: context => beforeCommit(context) } });
@@ -25,13 +25,13 @@ afterAll(async () => { await server?.close(); await administration.query('DROP S
 async function table(allowSeatChanges = true) {
   const identity = await fetch(base + '/api/identity');
   const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { minimumBuyIn: 100, maximumBuyIn: 2000, allowSeatChanges }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { minimumBuyIn: 100, maximumBuyIn: 2000, allowSeatChanges }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
   const created = await response.json();
-  return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+  return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
 }
 type Table = Awaited<ReturnType<typeof table>>;
-const submit = (t: Table, kind: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-const read = async (t: Table) => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+const read = async (t: Table) => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function completed(allowSeatChanges = true) {
   const t = await table(allowSeatChanges);
   for (const [kind, body] of [
@@ -51,12 +51,12 @@ test('owner management commits and retries exactly once through the durable poke
   ] as const;
   for (const [index, [kind, body]] of operations.entries()) {
     const request = { ...body, requestId: 'manage-' + index, expectedPokerRevision: 4 + index };
-    const outcome = { ok: true, tableSessionId: t.id, pokerRevision: 5 + index, sessionRevision: 5 + index };
+    const outcome = { ok: true, tableId: t.id, pokerRevision: 5 + index, tableRevision: 5 + index };
     expect(await (await submit(t, kind, request)).json()).toEqual(outcome);
     expect(await (await submit(t, kind, request)).json()).toEqual(outcome);
   }
   const managed = await read(t);
-  expect(managed).toMatchObject({ pokerRevision: 11, sessionRevision: 11, view: { state: { buttonSeat: 3, participants: [{ participantId: t.player, seat: 3, stack: 1200 }, { participantId: t.bot, seat: 2, stack: 100 }] } } });
+  expect(managed).toMatchObject({ pokerRevision: 11, tableRevision: 11, view: { state: { buttonSeat: 3, participants: [{ participantId: t.player, seat: 3, stack: 1200 }, { participantId: t.bot, seat: 2, stack: 100 }] } } });
   expect(managed.view.history).toEqual(initial.view.history);
   await server.close(); server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, mutationTransactionFaults: { beforeCommit: context => beforeCommit(context) } }); base = await server.listen({ host: '127.0.0.1', port: 0 });
   expect(await read(t)).toEqual(managed);
@@ -120,8 +120,8 @@ test('PostgreSQL rollback and held COMMIT withhold management state, identity, h
     next = submit(t, 'start-hand', { requestId: 'queued-start', expectedPokerRevision: 11 });
     expect(await read(t)).toEqual(before);
     expect(before.view.state.participants[1].sittingOut).toBe(true);
-    expect(before).toMatchObject({ pokerRevision: 10, sessionRevision: 10 });
+    expect(before).toMatchObject({ pokerRevision: 10, tableRevision: 10 });
   } finally { release.resolve(); beforeCommit = async () => {}; }
   expect((await held).status).toBe(200); expect((await next!).status).toBe(200);
-  expect(await read(t)).toMatchObject({ pokerRevision: 12, sessionRevision: 12, view: { state: { status: 'active-hand', buttonSeat: 3 } } });
+  expect(await read(t)).toMatchObject({ pokerRevision: 12, tableRevision: 12, view: { state: { status: 'active-hand', buttonSeat: 3 } } });
 });

@@ -3,7 +3,7 @@ import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type ObservableTableSession, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type ObservableTable, type ServerLiveMessage } from '@poker/contracts';
 import { connectLive, announcedCountdown } from './fixtures/online.js';
 import { createServer } from '../src/server.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -31,17 +31,17 @@ async function guest(name = 'You') {
   return cookie;
 }
 async function table(cookie: string, mode: 'practice' | 'online' = 'practice') {
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), mode, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), mode, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
   expect(response.status).toBe(201);
   const created = await response.json();
-  return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+  return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
 }
 type Table = Awaited<ReturnType<typeof table>>;
 const get = (path: string, cookie: string) => fetch(base + path, { headers: { cookie } });
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-const read = async (t: Table, cookie = t.cookie): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, cookie)).json();
+const read = async (t: Table, cookie = t.cookie): Promise<ObservableTable> => (await get('/api/tables/' + t.id, cookie)).json();
 async function command(t: Table, kind: string, contents: object = {}, cookie = t.cookie) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
+  const response = await post('/api/tables/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
   expect(response.status).toBe(200);
 }
 /** The player, in the button seat, folds the first Hand as soon as its Action Window opens; then its payout phase passes. */
@@ -59,10 +59,10 @@ async function completedHand(t: Table) {
   await command(t, 'act', { participantId: t.player, action: { type: 'fold' } });
   clock.advance(presentedFor('payout', mode));
 }
-const join = (t: Table, cookie: string) => post('/api/table-sessions/' + t.id + '/join-table', cookie, { requestId: randomUUID() });
+const join = (t: Table, cookie: string) => post('/api/tables/' + t.id + '/join-table', cookie, { requestId: randomUUID() });
 async function settledAnalysis(t: Table, decisionId = 'hand-1/decision-1', cookie = t.cookie) {
-  const requested = await (await post('/api/table-sessions/' + t.id + '/analysis', cookie, { decisionId })).json();
-  await expect.poll(async () => (await (await get('/api/table-sessions/' + t.id + '/analysis/' + requested.requestId, cookie)).json()).status, { timeout: 10000 }).toBe('complete');
+  const requested = await (await post('/api/tables/' + t.id + '/analysis', cookie, { decisionId })).json();
+  await expect.poll(async () => (await (await get('/api/tables/' + t.id + '/analysis/' + requested.requestId, cookie)).json()).status, { timeout: 10000 }).toBe('complete');
   return requested.requestId as string;
 }
 function live(cookie: string) {
@@ -72,18 +72,18 @@ function live(cookie: string) {
   socket.on('error', () => {});
   return {
     socket, messages,
-    async subscribe(tableSessionId: string) {
+    async subscribe(tableId: string) {
       await expect.poll(() => messages[0]).toEqual({ type: 'user-channel-ready' });
       const requestId = randomUUID();
-      socket.send(JSON.stringify({ type: 'subscribe-table', requestId, tableSessionId }));
+      socket.send(JSON.stringify({ type: 'subscribe-table', requestId, tableId }));
       await expect.poll(() => messages.find(message => message.type === 'table-subscription-result' && message.requestId === requestId)).toBeDefined();
       const { requestId: _requestId, ...result } = messages.find(message => message.type === 'table-subscription-result' && message.requestId === requestId) as Extract<ServerLiveMessage, { type: 'table-subscription-result' }>;
       return result;
     },
   };
 }
-async function legacyLive(tableSessionId: string, cookie: string) {
-  const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/table-sessions/' + tableSessionId + '/live', { headers: { cookie } });
+async function legacyLive(tableId: string, cookie: string) {
+  const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/tables/' + tableId + '/live', { headers: { cookie } });
   socket.on('error', () => {});
   try {
     return await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
@@ -103,11 +103,11 @@ test('a User who has not joined a table is refused every route and live subscrip
   const ownerChannel = live(owner.cookie);
   const strangerChannel = live(stranger);
   try {
-    expect(await ownerChannel.subscribe(owner.id)).toEqual({ type: 'table-subscription-result', tableSessionId: owner.id, status: 'subscribed' });
+    expect(await ownerChannel.subscribe(owner.id)).toEqual({ type: 'table-subscription-result', tableId: owner.id, status: 'subscribed' });
     await completedHand(owner);
     const analysisRequestId = await settledAnalysis(owner);
     await expect.poll(() => ownerChannel.messages.some(message => message.type === 'analysis-update' && message.requestId === analysisRequestId)).toBe(true);
-    const summary = await (await post('/api/table-sessions/' + owner.id + '/session-summaries', owner.cookie, {})).json();
+    const summary = await (await post('/api/tables/' + owner.id + '/table-summaries', owner.cookie, {})).json();
     expect(summary).toMatchObject({ ok: true, decisionCount: 1 });
     const before = await read(owner);
     const missing = randomUUID();
@@ -122,31 +122,31 @@ test('a User who has not joined a table is refused every route and live subscrip
       ['POST', '/set-sitting-out', { ...pokerBody, sittingOut: true }],
       ['POST', '/top-up-to', { ...pokerBody, targetStack: 1000 }],
       ['POST', '/set-button', { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, seat: 2 }],
-      ['POST', '/set-playing-strategy', { requestId: randomUUID(), expectedSessionRevision: before.sessionRevision, participantId: owner.bot, playingStrategy: highestProbabilityPlayingStrategy }],
-      ['POST', '/retry-bot', { requestId: randomUUID(), expectedSessionRevision: before.sessionRevision, participantId: owner.bot }],
+      ['POST', '/set-playing-strategy', { requestId: randomUUID(), expectedTableRevision: before.tableRevision, participantId: owner.bot, playingStrategy: highestProbabilityPlayingStrategy }],
+      ['POST', '/retry-bot', { requestId: randomUUID(), expectedTableRevision: before.tableRevision, participantId: owner.bot }],
       ['POST', '/analysis', { decisionId: 'hand-1/decision-1' }],
       ['GET', '/analysis/' + analysisRequestId],
       ['POST', '/analysis/' + analysisRequestId + '/retry', {}],
       ['POST', '/hand-summaries', { handId: 'hand-1' }],
-      ['POST', '/session-summaries', {}],
+      ['POST', '/table-summaries', {}],
       ['GET', '/summaries/' + summary.requestId],
       ['POST', '/summaries/' + summary.requestId + '/retry', {}],
       ['POST', '/inspect-hand', { handId: 'hand-1' }],
     ];
     for (const [method, suffix, body] of routes) {
-      const attempt = (id: string) => method === 'GET' ? get('/api/table-sessions/' + id + suffix, stranger) : post('/api/table-sessions/' + id + suffix, stranger, body);
+      const attempt = (id: string) => method === 'GET' ? get('/api/tables/' + id + suffix, stranger) : post('/api/tables/' + id + suffix, stranger, body);
       const refused = await attempt(owner.id);
       const absent = await attempt(missing);
       expect({ route: suffix, status: refused.status }).toEqual({ route: suffix, status: 404 });
       expect({ route: suffix, body: await refused.json() }).toEqual({ route: suffix, body: await absent.json() });
     }
-    expect({ ...await strangerChannel.subscribe(owner.id), tableSessionId: missing }).toEqual(await strangerChannel.subscribe(missing));
+    expect({ ...await strangerChannel.subscribe(owner.id), tableId: missing }).toEqual(await strangerChannel.subscribe(missing));
     expect(await legacyLive(owner.id, stranger)).toEqual({ status: 404, body: (await legacyLive(missing, stranger)).body });
-    const listed = await (await get('/api/table-sessions', stranger)).json();
+    const listed = await (await get('/api/tables', stranger)).json();
     expect(JSON.stringify(listed)).not.toContain(owner.id);
     expect(await read(owner)).toEqual(before);
     // Neither the table's updates nor the owner's analysis notifications reach the stranger.
-    expect(strangerChannel.messages.some(message => 'tableSessionId' in message && message.tableSessionId === owner.id && message.type !== 'table-subscription-result')).toBe(false);
+    expect(strangerChannel.messages.some(message => 'tableId' in message && message.tableId === owner.id && message.type !== 'table-subscription-result')).toBe(false);
   } finally { ownerChannel.socket.terminate(); strangerChannel.socket.terminate(); }
 });
 
@@ -155,16 +155,16 @@ test('each player acts, manages and studies only through their own Participant, 
   const owner = await table(await guest('Ann'), 'online');
   await completedHand(owner);
   const ownerAnalysis = await settledAnalysis(owner);
-  const ownerSummary = await (await post('/api/table-sessions/' + owner.id + '/session-summaries', owner.cookie, {})).json();
+  const ownerSummary = await (await post('/api/tables/' + owner.id + '/table-summaries', owner.cookie, {})).json();
   const otherCookie = await guest('Ben'), leftCookie = await guest('Cy'), removedCookie = await guest('Di');
   const joined = await join(owner, otherCookie);
   expect(joined.status).toBe(200);
   const other = (await joined.json()).participantId as string;
   const left = (await (await join(owner, leftCookie)).json()).participantId as string;
-  expect((await post('/api/table-sessions/' + owner.id + '/leave-table', leftCookie, { requestId: randomUUID(), expectedPokerRevision: (await read(owner, leftCookie)).pokerRevision, participantId: left })).status).toBe(200);
+  expect((await post('/api/tables/' + owner.id + '/leave-table', leftCookie, { requestId: randomUUID(), expectedPokerRevision: (await read(owner, leftCookie)).pokerRevision, participantId: left })).status).toBe(200);
   // Di joins like anyone else, and the owner removes her.
   const removedParticipant = (await (await join(owner, removedCookie)).json()).participantId as string;
-  expect((await post('/api/table-sessions/' + owner.id + '/remove-participant', owner.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(owner)).pokerRevision, participantId: removedParticipant })).status).toBe(200);
+  expect((await post('/api/tables/' + owner.id + '/remove-participant', owner.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(owner)).pokerRevision, participantId: removedParticipant })).status).toBe(200);
   const ben = { ...owner, cookie: otherCookie };
 
   const seen = await read(ben);
@@ -174,12 +174,12 @@ test('each player acts, manages and studies only through their own Participant, 
   expect(seen.view.state.participants).toEqual(expect.arrayContaining([{ participantId: owner.player, seat: 1, stack: 990, sittingOut: false }, { participantId: owner.bot, seat: 2, stack: 1010, sittingOut: false }]));
   expect(seen.bindings).toContainEqual({ participantId: other, name: 'Ben', controller: { kind: 'player' } });
   for (const cookie of [leftCookie, removedCookie]) {
-    expect((await get('/api/table-sessions/' + owner.id, cookie)).status).toBe(404);
+    expect((await get('/api/tables/' + owner.id, cookie)).status).toBe(404);
     // The table stays in their saved list, as one they have left, whether they left or were removed.
-    expect((await (await get('/api/table-sessions', cookie)).json()).tables).toMatchObject([{ tableSessionId: owner.id, left: true }]);
+    expect((await (await get('/api/tables', cookie)).json()).tables).toMatchObject([{ tableId: owner.id, left: true }]);
   }
-  expect(await (await get('/api/table-sessions', otherCookie)).json()).toMatchObject({ tables: [{ tableSessionId: owner.id, mode: 'online' }] });
-  expect((await (await get('/api/table-sessions', owner.cookie)).json()).tables).toContainEqual(expect.objectContaining({ tableSessionId: owner.id, mode: 'online' }));
+  expect(await (await get('/api/tables', otherCookie)).json()).toMatchObject({ tables: [{ tableId: owner.id, mode: 'online' }] });
+  expect((await (await get('/api/tables', owner.cookie)).json()).tables).toContainEqual(expect.objectContaining({ tableId: owner.id, mode: 'online' }));
 
   // The Trainer Configuration belongs to each User: the same table presents each viewer their own.
   const ownerStudy = { referenceStrategy: highestProbabilityPlayingStrategy, liveAnalysis: true };
@@ -189,12 +189,12 @@ test('each player acts, manages and studies only through their own Participant, 
   expect((await configure(owner.cookie, ownerStudy)).status).toBe(200);
   expect(await read(ben)).toMatchObject({ trainerConfiguration: defaultTrainerConfiguration });
   expect((await configure(otherCookie, otherStudy)).status).toBe(200);
-  expect(await read(owner)).toMatchObject({ pokerRevision: unchanged.pokerRevision, sessionRevision: unchanged.sessionRevision, trainerConfiguration: ownerStudy });
+  expect(await read(owner)).toMatchObject({ pokerRevision: unchanged.pokerRevision, tableRevision: unchanged.tableRevision, trainerConfiguration: ownerStudy });
   expect(await read(ben)).toMatchObject({ trainerConfiguration: otherStudy });
 
   // Nobody acts for or manages another player, the owner included; only the owner deals and manages Bots.
-  const revision = (await read(owner)).pokerRevision, sessionRevision = (await read(owner)).sessionRevision;
-  const poker = (t: Table, kind: string, contents: object) => post('/api/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents });
+  const revision = (await read(owner)).pokerRevision, tableRevision = (await read(owner)).tableRevision;
+  const poker = (t: Table, kind: string, contents: object) => post('/api/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents });
   for (const [t, target] of [[ben, owner.player], [owner, other]] as const) {
     for (const [kind, contents] of [['seat-participant', { seat: 4 }], ['act', { action: { type: 'check' } }], ['stand-up-participant', {}], ['move-participant', { seat: 5 }], ['set-sitting-out', { sittingOut: true }], ['top-up-to', { targetStack: 1000 }]] as const)
       expect({ kind, ...await refusal(await poker(t, kind, { participantId: target, ...contents })) }).toEqual({ kind, status: 403, code: 'not-your-participant' });
@@ -204,12 +204,12 @@ test('each player acts, manages and studies only through their own Participant, 
     ['set-sitting-out', { requestId: randomUUID(), expectedPokerRevision: revision, participantId: owner.bot, sittingOut: true }],
     ['start-hand', { requestId: randomUUID(), expectedPokerRevision: revision }],
     ['set-button', { requestId: randomUUID(), expectedPokerRevision: revision, seat: 2 }],
-    ['set-playing-strategy', { requestId: randomUUID(), expectedSessionRevision: sessionRevision, participantId: owner.bot, playingStrategy: simpleHeuristicPlayingStrategy }],
-    ['retry-bot', { requestId: randomUUID(), expectedSessionRevision: sessionRevision, participantId: owner.bot }],
+    ['set-playing-strategy', { requestId: randomUUID(), expectedTableRevision: tableRevision, participantId: owner.bot, playingStrategy: simpleHeuristicPlayingStrategy }],
+    ['retry-bot', { requestId: randomUUID(), expectedTableRevision: tableRevision, participantId: owner.bot }],
     ['inspect-hand', { handId: 'hand-1' }],
   ];
-  for (const [kind, body] of ownerOnly) expect({ kind, ...await refusal(await post('/api/table-sessions/' + owner.id + '/' + kind, otherCookie, body)) }).toEqual({ kind, status: 403, code: 'table-owner-required' });
-  expect(await read(owner)).toMatchObject({ pokerRevision: revision, sessionRevision });
+  for (const [kind, body] of ownerOnly) expect({ kind, ...await refusal(await post('/api/tables/' + owner.id + '/' + kind, otherCookie, body)) }).toEqual({ kind, status: 403, code: 'table-owner-required' });
+  expect(await read(owner)).toMatchObject({ pokerRevision: revision, tableRevision });
   expect((await poker(ben, 'seat-participant', { participantId: other, seat: 3 })).status).toBe(200);
   expect((await read(owner)).view.state.participants).toContainEqual({ participantId: other, seat: 3, stack: 1000, sittingOut: false });
 
@@ -224,11 +224,11 @@ test('each player acts, manages and studies only through their own Participant, 
     await expect.poll(() => ownerChannel.messages.some(message => message.type === 'analysis-update' && message.requestId === restudied)).toBe(true);
     expect(otherChannel.messages.some(message => message.type === 'analysis-update')).toBe(false);
   } finally { ownerChannel.socket.terminate(); otherChannel.socket.terminate(); }
-  expect((await get('/api/table-sessions/' + owner.id + '/analysis/' + ownerAnalysis, otherCookie)).status).toBe(404);
-  expect((await post('/api/table-sessions/' + owner.id + '/analysis/' + ownerAnalysis + '/retry', otherCookie, {})).status).toBe(404);
-  expect(await (await get('/api/table-sessions/' + owner.id + '/analysis/' + ownerAnalysis, owner.cookie)).json()).toMatchObject({ status: 'complete', participantId: owner.player });
-  expect(await refusal(await post('/api/table-sessions/' + owner.id + '/analysis', otherCookie, { decisionId: 'hand-1/decision-1' }))).toEqual({ status: 400, code: 'decision-unavailable' });
-  expect((await get('/api/table-sessions/' + owner.id + '/summaries/' + ownerSummary.requestId, otherCookie)).status).toBe(404);
-  expect((await post('/api/table-sessions/' + owner.id + '/summaries/' + ownerSummary.requestId + '/retry', otherCookie, {})).status).toBe(404);
-  expect(await (await post('/api/table-sessions/' + owner.id + '/session-summaries', otherCookie, {})).json()).toMatchObject({ ok: true, status: 'empty', decisionCount: 0, referenceStrategy: baselinePlayingStrategy });
+  expect((await get('/api/tables/' + owner.id + '/analysis/' + ownerAnalysis, otherCookie)).status).toBe(404);
+  expect((await post('/api/tables/' + owner.id + '/analysis/' + ownerAnalysis + '/retry', otherCookie, {})).status).toBe(404);
+  expect(await (await get('/api/tables/' + owner.id + '/analysis/' + ownerAnalysis, owner.cookie)).json()).toMatchObject({ status: 'complete', participantId: owner.player });
+  expect(await refusal(await post('/api/tables/' + owner.id + '/analysis', otherCookie, { decisionId: 'hand-1/decision-1' }))).toEqual({ status: 400, code: 'decision-unavailable' });
+  expect((await get('/api/tables/' + owner.id + '/summaries/' + ownerSummary.requestId, otherCookie)).status).toBe(404);
+  expect((await post('/api/tables/' + owner.id + '/summaries/' + ownerSummary.requestId + '/retry', otherCookie, {})).status).toBe(404);
+  expect(await (await post('/api/tables/' + owner.id + '/table-summaries', otherCookie, {})).json()).toMatchObject({ ok: true, status: 'empty', decisionCount: 0, referenceStrategy: baselinePlayingStrategy });
 });

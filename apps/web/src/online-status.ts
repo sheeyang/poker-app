@@ -1,4 +1,4 @@
-import { canDealNextHand, isEligibleParticipant, type EligibilityFacts, type ObservableTableSession } from '@poker/contracts';
+import { canDealNextHand, isEligibleParticipant, type EligibilityFacts, type ObservableTable } from '@poker/contracts';
 import { nextHandCountdown } from './presentation.js';
 import { presentBindings } from './owner-controls.js';
 
@@ -8,13 +8,13 @@ import { presentBindings } from './owner-controls.js';
  */
 
 /** Whether a player is connected to the table now; `undefined` for a Bot, and at a Practice Table. */
-export function connectionOf(table: ObservableTableSession, participantId: string): 'connected' | 'disconnected' | undefined {
+export function connectionOf(table: ObservableTable, participantId: string): 'connected' | 'disconnected' | undefined {
   if (table.mode !== 'online' || table.bindings.find(binding => binding.participantId === participantId)?.controller.kind !== 'player') return undefined;
   return table.connectedParticipantIds?.includes(participantId) ? 'connected' : 'disconnected';
 }
 
 /** The view's public facts about each Participant, as the server's dealing rule reads them. */
-function eligibilityFacts(table: ObservableTableSession): (EligibilityFacts & { readonly participantId: string })[] {
+function eligibilityFacts(table: ObservableTable): (EligibilityFacts & { readonly participantId: string })[] {
   return table.view.state.participants.map(p => {
     const connection = connectionOf(table, p.participantId);
     return { participantId: p.participantId, seat: p.seat, stack: p.stack, sittingOut: p.sittingOut, player: connection !== undefined, connected: connection === 'connected' };
@@ -22,7 +22,7 @@ function eligibilityFacts(table: ObservableTableSession): (EligibilityFacts & { 
 }
 
 /** Whether the table can deal: the server's rule (`canDealNextHand` in contracts), on the view's public facts. */
-function canDeal(table: ObservableTableSession): boolean {
+function canDeal(table: ObservableTable): boolean {
   return canDealNextHand(eligibilityFacts(table));
 }
 
@@ -41,7 +41,7 @@ export type WaitingReason =
   | { readonly kind: 'take-seat' | 'sitting-out' | 'no-chips' }
   | { readonly kind: 'participants'; readonly needed: number; readonly reconnecting: readonly string[]; readonly sittingOut: readonly string[] };
 
-export function waitingReason(table: ObservableTableSession): WaitingReason | undefined {
+export function waitingReason(table: ObservableTable): WaitingReason | undefined {
   if (table.mode !== 'online' || canDeal(table)) return undefined;
   const viewer = table.view.state.participants.find(p => p.participantId === table.viewerParticipantId);
   if (viewer?.seat == null) return { kind: 'take-seat' };
@@ -60,7 +60,7 @@ export function waitingReason(table: ObservableTableSession): WaitingReason | un
 }
 
 /** The other players at an Online Table who are present but have no Seat, by name: who is watching. The tray tells the viewer about themselves. */
-export function watchingNames(table: ObservableTableSession): string[] {
+export function watchingNames(table: ObservableTable): string[] {
   if (table.mode !== 'online') return [];
   const seated = new Set(table.view.state.participants.filter(p => p.seat !== null).map(p => p.participantId));
   return presentBindings(table).filter(b => b.controller.kind === 'player' && b.participantId !== table.viewerParticipantId && !seated.has(b.participantId)).map(b => b.name);
@@ -76,7 +76,7 @@ export type NextHandStatus = { readonly kind: 'countdown'; readonly seconds: num
  *   is what is missing, from the viewer's side.
  * `undefined` during a Hand and at Practice Tables, where the player deals.
  */
-export function nextHandStatus(table: ObservableTableSession, serverNow: number): NextHandStatus {
+export function nextHandStatus(table: ObservableTable, serverNow: number): NextHandStatus {
   if (table.mode !== 'online' || table.view.state.status === 'active-hand') return undefined;
   const seconds = nextHandCountdown(table, serverNow);
   if (seconds !== undefined) return { kind: 'countdown', seconds };
@@ -119,7 +119,7 @@ export function waitingDetail(reason: WaitingReason, owner: boolean, canAddBot =
       const one = reason.needed === 1, others = moreParticipants(reason.needed);
       const state = (names: readonly string[], what: string) => names.length ? `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} ${what}. ` : '';
       const absent = state(reason.reconnecting, 'disconnected') + state(reason.sittingOut, 'sitting out');
-      const invite = owner ? canAddBot ? ' Share the join link, or add a Bot.' : ' Manage participants directly from the table.' : '';
+      const invite = owner ? canAddBot ? ' Share the join link, or add a bot.' : ' Manage participants directly from the table.' : '';
       // Someone seated could make up the numbers by coming back; otherwise a newcomer has to sit down.
       return absent ? `${absent}Hands start once ${others} ${one ? 'is' : 'are'} ready.${invite}` : owner ? `Hands start once ${others} ${one ? 'is' : 'are'} seated.${invite}` : `Hands start once ${others} ${one ? 'takes' : 'take'} a seat. Share the join link to invite someone.`;
     }

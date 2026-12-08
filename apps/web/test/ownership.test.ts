@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession, type OwnerSuccession } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTable, type OwnerSuccession } from '@poker/contracts';
 import { leaveWarning, ownershipChange } from '../src/ownership.js';
 
 /** An Online Table owned by Ann, viewed by `viewer`, with Ben watching and a Bot. */
-function table(viewer: 'ann' | 'ben', ownerSuccession?: OwnerSuccession, owner: 'ann' | 'ben' = 'ann'): ObservableTableSession {
+function table(viewer: 'ann' | 'ben', ownerSuccession?: OwnerSuccession, owner: 'ann' | 'ben' = 'ann'): ObservableTable {
   return {
-    tableSessionId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: owner,
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: owner,
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: null }, serverTime: 0, pendingChanges: [],
     bindings: [{ participantId: 'ann', name: 'Ann', controller: { kind: 'player' } }, { participantId: 'ben', name: 'Ben', controller: { kind: 'player' } }, { participantId: 'rex', name: 'Rex', controller: { kind: 'bot', playingStrategy: { policy: { id: 'p', version: 'v1', configuration: {} }, selector: { id: 's', version: 'v1', configuration: {} } } } }],
     ...(ownerSuccession ? { ownerSuccession } : {}),
@@ -18,8 +18,8 @@ function table(viewer: 'ann' | 'ben', ownerSuccession?: OwnerSuccession, owner: 
 describe('the leave warning', () => {
   it('names who becomes the Table Owner when the owner leaves, at once or when the Hand ends', () => {
     const owned = table('ann', { successorParticipantId: 'ben' });
-    expect(leaveWarning(owned, 'now')).toEqual({ kind: 'successor', heading: 'Ben becomes the Table Owner', detail: 'Ben joined earliest of everyone still here, so they take over the Bots, the table rules and the Table Password.', confirm: 'Leave table' });
-    expect(leaveWarning(owned, 'after-hand')).toMatchObject({ kind: 'successor', heading: 'Ben becomes the Table Owner when this hand ends' });
+    expect(leaveWarning(owned, 'now')).toEqual({ kind: 'successor', heading: 'Ben becomes the table owner', detail: 'Ben joined earliest of everyone still here, so they take over the bots, the table rules and the table password.', confirm: 'Leave table' });
+    expect(leaveWarning(owned, 'after-hand')).toMatchObject({ kind: 'successor', heading: 'Ben becomes the table owner when this hand ends' });
   });
   it('warns the owner that the table will close when nobody else is at it, and says so on the confirm button', () => {
     const alone = table('ann', { closes: true });
@@ -34,8 +34,8 @@ describe('the leave warning', () => {
 
 describe('an ownership change shown to the table', () => {
   it('tells everyone who the new owner is, and the new owner what they now manage', () => {
-    expect(ownershipChange('ann', table('ann', undefined, 'ben'))).toBe('Ben is now the Table Owner.');
-    expect(ownershipChange('ann', table('ben', undefined, 'ben'))).toBe('You’re now the Table Owner. You manage the Bots, the table rules and the Table Password.');
+    expect(ownershipChange('ann', table('ann', undefined, 'ben'))).toBe('Ben is now the table owner.');
+    expect(ownershipChange('ann', table('ben', undefined, 'ben'))).toBe('You’re now the table owner. You manage the bots, the table rules and the table password.');
   });
   it('says nothing until ownership actually changes', () => {
     expect(ownershipChange(undefined, table('ben'))).toBeUndefined();

@@ -1,4 +1,4 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 
 /**
  * Table Ownership as the Trainer words it. When the owner of an Online Table leaves, ownership passes to the
@@ -15,14 +15,14 @@ export interface LeaveWarning {
   readonly confirm: string;
 }
 
-const manages = 'the Bots, the table rules and the Table Password';
+const manages = 'the bots, the table rules and the table password';
 
 /**
  * The warning on the owner's Leave Table confirmation, at the table and on the banner's Leave game alike: who becomes
  * the Table Owner, or that the table will close. `timing` is when the leave takes effect; during a Hand, its end.
  * Undefined for anyone but the owner of an Online Table.
  */
-export function leaveWarning(table: ObservableTableSession, timing: 'now' | 'after-hand'): LeaveWarning | undefined {
+export function leaveWarning(table: ObservableTable, timing: 'now' | 'after-hand'): LeaveWarning | undefined {
   const succession = table.mode === 'online' && table.viewerParticipantId === table.ownerParticipantId ? table.ownerSuccession : undefined;
   if (!succession) return undefined;
   const later = timing === 'after-hand';
@@ -33,7 +33,7 @@ export function leaveWarning(table: ObservableTableSession, timing: 'now' | 'aft
   };
   const name = table.bindings.find(binding => binding.participantId === succession.successorParticipantId)?.name ?? 'The earliest-joined player';
   return {
-    kind: 'successor', heading: `${name} becomes the Table Owner${later ? ' when this hand ends' : ''}`,
+    kind: 'successor', heading: `${name} becomes the table owner${later ? ' when this hand ends' : ''}`,
     detail: `${name} joined earliest of everyone still here, so they take over ${manages}.`,
     confirm: 'Leave table',
   };
@@ -43,9 +43,9 @@ export function leaveWarning(table: ObservableTableSession, timing: 'now' | 'aft
  * What the table says when ownership has passed since `previousOwnerId` was the owner: who owns it now, and to the
  * new owner, what they now manage. Undefined while it has not changed.
  */
-export function ownershipChange(previousOwnerId: string | undefined, table: ObservableTableSession): string | undefined {
+export function ownershipChange(previousOwnerId: string | undefined, table: ObservableTable): string | undefined {
   if (previousOwnerId === undefined || previousOwnerId === table.ownerParticipantId) return undefined;
-  if (table.ownerParticipantId === table.viewerParticipantId) return `You’re now the Table Owner. You manage ${manages}.`;
+  if (table.ownerParticipantId === table.viewerParticipantId) return `You’re now the table owner. You manage ${manages}.`;
   const owner = table.bindings.find(binding => binding.participantId === table.ownerParticipantId);
-  return `${owner?.name ?? 'Someone else'} is now the Table Owner.`;
+  return `${owner?.name ?? 'Someone else'} is now the table owner.`;
 }

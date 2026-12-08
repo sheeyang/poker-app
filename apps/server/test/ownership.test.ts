@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ObservableTableSession } from '@poker/contracts';
+import { baselinePlayingStrategy, type ObservableTable } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -36,19 +36,19 @@ const refusal = async (response: Response) => ({ status: response.status, code: 
 
 /** An Online Table created by `owner`, with the given Bots. */
 async function online(owner: string, bots: string[] = []) {
-  const response = await post('/api/table-sessions', owner, { requestId: randomUUID(), mode: 'online', bots: bots.map(name => ({ name, playingStrategy: baselinePlayingStrategy })) });
+  const response = await post('/api/tables', owner, { requestId: randomUUID(), mode: 'online', bots: bots.map(name => ({ name, playingStrategy: baselinePlayingStrategy })) });
   expect(response.status).toBe(201);
   const created = await response.json();
-  const id = created.tableSessionId as string;
-  const view = async (cookie: string): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
-  const joinWith = (cookie: string, tablePassword?: string) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID(), ...(tablePassword ? { tablePassword } : {}) });
+  const id = created.tableId as string;
+  const view = async (cookie: string): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
+  const joinWith = (cookie: string, tablePassword?: string) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID(), ...(tablePassword ? { tablePassword } : {}) });
   /** Joins and returns the User's Participant. */
   const join = async (cookie: string) => {
     const joined = await joinWith(cookie);
     expect(joined.status).toBe(200);
     return (await joined.json()).participantId as string;
   };
-  const as = async (cookie: string, kind: string, fields: object = {}) => post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const as = async (cookie: string, kind: string, fields: object = {}) => post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
   const leave = async (cookie: string, participantId: string) => as(cookie, 'leave-table', { participantId });
   const botIds = (created.bindings as { participantId: string }[]).slice(1).map(binding => binding.participantId);
   return { id, ownerId: created.bindings[0].participantId as string, botIds, view, join, joinWith, as, leave };
@@ -67,7 +67,7 @@ test('when the owner leaves, the earliest-joined player still at the table becom
   for (const cookie of [ben, cat]) expect((await table.view(cookie)).ownerParticipantId).toBe(benId);
   // Everyone following the table is shown the change live.
   await expect.poll(() => cats.messages.findLast(message => message.type === 'table-update')).toMatchObject({ ownerParticipantId: benId });
-  expect((await get('/api/table-sessions/' + table.id, ann)).status).toBe(404);
+  expect((await get('/api/tables/' + table.id, ann)).status).toBe(404);
 });
 
 test('the new owner has every owner capability, and the former owner returns like any other User, through the Join Link and its Table Password', async () => {
@@ -78,9 +78,9 @@ test('the new owner has every owner capability, and the former owner returns lik
   // Ben manages the Bots and the table's rules, and sets a Table Password of his own.
   expect((await table.as(ben, 'add-bot', { name: 'Tim', playingStrategy: baselinePlayingStrategy })).status).toBe(200);
   expect((await table.as(ben, 'remove-bot', { participantId: table.botIds[0] })).status).toBe(200);
-  const options = await post('/api/table-sessions/' + table.id + '/set-table-options', ben, { requestId: randomUUID(), expectedSessionRevision: (await table.view(ben)).sessionRevision, options: { actionTimeLimitSeconds: 60 } });
+  const options = await post('/api/tables/' + table.id + '/set-table-options', ben, { requestId: randomUUID(), expectedTableRevision: (await table.view(ben)).tableRevision, options: { actionTimeLimitSeconds: 60 } });
   expect(options.status).toBe(200);
-  expect((await post('/api/table-sessions/' + table.id + '/set-table-password', ben, { requestId: randomUUID(), tablePassword: 'river' })).status).toBe(200);
+  expect((await post('/api/tables/' + table.id + '/set-table-password', ben, { requestId: randomUUID(), tablePassword: 'river' })).status).toBe(200);
   expect((await table.view(ben)).options).toMatchObject({ actionTimeLimitSeconds: 60, hasTablePassword: true });
 
   // Ann holds no place and no way back of her own: she needs the password like anyone not at the table.
@@ -98,7 +98,7 @@ test('no place is held for an owner who left: their place is free for anyone', a
   const ann = await guest('Ann'), ben = await guest('Ben'), cy = await guest('Cy');
   const table = await online(ann, ['Rex']);
   await table.join(ben);
-  const placesTaken = async () => (await (await get('/api/table-sessions/' + table.id + '/join-preview', cy)).json()).placesTaken;
+  const placesTaken = async () => (await (await get('/api/tables/' + table.id + '/join-preview', cy)).json()).placesTaken;
   expect(await placesTaken()).toBe(3);
   expect((await table.leave(ann, table.ownerId)).status).toBe(200);
   expect(await placesTaken()).toBe(2);
@@ -148,7 +148,7 @@ test('an owner who leaves during a Hand keeps ownership until it ends; then it p
   await hand.finish(cat);
   await expect.poll(async () => (await table.view(cat)).ownerParticipantId).toBe(catId);
   expect((await table.view(dee)).ownerParticipantId).toBe(catId);
-  for (const cookie of [ann, ben]) expect((await get('/api/table-sessions/' + table.id, cookie)).status).toBe(404);
+  for (const cookie of [ann, ben]) expect((await get('/api/tables/' + table.id, cookie)).status).toBe(404);
   expect((await table.view(dee)).departedParticipantIds).toEqual(expect.arrayContaining([table.ownerId, benId]));
 });
 
@@ -168,9 +168,9 @@ test('an owner who leaves with no other player at the table closes it in the sam
   const quiet = await online(ann, ['Rex']);
   const anns = await connectLive(base, ann, quiet.id);
   expect((await quiet.leave(ann, quiet.ownerId)).status).toBe(200);
-  await expect.poll(() => anns.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableSessionId: quiet.id, closed: true });
-  expect((await get('/api/table-sessions/' + quiet.id + '/join-preview', await guest('Cy'))).status).toBe(410);
-  expect((await (await get('/api/table-sessions', ann)).json()).tables).toContainEqual(expect.objectContaining({ tableSessionId: quiet.id, left: true, closed: true }));
+  await expect.poll(() => anns.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableId: quiet.id, closed: true });
+  expect((await get('/api/tables/' + quiet.id + '/join-preview', await guest('Cy'))).status).toBe(410);
+  expect((await (await get('/api/tables', ann)).json()).tables).toContainEqual(expect.objectContaining({ tableId: quiet.id, left: true, closed: true }));
 
   // After the Hand: Bea plays a Hand against a Bot, and leaves during it. Someone who left before does not count.
   const bea = await guest('Bea'), cal = await guest('Cal');
@@ -181,7 +181,7 @@ test('an owner who leaves with no other player at the table closes it in the sam
   expect(await (await table.leave(bea, table.ownerId)).json()).toMatchObject({ ok: true, afterHand: true });
   const [beas] = hand.live;
   await hand.finish(bea);
-  await expect.poll(() => beas!.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableSessionId: table.id, closed: true });
+  await expect.poll(() => beas!.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableId: table.id, closed: true });
   expect((await table.joinWith(cal)).status).toBe(410);
 });
 
@@ -206,6 +206,6 @@ test('only the owner’s view says who would become owner if they left, or that 
   expect((await table.view(ann)).ownerSuccession).toEqual({ closes: true });
 
   // A Practice Table is never left, so it has none.
-  const practice = await (await post('/api/table-sessions', ann, { requestId: randomUUID() })).json();
-  expect(await (await get('/api/table-sessions/' + practice.tableSessionId, ann)).json()).not.toHaveProperty('ownerSuccession');
+  const practice = await (await post('/api/tables', ann, { requestId: randomUUID() })).json();
+  expect(await (await get('/api/tables/' + practice.tableId, ann)).json()).not.toHaveProperty('ownerSuccession');
 });

@@ -11,7 +11,7 @@ export interface DecisionSituation {
 }
 
 /**
- * The situation of one decision of an Observable Session History entry, from its recorded state alone: the street it
+ * The situation of one decision of an Observable Hand History entry, from its recorded state alone: the street it
  * was taken on, the actor's Position, and the pot as they faced it in chips and in big blinds. The pot counts
  * contributions rather than the state's pots, which leave out a wager no one has matched yet.
  */

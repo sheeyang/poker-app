@@ -53,10 +53,10 @@ export function createAnalysis(db: Database, runner: JobRunner, strategyFactory:
     const state = entry.state;
     for (const resolve of terminalWaiters.get(state.requestId) ?? []) resolve(state);
     terminalWaiters.delete(state.requestId);
-    try { publish(entry.input.identity.participantId, { type: 'analysis-update', resource: 'analysis', tableSessionId: state.tableSessionId, requestId: state.requestId, attemptId: state.attemptId, status: state.status }, entry.userId); } catch { /* Delivery cannot change a readable result. */ }
+    try { publish(entry.input.identity.participantId, { type: 'analysis-update', resource: 'analysis', tableId: state.tableId, requestId: state.requestId, attemptId: state.attemptId, status: state.status }, entry.userId); } catch { /* Delivery cannot change a readable result. */ }
   }
   function accept(entry: Entry, attemptId: string, operation: () => void = () => {}): Promise<boolean> {
-    return acceptJobResult(entry.input.identity.tableSessionId, entry.input.identity.participantId, () => {
+    return acceptJobResult(entry.input.identity.tableId, entry.input.identity.participantId, () => {
       if (stopped || entry.state.attemptId !== attemptId) return false;
       operation(); return true;
     });
@@ -96,9 +96,9 @@ export function createAnalysis(db: Database, runner: JobRunner, strategyFactory:
       }
       const complete = immutableData({ ...state, status: 'complete' as const, evaluation: result.value });
       let terminal: DecisionAnalysis = complete;
-      // Derived persistence is deliberately outside the Table Session queue.
+      // Derived persistence is deliberately outside the table queue.
       try {
-        await db.insert(analysisEvaluations).values({ fingerprint, requestId: state.requestId, tableSessionId: input.identity.tableSessionId, participantId: input.identity.participantId, result: complete });
+        await db.insert(analysisEvaluations).values({ fingerprint, requestId: state.requestId, tableId: input.identity.tableId, participantId: input.identity.participantId, result: complete });
       } catch {
         terminal = immutableData({ ...state, status: 'error', error: { code: 'persistence-unavailable', message: 'The evaluation result could not be saved.' } });
       }
@@ -121,7 +121,7 @@ export function createAnalysis(db: Database, runner: JobRunner, strategyFactory:
     const { acceptedAction: _action, ...evaluationInput } = entry.input;
     try {
       let dependency = await operations.getOrStart(evaluationInput, entry.schedule);
-      if (retryFailed && dependency.status === 'error') dependency = (await operations.retry(state.tableSessionId, dependency.requestId, entry.input.identity.participantId))!;
+      if (retryFailed && dependency.status === 'error') dependency = (await operations.retry(state.tableId, dependency.requestId, entry.input.identity.participantId))!;
       if (!await accept(entry, state.attemptId, () => { entry.state = immutableData({ ...state, evaluationRequestId: dependency.requestId }); })) return entry;
       let physical = Promise.resolve();
       const initialized = Promise.withResolvers<void>();
@@ -167,19 +167,19 @@ export function createAnalysis(db: Database, runner: JobRunner, strategyFactory:
       const complete = immutableData({ ...state, status: 'complete' as const, evaluation: dependency.evaluation, scores: result.value });
       terminal = complete;
       try {
-        await db.insert(analysisScores).values({ fingerprint, requestId: state.requestId, tableSessionId: input.identity.tableSessionId, participantId: input.identity.participantId, result: complete });
+        await db.insert(analysisScores).values({ fingerprint, requestId: state.requestId, tableId: input.identity.tableId, participantId: input.identity.participantId, result: complete });
       } catch { terminal = immutableData({ ...state, status: 'error', error: { code: 'persistence-unavailable', message: 'The decision scores could not be saved.' } }); }
     }
     await accept(entry, state.attemptId, () => { entry.state = terminal; notify(entry); });
   }
-  const owns = (entry: Entry, tableSessionId: string, participantId: string) => entry.input.identity.participantId === participantId && entry.state.tableSessionId === tableSessionId;
-  /** `participantId` must be the requesting User's own joined Participant at `tableSessionId`. */
-  async function read(tableSessionId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
+  const owns = (entry: Entry, tableId: string, participantId: string) => entry.input.identity.participantId === participantId && entry.state.tableId === tableId;
+  /** `participantId` must be the requesting User's own joined Participant at `tableId`. */
+  async function read(tableId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
     const memory = byRequest.get(requestId);
-    if (memory) return owns(memory, tableSessionId, participantId) ? memory.state : undefined;
-    const rows = await db.select().from(analysisEvaluations).where(and(eq(analysisEvaluations.requestId, requestId), eq(analysisEvaluations.tableSessionId, tableSessionId), eq(analysisEvaluations.participantId, participantId)));
+    if (memory) return owns(memory, tableId, participantId) ? memory.state : undefined;
+    const rows = await db.select().from(analysisEvaluations).where(and(eq(analysisEvaluations.requestId, requestId), eq(analysisEvaluations.tableId, tableId), eq(analysisEvaluations.participantId, participantId)));
     if (rows[0]) return rows[0].result;
-    const scored = await db.select().from(analysisScores).where(and(eq(analysisScores.requestId, requestId), eq(analysisScores.tableSessionId, tableSessionId), eq(analysisScores.participantId, participantId)));
+    const scored = await db.select().from(analysisScores).where(and(eq(analysisScores.requestId, requestId), eq(analysisScores.tableId, tableId), eq(analysisScores.participantId, participantId)));
     return scored[0]?.result;
   }
   async function lookup(input: FrozenEvaluationInput): Promise<DecisionAnalysis | undefined> {
@@ -226,21 +226,21 @@ export function createAnalysis(db: Database, runner: JobRunner, strategyFactory:
       return adopt(entry, schedule).state;
     },
     read,
-    async waitForSettlement(tableSessionId: string, requestId: string, participantId: string, attemptId: string): Promise<void> {
+    async waitForSettlement(tableId: string, requestId: string, participantId: string, attemptId: string): Promise<void> {
       const entry = byRequest.get(requestId);
-      if (!entry || !owns(entry, tableSessionId, participantId)) return;
+      if (!entry || !owns(entry, tableId, participantId)) return;
       await settlements.get(attemptId);
     },
-    async waitForResult(tableSessionId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
-      const state = await read(tableSessionId, requestId, participantId);
+    async waitForResult(tableId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
+      const state = await read(tableId, requestId, participantId);
       if (state?.status !== 'pending') return state;
       return waitForEvaluation(requestId);
     },
-    async retry(tableSessionId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
+    async retry(tableId: string, requestId: string, participantId: string): Promise<DecisionAnalysis | undefined> {
       if (stopped) throw new Error('Analysis is closing.');
       const entry = byRequest.get(requestId);
-      if (!entry) return read(tableSessionId, requestId, participantId);
-      if (!owns(entry, tableSessionId, participantId)) return undefined;
+      if (!entry) return read(tableId, requestId, participantId);
+      if (!owns(entry, tableId, participantId)) return undefined;
       let operation = retrying.get(requestId);
       if (!operation) {
         if (entry.state.status !== 'error') return entry.state;

@@ -1,4 +1,4 @@
-import { settleAfter, type ObservableTableSession, type PresentationPhaseKind, type PresentingPhaseKind, type Street, type TableMode } from '@poker/contracts';
+import { settleAfter, type ObservableTable, type PresentationPhaseKind, type PresentingPhaseKind, type Street, type TableMode } from '@poker/contracts';
 import { dealMs, payoutMs, showdownMs, streetMs } from './presentation.js';
 
 /**
@@ -35,7 +35,7 @@ export function backToBack(startsAt: number, phases: readonly (readonly [kind: P
 }
 
 /** When the view's current Action Window opens. */
-export const windowOpensAt = (view: ObservableTableSession): number => view.schedule.actionWindow!.opensAt;
+export const windowOpensAt = (view: ObservableTable): number => view.schedule.actionWindow!.opensAt;
 
 /** When the view's latest Hand ends: when its last phase, the Settle after its payout, ends. */
-export const handEndsAt = (view: ObservableTableSession): number => view.schedule.phases.at(-1)!.endsAt;
+export const handEndsAt = (view: ObservableTable): number => view.schedule.phases.at(-1)!.endsAt;

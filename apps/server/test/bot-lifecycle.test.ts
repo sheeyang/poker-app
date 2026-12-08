@@ -3,10 +3,10 @@ import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import type { ConcreteAction, ObservableGameView, ObservableTableSession, StrategyDescriptor, TableLiveMessage } from '@poker/contracts';
+import type { ConcreteAction, ObservableGameView, ObservableTable, StrategyDescriptor, TableLiveMessage } from '@poker/contracts';
 import { createStrategy, HighestProbabilitySelector, ProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer, type ServerOptions } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL!;
 const administration = new Pool({ connectionString: databaseUrl });
@@ -17,7 +17,7 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   const evaluations: Evaluation[] = [];
   const futureAnswers: PolicyResult[] = [];
-  let commands: TableSessionControllerCommands;
+  let commands: TableControllerCommands;
   let server: Awaited<ReturnType<typeof createServer>>;
   let base: string;
   const start = async (automaticBots = true) => {
@@ -48,18 +48,18 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   await start();
   async function table(strategy = descriptor(), botCount = 1) {
     const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-    const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), bots: Array.from({ length: botCount }, (_, index) => ({ name: 'Bot ' + (index + 1), playingStrategy: strategy })) }) });
+    const response = await fetch(base + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), bots: Array.from({ length: botCount }, (_, index) => ({ name: 'Bot ' + (index + 1), playingStrategy: strategy })) }) });
     expect(response.status).toBe(201); const created = await response.json();
-    return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string, bots: created.bindings.slice(1).map((binding: { participantId: string }) => binding.participantId) as string[] };
+    return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string, bots: created.bindings.slice(1).map((binding: { participantId: string }) => binding.participantId) as string[] };
   }
   type Table = Awaited<ReturnType<typeof table>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json();
-  const submit = (t: Table, kind: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const read = async (t: Table): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json();
+  const submit = (t: Table, kind: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   async function command(t: Table, kind: string, contents: object = {}) { const before = await read(t); const response = await submit(t, kind, { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, ...contents }); expect(response.status).toBe(200); return response.json(); }
-  async function configure(t: Table, kind: string, contents: object = {}, requestId: string = randomUUID()) { const before = await read(t); return submit(t, kind, { requestId, expectedSessionRevision: before.sessionRevision, participantId: t.bot, ...contents }); }
+  async function configure(t: Table, kind: string, contents: object = {}, requestId: string = randomUUID()) { const before = await read(t); return submit(t, kind, { requestId, expectedTableRevision: before.tableRevision, participantId: t.bot, ...contents }); }
   async function botDecision(t: Table) { await command(t, 'seat-participant', { participantId: t.player, seat: 1 }); await command(t, 'seat-participant', { participantId: t.bot, seat: 2 }); await command(t, 'start-hand'); await command(t, 'act', { participantId: t.player, action: { type: 'call' } }); }
   async function botOnlyDecision(t: Table) { await command(t, 'seat-participant', { participantId: t.bots[0], seat: 1 }); await command(t, 'seat-participant', { participantId: t.bots[1], seat: 2 }); await command(t, 'start-hand'); }
-  function connect(t: Table) { const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/table-sessions/' + t.id + '/live', { headers: { cookie: t.cookie } }); const messages: TableLiveMessage[] = []; socket.on('message', data => messages.push(JSON.parse(data.toString()))); return { socket, messages }; }
+  function connect(t: Table) { const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/tables/' + t.id + '/live', { headers: { cookie: t.cookie } }); const messages: TableLiveMessage[] = []; socket.on('message', data => messages.push(JSON.parse(data.toString()))); return { socket, messages }; }
   return { table, read, submit, command, configure, botDecision, botOnlyDecision, connect, evaluations, answerNext: (value: PolicyResult) => futureAnswers.push(value), get commands() { return commands!; }, stop: () => server.close(), async restart(automatic = true) { for (const item of evaluations) item.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await server.close(); evaluations.length = 0; await start(automatic); }, async close() { for (const item of evaluations) item.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await server?.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); } };
 }
 const answer = (action: ConcreteAction): PolicyResult => ({ choices: [{ action, probability: 1 }], diagnostics: { information: 'not public' } });
@@ -75,20 +75,20 @@ test('Bot inputs are the same frozen participant-safe view for compatibility/eva
     expect(Object.isFrozen(evaluation.view.state.participants[0])).toBe(true);
     expect(evaluation.view.state.participants.find(p => p.participantId === t.bot)?.holeCards).toHaveLength(2);
     expect(evaluation.view.state.participants.find(p => p.participantId === t.player)).not.toHaveProperty('holeCards');
-    expect(JSON.stringify(evaluation.view)).not.toMatch(/"(?:seed|pokerRevision|sessionRevision|evaluationRequestId|playingStrategy|deck|burns|commands)"\s*:/);
+    expect(JSON.stringify(evaluation.view)).not.toMatch(/"(?:seed|pokerRevision|tableRevision|evaluationRequestId|playingStrategy|deck|burns|commands)"\s*:/);
     expect(() => { (evaluation.view.state.board as string[]).push('As'); }).toThrow();
     evaluation.result.resolve(answer({ type: 'fold' }));
     await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
-    const accepted = await f.commands.readPersistedSession(t.id);
+    const accepted = await f.commands.readPersistedTable(t.id);
     expect(accepted?.pokerRecord.commands[4]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
     expect(accepted?.botProvenance).toEqual([expect.objectContaining({ commandIndex: 4, participantId: t.bot, handId: 'hand-1', decisionId: evaluation.view.state.decisionId, playingStrategy: descriptor(), evaluationSeed: evaluation.seed, selectionSeed: expect.stringMatching(/^[a-f0-9]{64}$/) })]);
     expect(Object.isFrozen(accepted?.botProvenance?.[0]?.playingStrategy.policy.configuration)).toBe(true);
     expect((await f.configure(t, 'set-playing-strategy', { playingStrategy: descriptor('incompatible', 'seeded-sampling') })).status).toBe(200);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 6 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 6 });
     await f.restart();
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ botProvenance: accepted?.botProvenance, pokerRecord: accepted?.pokerRecord });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ botProvenance: accepted?.botProvenance, pokerRecord: accepted?.pokerRecord });
     expect(f.evaluations).toEqual([]); // Restoration replays the ConcreteAction, never historical Policy work.
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 6, view: { state: { status: 'completed-hand', handId: 'hand-1' } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 6, view: { state: { status: 'completed-hand', handId: 'hand-1' } } });
   } finally { await f.close(); }
 });
 
@@ -99,14 +99,14 @@ test.each([['incompatible', 'incompatible'], ['throw', 'failed'], ['invalid', 'i
     const t = await f.table(descriptor(mode)); const live = f.connect(t); socket = live.socket;
     await expect.poll(() => live.messages.length).toBe(1); await f.botDecision(t);
     await expect.poll(() => live.messages.find(m => m.type === 'table-status' && m.status.phase === 'failed')).toMatchObject({ status: { phase: 'failed', participantId: t.bot, code } });
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { actorId: t.bot, status: 'active-hand' } } });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toEqual([]);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { actorId: t.bot, status: 'active-hand' } } });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toEqual([]);
     expect(JSON.stringify(live.messages)).not.toMatch(/untrusted|private cards|diagnostic|evaluationSeed|selectionSeed/);
     const reconnect = f.connect(t); try { await expect.poll(() => reconnect.messages.find(m => m.type === 'table-status')).toMatchObject({ status: { phase: 'failed', code } }); } finally { reconnect.socket.terminate(); }
   } finally { socket?.terminate(); await f.close(); }
 });
 
-test('a Bot added after earlier Hands receives the whole Table Session in its Policy input, and its recorded action replays without new Policy work', async () => {
+test('a Bot added after earlier Hands receives the whole table in its Policy input, and its recorded action replays without new Policy work', async () => {
   const f = await fixture();
   try {
     // Hand 1: the player calls and the first Bot folds.
@@ -131,12 +131,12 @@ test('a Bot added after earlier Hands receives the whole Table Session in its Po
     expect(input.history[1]!.decisions.map(decision => decision.action)).toEqual([{ participantId: t.bot, action: { type: 'call' } }]);
     f.evaluations[2]!.result.resolve(answer({ type: 'fold' }));
     await expect.poll(async () => (await f.read(t)).view.history[1]?.decisions.at(-1)?.action).toEqual({ participantId: late, action: { type: 'fold' } });
-    const accepted = await f.commands.readPersistedSession(t.id);
+    const accepted = await f.commands.readPersistedTable(t.id);
     expect(accepted?.pokerRecord.commands.at(-1)).toEqual({ type: 'act', participantId: late, action: { type: 'fold' } });
     await f.restart();
     // Restoration replays the recorded actions as commands; no Bot decides again.
     expect(f.evaluations).toEqual([]);
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRecord: accepted?.pokerRecord, botProvenance: accepted?.botProvenance });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRecord: accepted?.pokerRecord, botProvenance: accepted?.botProvenance });
     expect((await f.read(t)).view.history[1]!.decisions.map(decision => decision.action)).toEqual([{ participantId: t.bot, action: { type: 'call' } }, { participantId: late, action: { type: 'fold' } }]);
   } finally { await f.close(); }
 });
@@ -151,8 +151,8 @@ test('retry installs a fresh request identity with identical inputs/seeds and di
     expect(fresh.view).toEqual(old.view); expect(fresh.seed).toBe(old.seed); expect(old.signal?.aborted).toBe(true);
     fresh.result.resolve(answer({ type: 'fold' })); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
     old.result.reject(new Error('untrusted late exception'));
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 5 });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toHaveLength(1);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 5 });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toHaveLength(1);
   } finally { await f.close(); }
 });
 
@@ -165,12 +165,12 @@ test('changing away and back to the same descriptor rejects old work even with t
     expect((await f.configure(t, 'set-playing-strategy', { playingStrategy: descriptor() })).status).toBe(200);
     old.result.resolve(answer({ type: 'fold' }));
     await expect.poll(() => f.evaluations.length).toBeGreaterThanOrEqual(2);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 6, view: { state: { actorId: t.bot } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 6, view: { state: { actorId: t.bot } } });
     const current = f.evaluations.at(-1)!; expect(current.view).toEqual(old.view); expect(current.seed).toBe(old.seed);
     current.result.resolve(answer({ type: 'fold' })); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
-    const persisted = await f.commands.readPersistedSession(t.id);
+    const persisted = await f.commands.readPersistedTable(t.id);
     expect(persisted?.botProvenance?.[0]?.assignmentId).toBe((persisted?.bindings[1] as { assignmentId?: string } | undefined)?.assignmentId);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 7 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 7 });
   } finally { await f.close(); }
 });
 
@@ -182,8 +182,8 @@ test('a queued trusted poker command supersedes returning Bot work and browser r
     const current = f.evaluations[0]!;
     expect(await f.commands.submitAction(t.id, { requestId: randomUUID(), expectedPokerRevision: 4, participantId: t.bot, action: { type: 'fold' } })).toMatchObject({ ok: true, pokerRevision: 5 });
     current.result.resolve(answer({ type: 'check' }));
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 5, view: { state: { status: 'completed-hand' } } });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toEqual([]);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 5, view: { state: { status: 'completed-hand' } } });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toEqual([]);
   } finally { await f.close(); }
 });
 
@@ -212,7 +212,7 @@ test('timeouts retain executing capacity until late work settles, bounded retrie
       expect(other.bots).toContain(f.evaluations[3]!.view.state.actorId);
       await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(4);
       expect(await f.read(t)).toMatchObject({ view: { state: { status: 'completed-hand' } } });
-      expect((await f.commands.readPersistedSession(t.id))?.pokerRecord.commands[3]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
+      expect((await f.commands.readPersistedTable(t.id))?.pokerRecord.commands[3]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
       await expect.poll(async () => (await f.read(other)).pokerRevision).toBe(4);
       expect(secondLive.messages.some(m => m.type === 'table-status' && m.status.code === 'capacity')).toBe(false);
     } finally { secondLive.socket.terminate(); }
@@ -250,11 +250,11 @@ test('startup resumes the current Bot in a Bot-only Hand and supplies only its o
     expect(evaluation.view.state).toMatchObject({ handId: 'hand-1', actorId: t.bots[0], legalActions: expect.arrayContaining([{ type: 'fold' }, { type: 'call' }]) });
     expect(evaluation.view.state.participants.find(participant => participant.participantId === t.bots[0])?.holeCards).toHaveLength(2);
     expect(evaluation.view.state.participants.find(participant => participant.participantId === t.bots[1])).not.toHaveProperty('holeCards');
-    expect(JSON.stringify(evaluation.view)).not.toMatch(/"(?:seed|pokerRevision|sessionRevision|evaluationRequestId|playingStrategy|deck|burns|commands)"\s*:/);
+    expect(JSON.stringify(evaluation.view)).not.toMatch(/"(?:seed|pokerRevision|tableRevision|evaluationRequestId|playingStrategy|deck|burns|commands)"\s*:/);
     evaluation.result.resolve(answer({ type: 'fold' }));
     await expect.poll(async () => (await f.read(t)).inspection.completedHands).toEqual([{ handId: 'hand-1', sequence: 1 }]);
     await expect.poll(async () => (await f.read(t)).runtimeStatus?.phase).toBe('idle');
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, runtimeStatus: { phase: 'idle' } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, runtimeStatus: { phase: 'idle' } });
   } finally { await f.close(); }
 });
 
@@ -268,11 +268,11 @@ test('Bot provenance and play stay invisible while real PostgreSQL commit is hel
     await expect.poll(() => live.messages.some(message => message.type === 'table-update' && message.pokerRevision === 0)).toBe(true);
     await f.botDecision(t); await expect.poll(() => f.evaluations.length).toBe(1);
     f.evaluations[0]!.result.resolve(answer({ type: 'fold' })); await entered.promise;
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { actorId: t.bot } } });
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { actorId: t.bot } } });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     expect(live.messages.filter(m => m.type === 'table-update').map(m => m.pokerRevision)).not.toContain(5);
     release.resolve(); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 5, sessionRevision: 5, botProvenance: [expect.objectContaining({ commandIndex: 4 })] });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 5, tableRevision: 5, botProvenance: [expect.objectContaining({ commandIndex: 4 })] });
   } finally { release.resolve(); socket?.terminate(); await f.close(); }
 });
 
@@ -292,7 +292,7 @@ test('closing the server cancels pending work and a late successful computation 
     await expect.poll(() => pending.signal?.aborted).toBe(true);
     pending.result.resolve(answer({ type: 'fold' })); await closing;
     await f.restart(false);
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     expect(await f.read(t)).toMatchObject({ view: { state: { actorId: t.bot, status: 'active-hand' } } });
   } finally { await f.close(); }
 });
@@ -301,17 +301,17 @@ test('owner-only controller changes retain definitive request outcomes and exact
   const f = await fixture();
   try {
     const t = await f.table(); const stranger = await f.table(); await f.botDecision(t); await expect.poll(() => f.evaluations.length).toBe(1);
-    const request = { requestId: 'owner-assignment', expectedSessionRevision: 4, participantId: t.bot, playingStrategy: descriptor('throw') };
+    const request = { requestId: 'owner-assignment', expectedTableRevision: 4, participantId: t.bot, playingStrategy: descriptor('throw') };
     expect((await f.submit(t, 'set-playing-strategy', request, stranger.cookie)).status).toBe(404);
     expect((await f.submit(t, 'set-playing-strategy', request, '')).status).toBe(401);
     expect((await f.submit(t, 'set-playing-strategy', request)).status).toBe(200);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 5 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 5 });
     expect((await f.submit(t, 'set-playing-strategy', request)).status).toBe(200);
     expect((await f.submit(t, 'set-playing-strategy', { ...request, playingStrategy: descriptor() })).status).toBe(409);
     expect((await f.submit(t, 'set-playing-strategy', { ...request, requestId: 'stale-assignment' })).status).toBe(409);
     f.evaluations[0]!.result.resolve(answer({ type: 'fold' }));
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 5, view: { state: { actorId: t.bot } } });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toEqual([]);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 5, view: { state: { actorId: t.bot } } });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toEqual([]);
   } finally { await f.close(); }
 });
 
@@ -340,10 +340,10 @@ test('recovery takes precedence over a cancelled computation’s late error and 
     await expect.poll(() => live.messages.find(message => message.type === 'table-status' && message.status.phase === 'recovering')).toMatchObject({ type: 'table-status', status: { phase: 'recovering' } });
     expect(await f.read(t)).toMatchObject({ pokerRevision: 4 });
     // M1-15 resolves a matching committed controller attempt without requiring restart.
-    expect(await (await f.submit(t, 'set-playing-strategy', { requestId: 'lost-assignment', expectedSessionRevision: 4, participantId: t.bot, playingStrategy: descriptor('throw') })).json()).toEqual({ ok: true, tableSessionId: t.id, pokerRevision: 4, sessionRevision: 5 });
+    expect(await (await f.submit(t, 'set-playing-strategy', { requestId: 'lost-assignment', expectedTableRevision: 4, participantId: t.bot, playingStrategy: descriptor('throw') })).json()).toEqual({ ok: true, tableId: t.id, pokerRevision: 4, tableRevision: 5 });
     socket.terminate(); socket = undefined; await f.restart(false);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 5, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: descriptor('throw') } })] });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toEqual([]);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 5, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: descriptor('throw') } })] });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toEqual([]);
   } finally { socket?.terminate(); await f.close(); }
 });
 
@@ -360,16 +360,16 @@ test('confirmed Bot-action rollback exposes a safe persistence failure and retry
     const failed = f.evaluations[0]!; failed.result.resolve(answer({ type: 'fold' }));
     await expect.poll(() => live.messages.at(-1)).toMatchObject({ type: 'table-status', status: {
       phase: 'failed', participantId: t.bot, code: 'persistence-unavailable',
-      message: 'The Bot action could not be saved. Retry this decision.',
+      message: 'The bot action could not be saved. Try again.',
     } });
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     expect(JSON.stringify(live.messages)).not.toMatch(/untrusted|PostgreSQL|private input|evaluationSeed|selectionSeed/);
     expect((await f.configure(t, 'retry-bot')).status).toBe(200);
     await expect.poll(() => f.evaluations.length).toBe(2);
     const retried = f.evaluations[1]!; expect(retried.view).toEqual(failed.view); expect(retried.seed).toBe(failed.seed);
     retried.result.resolve(answer({ type: 'fold' })); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toHaveLength(1);
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance?.[0]?.evaluationRequestId).not.toBe(failedEvaluationId);
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toHaveLength(1);
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance?.[0]?.evaluationRequestId).not.toBe(failedEvaluationId);
   } finally { socket?.terminate(); await f.close(); }
 });
 
@@ -377,22 +377,22 @@ test('matching Retry outcomes survive later assignments and restart without sche
   const f = await fixture();
   try {
     const t = await f.table(); await f.botDecision(t); await expect.poll(() => f.evaluations.length).toBe(1);
-    const retry = { requestId: 'durable-retry', expectedSessionRevision: 4, participantId: t.bot };
+    const retry = { requestId: 'durable-retry', expectedTableRevision: 4, participantId: t.bot };
     const accepted = await (await f.submit(t, 'retry-bot', retry)).json();
-    expect(accepted).toMatchObject({ ok: true, pokerRevision: 4, sessionRevision: 4 });
+    expect(accepted).toMatchObject({ ok: true, pokerRevision: 4, tableRevision: 4 });
     await expect.poll(() => f.evaluations.length).toBe(2);
-    const stale = { ...retry, requestId: 'durable-stale-retry', expectedSessionRevision: 3 };
+    const stale = { ...retry, requestId: 'durable-stale-retry', expectedTableRevision: 3 };
     const rejected = await (await f.submit(t, 'retry-bot', stale)).json();
-    expect(rejected).toMatchObject({ ok: false, rejection: { code: 'stale-session-revision' } });
+    expect(rejected).toMatchObject({ ok: false, rejection: { code: 'stale-table-revision' } });
     expect((await f.configure(t, 'set-playing-strategy', { playingStrategy: descriptor('incompatible') })).status).toBe(200);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 5 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 5 });
     await f.restart();
     expect(await (await f.submit(t, 'retry-bot', retry)).json()).toEqual(accepted);
     expect(await (await f.submit(t, 'retry-bot', stale)).json()).toEqual(rejected);
-    expect((await f.submit(t, 'retry-bot', { ...retry, expectedSessionRevision: 5 })).status).toBe(409);
+    expect((await f.submit(t, 'retry-bot', { ...retry, expectedTableRevision: 5 })).status).toBe(409);
     expect(f.evaluations).toEqual([]);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 5, view: { state: { actorId: t.bot } } });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toEqual([]);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 5, view: { state: { actorId: t.bot } } });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toEqual([]);
   } finally { await f.close(); }
 });
 
@@ -409,12 +409,12 @@ test('repeated fresh retries preserve declared inputs while obsolete errors and 
     expect(second.signal?.aborted).toBe(true); expect(first.signal?.aborted).toBe(true);
     first.result.reject(new Error('obsolete private failure')); second.result.resolve(answer({ type: 'check' }));
     // The HTTP round trip and current-request snapshot observe the committed decision while old work settles.
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { actorId: t.bot } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { actorId: t.bot } } });
     await expect.poll(() => live.messages.at(-1)).toMatchObject({ type: 'table-status', status: { phase: 'thinking', participantId: t.bot } });
     latest.result.resolve(answer({ type: 'fold' })); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
     await expect.poll(() => live.messages.at(-1)).toMatchObject({ type: 'table-status', status: { phase: 'idle' } });
-    expect((await f.commands.readPersistedSession(t.id))?.pokerRecord.commands[4]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
-    expect((await f.commands.readPersistedSession(t.id))?.botProvenance).toHaveLength(1);
+    expect((await f.commands.readPersistedTable(t.id))?.pokerRecord.commands[4]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
+    expect((await f.commands.readPersistedTable(t.id))?.botProvenance).toHaveLength(1);
     expect(JSON.stringify(live.messages)).not.toContain('obsolete private failure');
   } finally { socket?.terminate(); await f.close(); }
 });
@@ -432,17 +432,17 @@ test('a controller change queued ahead of a returning action promotes only after
     const replacement = { ...descriptor(), policy: { ...descriptor().policy, configuration: { mode: 'hold', experiment: 2 } } };
     changing = f.configure(t, 'set-playing-strategy', { playingStrategy: replacement }, 'held-configuration');
     await entered.promise; obsolete.result.resolve(answer({ type: 'check' }));
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: descriptor() } })] });
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
-    expect(live.messages.filter(m => m.type === 'table-update').map(m => m.sessionRevision)).not.toContain(5);
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: descriptor() } })] });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
+    expect(live.messages.filter(m => m.type === 'table-update').map(m => m.tableRevision)).not.toContain(5);
     release.resolve(); expect((await changing).status).toBe(200);
     await expect.poll(() => f.evaluations.length).toBe(2); const fresh = f.evaluations[1]!;
     expect(fresh.descriptor).toEqual(replacement); expect(fresh.view).toEqual(obsolete.view); expect(fresh.seed).toBe(obsolete.seed);
-    await expect.poll(() => live.messages.find(m => m.type === 'table-update' && m.sessionRevision === 5)).toMatchObject({ pokerRevision: 4, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: replacement } })], view: { state: { actorId: t.bot, decisionId: obsolete.view.state.decisionId } } });
+    await expect.poll(() => live.messages.find(m => m.type === 'table-update' && m.tableRevision === 5)).toMatchObject({ pokerRevision: 4, bindings: [expect.anything(), expect.objectContaining({ controller: { kind: 'bot', playingStrategy: replacement } })], view: { state: { actorId: t.bot, decisionId: obsolete.view.state.decisionId } } });
     await expect.poll(() => live.messages.at(-1)).toMatchObject({ type: 'table-status', status: { phase: 'thinking', participantId: t.bot } });
     fresh.result.resolve(answer({ type: 'fold' })); await expect.poll(async () => (await f.read(t)).pokerRevision).toBe(5);
-    expect(await f.commands.readPersistedSession(t.id)).toMatchObject({ pokerRevision: 5, sessionRevision: 6, botProvenance: [expect.objectContaining({ playingStrategy: replacement, decisionId: obsolete.view.state.decisionId, evaluationSeed: obsolete.seed })] });
-    expect((await f.commands.readPersistedSession(t.id))?.pokerRecord.commands[4]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
+    expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 5, tableRevision: 6, botProvenance: [expect.objectContaining({ playingStrategy: replacement, decisionId: obsolete.view.state.decisionId, evaluationSeed: obsolete.seed })] });
+    expect((await f.commands.readPersistedTable(t.id))?.pokerRecord.commands[4]).toEqual({ type: 'act', participantId: t.bot, action: { type: 'fold' } });
   } finally { release.resolve(); await changing?.catch(() => {}); socket?.terminate(); await f.close(); }
 });
 
@@ -478,7 +478,7 @@ test('Bot decisions have a slot of their own and run FIFO ahead of earlier inter
     f.evaluations[1]!.result.resolve(answer({ type: 'fold' }));
     const response = await inspection;
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, tableSessionId: completed.id, hand: { handId: 'hand-1' } });
+    expect(await response.json()).toMatchObject({ ok: true, tableId: completed.id, hand: { handId: 'hand-1' } });
     // Deals at the other tables moved the clock on; inspection changed nothing at this one.
     expect(await f.read(completed)).toEqual({ ...beforeInspection, serverTime: expect.any(Number) });
     f.evaluations[2]!.result.resolve(answer({ type: 'fold' }));

@@ -1,4 +1,4 @@
-import type { ScoreSummaryScope, StrategyDescriptor, TableSessionId } from '@poker/contracts';
+import type { ScoreSummaryScope, StrategyDescriptor, TableId } from '@poker/contracts';
 import { immutableData } from '@poker/strategies';
 import { ownDecisionIds } from '@poker/research';
 import type { FrozenEvaluationInput } from './analysis.js';
@@ -10,24 +10,24 @@ import type { TrainerConfigurations } from './trainer-configuration.js';
 /** What the study reads of the table registry and the mutations: who may read a table, and how it is held. */
 export interface StudySources {
   /** The Participant a user has at a table where they have ever been one, joined or not; loads nothing. */
-  participant(id: TableSessionId, userId: string): Promise<{ readonly participantId: string } | undefined>;
+  participant(id: TableId, userId: string): Promise<{ readonly participantId: string } | undefined>;
   /** The table's committed record: the loaded table's copy, otherwise its stored record restored read-only. */
-  committed(id: TableSessionId): Promise<CapturableTable | undefined>;
+  committed(id: TableId): Promise<CapturableTable | undefined>;
   /** Whether the user is joined at the table now; loads nothing. */
-  isJoined(id: TableSessionId, userId: string): Promise<boolean>;
+  isJoined(id: TableId, userId: string): Promise<boolean>;
   /** Runs `operation` holding a handle on the table for a request from a user joined at it; `undefined` for anyone else. */
-  asMember<T>(id: TableSessionId, userId: string, operation: () => Promise<T>): Promise<T | undefined>;
+  asMember<T>(id: TableId, userId: string, operation: () => Promise<T>): Promise<T | undefined>;
   stopped(): boolean;
   trainerConfigurations: Pick<TrainerConfigurations, 'studyStrategy'>;
 }
 
 /** A summary of a Participant's own decisions in a scope, frozen from the committed table; null for a Hand it does not have. */
-export function scoreSummaryOf(session: CapturableTable, participantId: string, scope: ScoreSummaryScope, referenceStrategy: StrategyDescriptor, historyUserId: string | undefined): FrozenScoreSummary | null {
-  if (scope.scope === 'hand' && !session.game.getHand(scope.handId)) return null;
-  const view = session.game.forParticipant(participantId).getView();
+export function scoreSummaryOf(table: CapturableTable, participantId: string, scope: ScoreSummaryScope, referenceStrategy: StrategyDescriptor, historyUserId: string | undefined): FrozenScoreSummary | null {
+  if (scope.scope === 'hand' && !table.game.getHand(scope.handId)) return null;
+  const view = table.game.forParticipant(participantId).getView();
   const decisionIds = ownDecisionIds(view.history, participantId, scope);
-  const members = decisionIds.map(decisionId => captureEvaluation(session, participantId, decisionId, referenceStrategy)!);
-  return immutableData({ participantId, tableSessionId: session.aggregate.tableSessionId, ...scope, capturedPokerRevision: session.aggregate.pokerRevision, referenceStrategy, decisionIds, members, ...(historyUserId ? { historyUserId } : {}) });
+  const members = decisionIds.map(decisionId => captureEvaluation(table, participantId, decisionId, referenceStrategy)!);
+  return immutableData({ participantId, tableId: table.aggregate.tableId, ...scope, capturedPokerRevision: table.aggregate.pokerRevision, referenceStrategy, decisionIds, members, ...(historyUserId ? { historyUserId } : {}) });
 }
 
 /**
@@ -44,8 +44,8 @@ export function createStudy({ participant, committed, isJoined, asMember, stoppe
   async function readableTable(id: string, userId: string): Promise<ReadableTable | undefined> {
     const member = await participant(id, userId);
     if (!member) return undefined;
-    const session = await committed(id);
-    return session && { participantId: member.participantId, aggregate: session.aggregate, game: session.game };
+    const table = await committed(id);
+    return table && { participantId: member.participantId, aggregate: table.aggregate, game: table.game };
   }
   /**
    * The frozen inputs of one of the viewer's own accepted decisions, for analysis asked for from history, under the
@@ -74,7 +74,7 @@ export function createStudy({ participant, committed, isJoined, asMember, stoppe
     const table = await readableTable(id, userId);
     if (!table) return undefined;
     const referenceStrategy = await chosen();
-    if (stopped()) throw new Error('Table Session is unavailable.');
+    if (stopped()) throw new Error('This table is unavailable.');
     return former(table, referenceStrategy);
   }
   return { readableTable, captureHistoryEvaluation, studying };

@@ -23,7 +23,7 @@ at a Practice Table or against other players at an Online Table. The Trainer
 supplies numerical evidence for the player's interpretation without prescribing
 an action or labeling a decision good or bad.
 
-Success means the player can configure and continue a Table Session, play legal
+Success means the player can configure and continue a table, play legal
 actions, understand confirmed table state, and inspect Strategy outputs and
 alignment results on desktop and mobile. Analysis and presentation must not delay
 gameplay or make its correctness depend on an animation. At Online Tables, each

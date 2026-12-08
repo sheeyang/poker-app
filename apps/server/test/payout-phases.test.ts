@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, payoutBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTableSession, type ObservableTableUpdate, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, payoutBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTable, type ObservableTableUpdate, type ServerLiveMessage } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { backToBack, lengthOf, presentedFor, presentedShowdownFor, settleOf, windowOpensAt } from './fixtures/phases.js';
@@ -17,7 +17,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -28,12 +28,12 @@ afterAll(async () => { await server?.close(); await administration.query('DROP S
 type Table = { id: string; cookie: string; ids: string[]; revision: number };
 async function table(count = 2, configuration: Partial<ObservableGameConfiguration> = {}): Promise<Table> {
   const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
   expect(response.status).toBe(201); const created = await response.json();
-  return { id: created.tableSessionId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
+  return { id: created.tableId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
 }
-const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function command(t: Table, kind: string, fields: object = {}) {
   const response = await submit(t, kind, fields); expect(response.status).toBe(200);
   const result = await response.json(); t.revision = result.pokerRevision; return result;
@@ -57,7 +57,7 @@ async function headsUp() {
  * What the view's payout presents, and so how long it lasts: a showdown may split the pot, and each winner's award
  * takes its own beat.
  */
-function paidFor(view: ObservableTableSession) {
+function paidFor(view: ObservableTable) {
   const payout = view.schedule.phases.find(phase => phase.kind === 'payout');
   if (payout?.kind !== 'payout') throw new Error('The Hand has no payout phase.');
   expect(payout.inputs.awards.length).toBeGreaterThan(0);
@@ -117,7 +117,7 @@ test('an all-in runout reaches a live client as one complete result, ahead of th
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie: t.cookie } });
   const updates: ObservableTableUpdate[] = [];
   socket.on('message', data => { const message = JSON.parse(data.toString()) as ServerLiveMessage; if (message.type === 'table-update') updates.push(message); });
-  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableSessionId: t.id })));
+  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableId: t.id })));
   try {
     await command(t, 'start-hand'); clock.advance(presentedFor('deal'));
     await accepted(t, player, { type: 'raise', raiseTo: 1000 });
@@ -226,7 +226,7 @@ test('Deal resumes a player who sat out by choice in the same commit that starts
   const state = (await read(t)).view.state;
   expect(state).toMatchObject({ status: 'active-hand', handId: 'hand-2' });
   expect(state.participants.find(p => p.participantId === player)).toMatchObject({ sittingOut: false, inHand: true });
-  expect((await controllers.readPersistedSession(t.id))!.pokerRecord.commands.slice(-2).map(c => c.type)).toEqual(['set-sitting-out', 'start-hand']);
+  expect((await controllers.readPersistedTable(t.id))!.pokerRecord.commands.slice(-2).map(c => c.type)).toEqual(['set-sitting-out', 'start-hand']);
 });
 
 test('a Deal that cannot start the Hand leaves the sitting-out player sitting out', async () => {

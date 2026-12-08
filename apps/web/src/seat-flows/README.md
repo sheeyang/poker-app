@@ -7,7 +7,7 @@ The demo needs only the web dev server; no database or API server is required.
 This is a standalone React + Vite + Tailwind comparison of seven seating and
 stack-management improvements. It uses synthetic local state and makes no API
 requests. The Trainer remains at `/`. The HTML entry loads its own React root and
-stylesheet; it does not use the Trainer router or session state. Vite also builds
+stylesheet; it does not use the Trainer router or store. Vite also builds
 the demo as a separate HTML entry with `pnpm --filter @poker/web build`.
 
 Choose a numbered scenario, complete either version independently, and use

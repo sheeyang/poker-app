@@ -5,12 +5,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CashGame, deriveSeed, type CashGameEvent, type CashGameResult } from '@poker/engine';
 import { defaultTrainerConfiguration, onlineTableCapacity, type ScoreSummaryScope, type ActionWindow, type ApplicationRejection, type ConcreteAction, type JoinLinkPreview, type JoinOutcome, type JoinTableRequest, type LeaveTableRequest, type SavedTable, type TableMode, type StrategyDescriptor, type SetPlayingStrategyRequest, type RetryBotRequest, type SetTableOptionsRequest, type SetTablePasswordRequest, type AddBotRequest, type RemoveBotRequest, type ActRequest, type MutationOutcome, type TableLiveMessage, type TableRuntimeStatus, type PokerMutationRequest, type SeatParticipantRequest, type StandUpParticipantRequest, type RemoveParticipantRequest, type MoveParticipantRequest, type SetSittingOutRequest, type TopUpToRequest, type SetButtonRequest, type StartHandRequest, type Refill, type TrainerConfiguration, type HandCompletedUpdate } from '@poker/contracts';
 import { defaultTrainerConfigurations, type TrainerConfigurations } from './trainer-configuration.js';
-import { findBinding, playerBindings, isBot, isPlayer, memberBinding, placesTaken, upgradeTableSession, withCompletionTimes, type PersistedBotBinding, type PersistedTableSession, type BotActionProvenance, type StoredTableSession } from './aggregate.js';
+import { findBinding, playerBindings, isBot, isPlayer, memberBinding, placesTaken, upgradeTable, withCompletionTimes, type PersistedBotBinding, type PersistedTable, type BotActionProvenance, type StoredTable } from './aggregate.js';
 import type { openDatabase } from './db/database.js';
-import { creationRequests, localUsers, processedRequests, tableSessions } from './db/schema.js';
-import { afterHandRequestsScheduled, currentTable, membership, participantUser, participation, savedTableEntries, storedOnlineTable, writeTableSession } from './membership.js';
+import { creationRequests, localUsers, processedRequests, pokerTables } from './db/schema.js';
+import { afterHandRequestsScheduled, currentTable, membership, participantUser, participation, savedTableEntries, storedOnlineTable, writeTable } from './membership.js';
 import { createUserQueue, type UserQueue } from './user-queue.js';
-import { projectConfiguration, projectOptions, projectTableSession, projectTableUpdate, recordedConfiguration } from './projection.js';
+import { projectConfiguration, projectOptions, projectTable, projectTableUpdate, recordedConfiguration } from './projection.js';
 import { createTableRegistry, type TableHandle } from './table-registry.js';
 import { CommitOutcomeUnknown } from './creation.js';
 import type { AcceptanceTransactions, AcceptanceFaults } from './db/acceptance.js';
@@ -30,25 +30,25 @@ import { canDeal, dealingStep, stillDisconnected, type DealingParticipant } from
 import { playerMutationDenial, malformedPokerRequest, type PokerMutationKind } from './permissions.js';
 import { currentTableElsewhere, liveAnalysisDisallowed as liveAnalysisRefused, notFound, ownerRequired, reject, requestIdConflict, tableClosed, tableFull, tablePasswordRequired, unavailableOnline, wrongTablePassword } from './rejections.js';
 import { hashTablePassword, tablePasswordMatches, tablePasswordProblem } from './table-password.js';
-import { closedTableSession, idleTableCloseMs, idleTableSweepMs } from './closing.js';
+import { closedTable, idleTableCloseMs, idleTableSweepMs } from './closing.js';
 import { withOwnershipSettled } from './ownership.js';
 
 /** Accepts a derived job result for a player inside its table's FIFO. */
-export type AcceptTableJobResult = (tableSessionId: string, participantId: string, accept: () => boolean) => Promise<boolean>;
+export type AcceptTableJobResult = (tableId: string, participantId: string, accept: () => boolean) => Promise<boolean>;
 /** How a Score Summary of one's own decisions is asked for: under a named Strategy, and whether from Table History. */
 export interface StudyRequest { readonly strategy?: StrategyDescriptor; readonly history?: boolean }
 /** One's own decision frozen for analysis; `former` when the User is no longer joined at the table, so it is study from history. */
 export interface StudiedEvaluation { readonly input: FrozenEvaluationInput; readonly former: boolean }
 type Database = ReturnType<typeof openDatabase>['db'];
-type CommittedSession = { aggregate: PersistedTableSession; game: CashGame };
-export class TableSessionRestorationError extends Error {
-  constructor() { super('The complete committed Table Session could not be restored.'); }
+type CommittedTable = { aggregate: PersistedTable; game: CashGame };
+export class TableRestorationError extends Error {
+  constructor() { super('The complete committed table could not be restored.'); }
 }
 export type { PokerMutationKind } from './permissions.js';
 /** Internal controller authority. No browser route receives this capability. */
-export interface TableSessionControllerCommands {
-  submitAction(tableSessionId: string, request: ActRequest): Promise<MutationOutcome>;
-  readPersistedSession(tableSessionId: string): Promise<PersistedTableSession | undefined>;
+export interface TableControllerCommands {
+  submitAction(tableId: string, request: ActRequest): Promise<MutationOutcome>;
+  readPersistedTable(tableId: string): Promise<PersistedTable | undefined>;
   /** Read-only: the IDs of the tables in memory now, for what the API cannot show. */
   loadedTables(): readonly string[];
 }
@@ -69,21 +69,21 @@ type MutationAuthority = { kind: 'user'; userId: string; receivedAt: number } | 
 interface AcceptedPlayerIntent { readonly participantId: string; readonly decisionId: string; readonly fingerprint: string }
 /** Test-only hooks wrap real PostgreSQL transactions and receive no mutable state. */
 export interface MutationTransactionFaults extends AcceptanceFaults {
-  readonly beforeCommit?: (context: { readonly tableSessionId: string; readonly requestId: string }) => Promise<void>;
-  readonly afterCommit?: (context: { readonly tableSessionId: string; readonly requestId: string }) => Promise<void>;
+  readonly beforeCommit?: (context: { readonly tableId: string; readonly requestId: string }) => Promise<void>;
+  readonly afterCommit?: (context: { readonly tableId: string; readonly requestId: string }) => Promise<void>;
 }
 /**
  * The table's public facts (status, Seats, stacks, sitting out, the Observable Game Configuration), the same from every
  * Participant's view. They are read from the owner's view, as the owner is always the first binding: the one place
  * the server reads table-wide facts through a Participant's projection.
  */
-function publicView(game: CashGame, aggregate: PersistedTableSession) {
+function publicView(game: CashGame, aggregate: PersistedTable) {
   return game.forParticipant(aggregate.bindings[0]!.participantId).getView();
 }
 /** The public state of the committed table. */
-const tableState = (session: CommittedSession) => publicView(session.game, session.aggregate).state;
+const tableState = (table: CommittedTable) => publicView(table.game, table.aggregate).state;
 /** The Observable Game Configuration as it stands now: the seat-change permission can change between Hands. */
-const tableConfiguration = (session: CommittedSession) => publicView(session.game, session.aggregate).configuration;
+const tableConfiguration = (table: CommittedTable) => publicView(table.game, table.aggregate).configuration;
 /** Ends a seated Participant's sit-out between Hands; `undefined` when there is nothing to resume. */
 function resumeFromSittingOut(game: CashGame, participantId: string): CashGameResult | undefined {
   const { state } = game.forParticipant(participantId).getView();
@@ -94,11 +94,11 @@ function resumeFromSittingOut(game: CashGame, participantId: string): CashGameRe
  * Rebuy & deal's refills, each a rebuy of a Participant with no chips, made in the commit that deals so that the deal
  * presents them (phase-inputs.ts).
  */
-function refill(game: CashGame, aggregate: PersistedTableSession, refills: readonly Refill[]): CashGameResult {
+function refill(game: CashGame, aggregate: PersistedTable, refills: readonly Refill[]): CashGameResult {
   const events: CashGameEvent[] = [];
   for (const { participantId, targetStack } of refills) {
     if ((publicView(game, aggregate).state.participants.find(p => p.participantId === participantId)?.stack ?? 0) > 0)
-      return { ok: false, rejection: { code: 'refill-not-empty', field: 'refills', message: 'Only a Participant with no chips is refilled with the deal. Top up their stack before dealing instead.' } };
+      return { ok: false, rejection: { code: 'refill-not-empty', field: 'refills', message: 'Only a participant with no chips is refilled with the deal. Top up their stack before dealing instead.' } };
     const rebought = game.topUpTo(participantId, targetStack);
     if (!rebought.ok) return rebought;
     events.push(...rebought.events);
@@ -109,7 +109,7 @@ function refill(game: CashGame, aggregate: PersistedTableSession, refills: reado
  * The Action Time Limit, in ms, that gives this Participant's Action Window an Action Deadline: only a player's,
  * and only under the table's limit, which every Online Table has. Bots never have one.
  */
-function actionTimeLimitMs(aggregate: PersistedTableSession, participantId: string): number | undefined {
+function actionTimeLimitMs(aggregate: PersistedTable, participantId: string): number | undefined {
   const seconds = aggregate.options.actionTimeLimitSeconds;
   return seconds !== null && isPlayer(findBinding(aggregate, participantId)) ? seconds * 1000 : undefined;
 }
@@ -117,14 +117,14 @@ function actionTimeLimitMs(aggregate: PersistedTableSession, participantId: stri
  * Whether a player's Action Window opening now captures Live Analysis as disallowed: the table's Allow Live Analysis
  * at that moment. Bots have no Live Analysis.
  */
-function liveAnalysisDisallowed(aggregate: PersistedTableSession, participantId: string): true | undefined {
+function liveAnalysisDisallowed(aggregate: PersistedTable, participantId: string): true | undefined {
   return !aggregate.options.allowLiveAnalysis && isPlayer(findBinding(aggregate, participantId)) ? true : undefined;
 }
 /**
  * The decision current after a transition that produced `events` on `game`, with its Action Deadline, if any, and
  * the table's Allow Live Analysis, which its window captures.
  */
-function decisionAfter(aggregate: PersistedTableSession, game: CashGame, events: readonly CashGameEvent[]): CurrentDecision {
+function decisionAfter(aggregate: PersistedTable, game: CashGame, events: readonly CashGameEvent[]): CurrentDecision {
   const handEvent = events.findLast(event => 'handId' in event);
   const hand = handEvent && 'handId' in handEvent ? game.getHand(handEvent.handId) : undefined;
   return hand?.actorId && hand.decisionId ? { participantId: hand.actorId, decisionId: hand.decisionId, actionTimeLimitMs: actionTimeLimitMs(aggregate, hand.actorId), liveAnalysisDisallowed: liveAnalysisDisallowed(aggregate, hand.actorId) } : null;
@@ -133,7 +133,7 @@ function decisionAfter(aggregate: PersistedTableSession, game: CashGame, events:
  * Whether a player act received at `receivedAt` is late: it is for the current window and arrived after its
  * Action Deadline, or it was aimed at the decision a Timeout Action has since closed.
  */
-function missedActionDeadline(aggregate: PersistedTableSession, request: ActRequest, receivedAt: number): boolean {
+function missedActionDeadline(aggregate: PersistedTable, request: ActRequest, receivedAt: number): boolean {
   const timedOut = aggregate.timedOutWindow;
   return pastActionDeadline(aggregate.schedule.actionWindow, request.participantId, receivedAt)
     || timedOut?.pokerRevision === request.expectedPokerRevision && pastActionDeadline(timedOut, request.participantId, receivedAt);
@@ -146,9 +146,9 @@ const retiredRequestId = (outcome: MutationOutcome) => !outcome.ok && ['commit-n
 const derivedRequestAttempts = 8;
 const derivedRequestId = (base: string, attempt: number) => base + (attempt > 1 ? ':' + attempt : '');
 type Transaction = Parameters<Parameters<AcceptanceTransactions['run']>[2]>[0];
-/** What a table request's transaction decided: its outcome and, when it changes the table, the session it commits. */
-interface TableDecision<O> { readonly outcome: O; readonly next?: CommittedSession }
-type BotIdentity = Omit<BotActionProvenance, 'commandIndex'> & { readonly tableSessionId: string; readonly pokerRevision: number };
+/** What a table request's transaction decided: its outcome and, when it changes the table, the table it commits. */
+interface TableDecision<O> { readonly outcome: O; readonly next?: CommittedTable }
+type BotIdentity = Omit<BotActionProvenance, 'commandIndex'> & { readonly tableId: string; readonly pokerRevision: number };
 export interface BotRuntimeOptions {
   readonly runner: JobRunner;
   readonly automaticBots?: boolean;
@@ -161,9 +161,9 @@ export interface BotRuntimeOptions {
   /** Each User's Trainer Configuration: table views present it, and each analysis captures its Reference Strategy. */
   readonly trainerConfigurations?: Pick<TrainerConfigurations, 'current' | 'known' | 'studyStrategy'>;
 }
-export function createTableSessionMutations(db: Database, acceptance: AcceptanceTransactions, faults?: MutationTransactionFaults, bots?: BotRuntimeOptions, clock: ServerClock = systemClock, userQueue: UserQueue = createUserQueue()) {
+export function createTableMutations(db: Database, acceptance: AcceptanceTransactions, faults?: MutationTransactionFaults, bots?: BotRuntimeOptions, clock: ServerClock = systemClock, userQueue: UserQueue = createUserQueue()) {
   /** The only way to reach a table in memory: each committed table, while something needs it (ADR-0035). */
-  const tables = createTableRegistry<CommittedSession>({ clock, load: loadTable, loaded: tableLoaded, drain: drained, unloaded: tableUnloaded });
+  const tables = createTableRegistry<CommittedTable>({ clock, load: loadTable, loaded: tableLoaded, drain: drained, unloaded: tableUnloaded });
   /** One pending wake-up per table, at its schedule's next instant (`nextWakeAt`). */
   const wakes = new Map<string, { at: number; cancel: () => void }>();
   const queue = new Map<string, Promise<unknown>>();
@@ -190,8 +190,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * The Trainer Configuration of a viewing Participant's User, for a projection that cannot wait. Every read and
    * subscription reads it first, so a viewer's User is always known by then.
    */
-  function trainerConfigurationOf(session: CommittedSession, participantId: string): TrainerConfiguration {
-    const binding = findBinding(session.aggregate, participantId);
+  function trainerConfigurationOf(table: CommittedTable, participantId: string): TrainerConfiguration {
+    const binding = findBinding(table.aggregate, participantId);
     return (isPlayer(binding) ? trainerConfigurations.known(binding.userId) : undefined) ?? defaultTrainerConfiguration;
   }
   /**
@@ -230,18 +230,18 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       held.release();
     }
   }
-  /** Makes `session` the loaded table's committed copy, as each commit and each recovery does. */
-  function promote(id: string, session: CommittedSession) {
-    tables.set(id, session);
-    holdWhile(id, 'after-hand', afterHandRequestsScheduled(session.aggregate));
+  /** Makes `table` the loaded table's committed copy, as each commit and each recovery does. */
+  function promote(id: string, table: CommittedTable) {
+    tables.set(id, table);
+    holdWhile(id, 'after-hand', afterHandRequestsScheduled(table.aggregate));
   }
-  function capture(session: CommittedSession, evaluationRequestId: string) {
-    for (const binding of session.aggregate.bindings) {
+  function capture(table: CommittedTable, evaluationRequestId: string) {
+    for (const binding of table.aggregate.bindings) {
       if (!isBot(binding) || binding.removed) continue;
-      const view = session.game.forParticipant(binding.participantId).getView();
+      const view = table.game.forParticipant(binding.participantId).getView();
       if (view.state.actorId !== binding.participantId || !view.state.handId || !view.state.decisionId) continue;
-      const masterSeed = session.aggregate.pokerRecord.configuration.seed;
-      const identity: BotIdentity = immutableData({ tableSessionId: session.aggregate.tableSessionId, pokerRevision: session.aggregate.pokerRevision,
+      const masterSeed = table.aggregate.pokerRecord.configuration.seed;
+      const identity: BotIdentity = immutableData({ tableId: table.aggregate.tableId, pokerRevision: table.aggregate.pokerRevision,
         participantId: binding.participantId, handId: view.state.handId, decisionId: view.state.decisionId,
         playingStrategy: binding.controller.playingStrategy, assignmentId: binding.assignmentId ?? 'initial:' + binding.participantId,
         evaluationSeed: deriveSeed(masterSeed, 'policy', binding.participantId, view.state.decisionId),
@@ -254,8 +254,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
   }
   function current(id: string, identity: BotIdentity): boolean {
     if (stopped || recovering.has(id) || work.get(id)?.identity.evaluationRequestId !== identity.evaluationRequestId) return false;
-    const session = tables.get(id);
-    const fresh = session && capture(session, identity.evaluationRequestId);
+    const table = tables.get(id);
+    const fresh = table && capture(table, identity.evaluationRequestId);
     return !!fresh && canonical(fresh.identity) === canonical(identity);
   }
   function retire(id: string) { const prior = work.get(id); work.delete(id); prior?.handle?.cancel(); holdWhile(id, 'bot-decision', false); }
@@ -265,7 +265,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     if (fresh || statuses.get(id)?.phase !== 'recovering') publishStatus(id, { phase: 'recovering' });
   }
   async function reconcile(id: string): Promise<boolean> {
-    const attempts = (await acceptance.attempts()).filter(entry => entry.tableSessionId === id);
+    const attempts = (await acceptance.attempts()).filter(entry => entry.tableId === id);
     const acceptedPlayers: { key: string; intent: AcceptedPlayerIntent }[] = [];
     let pending = false;
     for (const attempt of attempts) {
@@ -276,7 +276,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       if (status === 'committed') {
         // The transaction oracle and its outcome are intentionally distinct snapshots.
         const rows = attempt.kind === 'table'
-          ? await db.select().from(processedRequests).where(and(eq(processedRequests.tableSessionId, id), eq(processedRequests.requestId, attempt.requestId)))
+          ? await db.select().from(processedRequests).where(and(eq(processedRequests.tableId, id), eq(processedRequests.requestId, attempt.requestId)))
           : await db.select().from(creationRequests).where(and(eq(creationRequests.userId, attempt.id), eq(creationRequests.requestId, attempt.requestId)));
         if (!rows[0] || rows[0].fingerprint !== attempt.fingerprint) { pending = true; continue; }
         // Refreshing replaces game, revisions, bindings, assignments and provenance together.
@@ -292,13 +292,13 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       await refresh(id);
       retire(id); recovering.delete(id);
       publishCommitted(id); publishStatus(id, { phase: 'idle' });
-      const session = tables.get(id); if (session) await runSchedule(id, session, true);
+      const table = tables.get(id); if (table) await runSchedule(id, table, true);
       holdWhile(id, 'recovery', false);
     }
-    const session = tables.get(id);
+    const table = tables.get(id);
     for (const { key, intent } of acceptedPlayers) {
       uncertainPlayerActions.delete(key);
-      if (session) analyzeAccepted(session, intent.participantId, intent.decisionId);
+      if (table) analyzeAccepted(table, intent.participantId, intent.decisionId);
     }
     return true;
   }
@@ -312,12 +312,12 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       pause(id);
     }
     if (recovering.has(id)) await reconcile(id);
-    const rows = await db.select().from(processedRequests).where(and(eq(processedRequests.tableSessionId, id), eq(processedRequests.requestId, requestId)));
+    const rows = await db.select().from(processedRequests).where(and(eq(processedRequests.tableId, id), eq(processedRequests.requestId, requestId)));
     if (rows[0]) return rows[0].fingerprint === fingerprint ? rows[0].outcome : requestIdConflict();
-    if (attempt || recovering.has(id)) return reject('session-recovering', 'This Table Session is paused while a commit outcome is unknown.');
+    if (attempt || recovering.has(id)) return reject('table-recovering', 'We’re checking whether the last change was saved. Try again in a moment.');
   }
   async function startRecovery() {
-    for (const attempt of await acceptance.attempts()) if (attempt.state === 'pending' && attempt.tableSessionId) pause(attempt.tableSessionId);
+    for (const attempt of await acceptance.attempts()) if (attempt.state === 'pending' && attempt.tableId) pause(attempt.tableId);
     recoveryTimer = setInterval(() => {
       if (stopped) return;
       for (const id of recovering) {
@@ -356,48 +356,48 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * countdown runs its recheck, including one that expired during an outage. A connection change runs the
    * schedule too, since it can let the table deal.
    */
-  async function runSchedule(id: string, session: CommittedSession, forceBot = false): Promise<void> {
+  async function runSchedule(id: string, table: CommittedTable, forceBot = false): Promise<void> {
     // A Closed Table leaves memory once its closing is published: nothing more runs at it.
-    if (session.aggregate.closed) { tables.evict(id); return; }
+    if (table.aggregate.closed) { tables.evict(id); return; }
     if (stopped || recovering.has(id)) return;
-    const window = session.aggregate.schedule.actionWindow;
+    const window = table.aggregate.schedule.actionWindow;
     if (window && pastActionDeadline(window, window.participantId, clock.now())) { await timeOut(id, window); return; }
     try { if (await dealNextHand(id)) return; }
     catch (error) { if (!(error instanceof CommitOutcomeUnknown) && !stopped) wake(id, clock.now() + timeoutRetryMs); return; }
-    wake(id, nextWakeAt(session.aggregate.schedule, clock.now()));
-    if (afterHandDue(session)) void enqueue(id, () => commitAfterHandRequests(id)).catch(() => {});
-    ensureBot(id, session, forceBot);
+    wake(id, nextWakeAt(table.aggregate.schedule, clock.now()));
+    if (afterHandDue(table)) void enqueue(id, () => commitAfterHandRequests(id)).catch(() => {});
+    ensureBot(id, table, forceBot);
   }
   /** Whether the Hand has ended (the Settle after its payout is over) with after-Hand requests still waiting to be applied. */
-  function afterHandDue(session: CommittedSession): boolean {
-    const { aggregate } = session;
+  function afterHandDue(table: CommittedTable): boolean {
+    const { aggregate } = table;
     if (!aggregate.pendingChanges.length) return false;
-    const { status } = tableState(session);
+    const { status } = tableState(table);
     return !handInProgress(status, aggregate.schedule, clock.now());
   }
   /**
    * Applies every after-Hand request in one committed transition once the Hand has ended, and
-   * clears them in the same transaction: one poker revision step for all engine commands, one session revision
+   * clears them in the same transaction: one poker revision step for all engine commands, one table revision
    * step. Runs in the table FIFO (from `runSchedule`, or at the start of `accept`), so a Deal can never be
    * accepted ahead of it. Idempotent: it does nothing unless requests are pending, its request ID derives from
-   * the session revision they were pending at, and a restart finds the requests still pending or already gone.
+   * the table revision they were pending at, and a restart finds the requests still pending or already gone.
    *
    * At an Online Table Automatic Dealing announces no Next-Hand Countdown while requests are pending, so this
    * transition always comes first, including the sit-outs that Timeout Actions queue.
    */
   async function commitAfterHandRequests(id: string): Promise<void> {
-    await commitScheduled(id, session => {
-      if (!afterHandDue(session)) return undefined;
-      const { aggregate } = session;
-      const working = session.game.fork();
+    await commitScheduled(id, table => {
+      if (!afterHandDue(table)) return undefined;
+      const { aggregate } = table;
+      const working = table.game.fork();
       const applied = applyAfterHandRequests(working, aggregate.pendingChanges);
       // The owner's Leave Table or Removal passes ownership on, or closes the table, in this same transition.
-      const next: PersistedTableSession = withOwnershipSettled({ ...aggregate, sessionRevision: aggregate.sessionRevision + 1, pendingChanges: [],
+      const next: PersistedTable = withOwnershipSettled({ ...aggregate, tableRevision: aggregate.tableRevision + 1, pendingChanges: [],
         ...(applied.events.length ? { pokerRecord: working.toRecord(), pokerRevision: aggregate.pokerRevision + 1 } : {}),
         bindings: aggregate.bindings.map(binding => isPlayer(binding) && applied.left.includes(binding.participantId) ? { ...binding, membership: 'left' as const }
           : isPlayer(binding) && applied.removed.includes(binding.participantId) ? { ...binding, membership: 'left' as const }
           : isBot(binding) && applied.removed.includes(binding.participantId) ? { ...binding, removed: true as const } : binding) });
-      return { requestId: 'after-hand:' + aggregate.sessionRevision, fingerprint: createHash('sha256').update('after-hand-v1:' + canonical({ changes: aggregate.pendingChanges })).digest('hex'),
+      return { requestId: 'after-hand:' + aggregate.tableRevision, fingerprint: createHash('sha256').update('after-hand-v1:' + canonical({ changes: aggregate.pendingChanges })).digest('hex'),
         events: applied.events, next: { aggregate: next, game: working } };
     });
   }
@@ -411,52 +411,52 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    */
   async function timeOut(id: string, window: ActionWindow) {
     for (let attempt = 1; attempt <= derivedRequestAttempts; attempt++) {
-      const session = tables.get(id);
-      if (!session || stopped || recovering.has(id)) return;
-      const { state } = session.game.forParticipant(window.participantId).getView();
+      const table = tables.get(id);
+      if (!table || stopped || recovering.has(id)) return;
+      const { state } = table.game.forParticipant(window.participantId).getView();
       if (state.actorId !== window.participantId || state.decisionId !== window.decisionId) return;
       const action: ConcreteAction = state.legalActions.some(legal => legal.type === 'check') ? { type: 'check' } : { type: 'fold' };
       const requestId = derivedRequestId('timeout:' + window.decisionId, attempt);
       let outcome: MutationOutcome;
-      try { outcome = await accept(id, { kind: 'server' }, 'act', { requestId, expectedPokerRevision: session.aggregate.pokerRevision, participantId: window.participantId, action }); }
+      try { outcome = await accept(id, { kind: 'server' }, 'act', { requestId, expectedPokerRevision: table.aggregate.pokerRevision, participantId: window.participantId, action }); }
       catch (error) { if (!(error instanceof CommitOutcomeUnknown) && !stopped) wake(id, clock.now() + timeoutRetryMs); return; }
       if (!retiredRequestId(outcome)) return;
     }
   }
   /** Every Participant at the table as Automatic Dealing judges them, with who is connected now. */
-  function dealingParticipants(id: string, session: CommittedSession, state = tableState(session)): DealingParticipant[] {
-    const connected = new Set(connectedParticipants(id, session));
-    return state.participants.map(p => ({ participantId: p.participantId, seat: p.seat, stack: p.stack, sittingOut: p.sittingOut, player: isPlayer(findBinding(session.aggregate, p.participantId)), connected: connected.has(p.participantId) }));
+  function dealingParticipants(id: string, table: CommittedTable, state = tableState(table)): DealingParticipant[] {
+    const connected = new Set(connectedParticipants(id, table));
+    return state.participants.map(p => ({ participantId: p.participantId, seat: p.seat, stack: p.stack, sittingOut: p.sittingOut, player: isPlayer(findBinding(table.aggregate, p.participantId)), connected: connected.has(p.participantId) }));
   }
   /**
    * Automatic Dealing, at Online Tables only (`automatic-dealing.ts`). Announcing a Next-Hand Countdown is a
-   * committed schedule change (`countdown:<session revision>`). At its expiry one committed transition sits out the
+   * committed schedule change (`countdown:<table revision>`). At its expiry one committed transition sits out the
    * players still disconnected and then either deals (`deal:<Hand ID>`, from the Hand sequence) or cancels the
-   * countdown (`no-deal:<session revision>`). Returns whether it committed, in which case that commit has already
+   * countdown (`no-deal:<table revision>`). Returns whether it committed, in which case that commit has already
    * run the schedule again.
    */
   async function dealNextHand(id: string): Promise<boolean> {
-    return commitScheduled(id, session => {
-      const { aggregate } = session;
+    return commitScheduled(id, table => {
+      const { aggregate } = table;
       if (aggregate.mode !== 'online') return undefined;
-      const state = tableState(session);
-      const participants = dealingParticipants(id, session, state);
+      const state = tableState(table);
+      const participants = dealingParticipants(id, table, state);
       const now = clock.now();
       const step = dealingStep({ status: state.status, schedule: aggregate.schedule, pendingChanges: aggregate.pendingChanges.length, participants }, now);
-      const fingerprint = (contents: object) => createHash('sha256').update('next-hand-v2:' + canonical({ sessionRevision: aggregate.sessionRevision, ...contents })).digest('hex');
-      if (step === 'announce') return { requestId: 'countdown:' + aggregate.sessionRevision, fingerprint: fingerprint({ step }), events: [],
-        next: { aggregate: { ...aggregate, sessionRevision: aggregate.sessionRevision + 1, schedule: announceNextHand(aggregate.schedule, now) }, game: session.game } };
+      const fingerprint = (contents: object) => createHash('sha256').update('next-hand-v3:' + canonical({ tableRevision: aggregate.tableRevision, ...contents })).digest('hex');
+      if (step === 'announce') return { requestId: 'countdown:' + aggregate.tableRevision, fingerprint: fingerprint({ step }), events: [],
+        next: { aggregate: { ...aggregate, tableRevision: aggregate.tableRevision + 1, schedule: announceNextHand(aggregate.schedule, now) }, game: table.game } };
       if (step !== 'expire') return undefined;
       // Players still disconnected are sat out first; resuming is theirs to ask for.
-      const working = session.game.fork();
+      const working = table.game.fork();
       const disconnected = stillDisconnected(participants);
       const events: CashGameEvent[] = disconnected.flatMap(participantId => { const result = working.setSittingOut(participantId, true); return result.ok ? result.events : []; });
       const dealt = canDeal(participants) ? working.startHand() : undefined;
       const started = dealt?.ok ? dealt.events.find(event => event.type === 'hand-started') : undefined;
       if (dealt?.ok) events.push(...dealt.events);
-      const schedule = started ? scheduleTransition(withoutNextHand(aggregate.schedule), events, decisionAfter(aggregate, working, events), now, { mode: 'online', inputs: phaseInputsReader(session.game, working, events) }) : withoutNextHand(aggregate.schedule);
-      const next: PersistedTableSession = { ...aggregate, sessionRevision: aggregate.sessionRevision + 1, schedule, ...(events.length ? { pokerRecord: working.toRecord(), pokerRevision: aggregate.pokerRevision + 1 } : {}) };
-      return { requestId: started && 'handId' in started ? 'deal:' + started.handId : 'no-deal:' + aggregate.sessionRevision, fingerprint: fingerprint({ step, sittingOut: disconnected, deal: !!started }), events, next: { aggregate: next, game: working } };
+      const schedule = started ? scheduleTransition(withoutNextHand(aggregate.schedule), events, decisionAfter(aggregate, working, events), now, { mode: 'online', inputs: phaseInputsReader(table.game, working, events) }) : withoutNextHand(aggregate.schedule);
+      const next: PersistedTable = { ...aggregate, tableRevision: aggregate.tableRevision + 1, schedule, ...(events.length ? { pokerRecord: working.toRecord(), pokerRevision: aggregate.pokerRevision + 1 } : {}) };
+      return { requestId: started && 'handId' in started ? 'deal:' + started.handId : 'no-deal:' + aggregate.tableRevision, fingerprint: fingerprint({ step, sittingOut: disconnected, deal: !!started }), events, next: { aggregate: next, game: working } };
     });
   }
   /**
@@ -465,20 +465,20 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * proven never to have committed retires it, and a further derived ID (`:2`, `:3`…) takes over. After COMMIT the
    * transition is published and the schedule runs again. Returns whether this call committed.
    */
-  async function commitScheduled(id: string, plan: (session: CommittedSession) => { requestId: string; fingerprint: string; next: CommittedSession; events: readonly CashGameEvent[] } | undefined): Promise<boolean> {
+  async function commitScheduled(id: string, plan: (table: CommittedTable) => { requestId: string; fingerprint: string; next: CommittedTable; events: readonly CashGameEvent[] } | undefined): Promise<boolean> {
     for (let attempt = 1; attempt <= derivedRequestAttempts; attempt++) {
-      const session = tables.get(id);
-      if (!session || stopped || recovering.has(id)) return false;
-      const transition = plan(session);
+      const table = tables.get(id);
+      if (!table || stopped || recovering.has(id)) return false;
+      const transition = plan(table);
       if (!transition) return false;
       const requestId = derivedRequestId(transition.requestId, attempt);
       const known = await resolveRequest(id, requestId, transition.fingerprint);
       if (known && retiredRequestId(known)) continue;
       // A remembered outcome means it applied; a table restored meanwhile is planned again by its own schedule run.
-      if (known || tables.get(id) !== session) return false;
+      if (known || tables.get(id) !== table) return false;
       const { next } = transition;
-      const { outcome, committed: written } = await commitTableRequest(id, requestId, transition.fingerprint, session.aggregate, () => ({ next,
-        outcome: { ok: true, tableSessionId: id, pokerRevision: next.aggregate.pokerRevision, sessionRevision: next.aggregate.sessionRevision } }));
+      const { outcome, committed: written } = await commitTableRequest(id, requestId, transition.fingerprint, table.aggregate, () => ({ next,
+        outcome: { ok: true, tableId: id, pokerRevision: next.aggregate.pokerRevision, tableRevision: next.aggregate.tableRevision } }));
       if (!written) { if (retiredRequestId(outcome)) continue; return false; }
       publishCommitted(id, transition.events);
       await runSchedule(id, written);
@@ -489,21 +489,21 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
   /**
    * The one commit path of every table request, a User's or the scheduler's. In one transaction it replays the
    * outcome remembered for this request ID, or refuses its reuse for different contents. Otherwise `decide` judges the
-   * request against the committed table, and its outcome is remembered and the session it stages, if any, written
-   * (`writeTableSession`, with the membership index), all in one COMMIT. After COMMIT the staged session is the table's
+   * request against the committed table, and its outcome is remembered and the table it stages, if any, written
+   * (`writeTable`, with the membership index), all in one COMMIT. After COMMIT the staged table is the table's
    * committed state; publishing it and running the schedule are the caller's. `decided` tells whether `decide` ran
    * rather than a remembered outcome being replayed. An unconfirmed COMMIT pauses the table, and is rethrown.
    */
-  async function commitTableRequest<O extends MutationOutcome>(id: string, requestId: string, fingerprint: string, previous: PersistedTableSession, decide: (tx: Transaction) => Promise<TableDecision<O>> | TableDecision<O>): Promise<{ outcome: O; committed?: CommittedSession; decided: boolean }> {
-    const context = { tableSessionId: id, requestId };
+  async function commitTableRequest<O extends MutationOutcome>(id: string, requestId: string, fingerprint: string, previous: PersistedTable, decide: (tx: Transaction) => Promise<TableDecision<O>> | TableDecision<O>): Promise<{ outcome: O; committed?: CommittedTable; decided: boolean }> {
+    const context = { tableId: id, requestId };
     let decision: TableDecision<O> | undefined;
     try {
       const outcome = await acceptance.run({ kind: 'table', id, requestId }, fingerprint, async (tx): Promise<O> => {
-        const rows = await tx.select().from(processedRequests).where(and(eq(processedRequests.tableSessionId, id), eq(processedRequests.requestId, requestId)));
+        const rows = await tx.select().from(processedRequests).where(and(eq(processedRequests.tableId, id), eq(processedRequests.requestId, requestId)));
         if (rows[0]) return (rows[0].fingerprint === fingerprint ? rows[0].outcome : requestIdConflict()) as O;
         const decided = await decide(tx);
-        if (decided.next) await writeTableSession(tx, previous, decided.next.aggregate, clock.now());
-        await tx.insert(processedRequests).values({ tableSessionId: id, requestId, fingerprint, outcome: decided.outcome });
+        if (decided.next) await writeTable(tx, previous, decided.next.aggregate, clock.now());
+        await tx.insert(processedRequests).values({ tableId: id, requestId, fingerprint, outcome: decided.outcome });
         decision = decided;
         return decided.outcome;
       }, { ...faults, beforeCommit: () => faults?.beforeCommit?.(context) ?? Promise.resolve(), afterCommit: () => faults?.afterCommit?.(context) ?? Promise.resolve() });
@@ -537,17 +537,17 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * Requests the current Bot decision once its Action Window is open. `attempt` counts the requests for the same
    * decision at an Online Table, where a failed decision is retried once (`botFailed`).
    */
-  function ensureBot(id: string, session: CommittedSession, force = false, attempt = 1) {
+  function ensureBot(id: string, table: CommittedTable, force = false, attempt = 1) {
     if (stopped || recovering.has(id) || !bots || bots.automaticBots === false) return;
-    const window = session.aggregate.schedule.actionWindow;
+    const window = table.aggregate.schedule.actionWindow;
     // A Bot's decision is requested only once its Action Window opens; its wake-up comes back here.
-    const proposed = window && clock.now() < window.opensAt ? undefined : capture(session, randomUUID());
+    const proposed = window && clock.now() < window.opensAt ? undefined : capture(table, randomUUID());
     const prior = work.get(id);
     if (!force && prior && current(id, prior.identity)) return;
     retire(id);
     if (!proposed) {
       // An Online Bot failure stays shown until the Hand it happened in is over.
-      const shown = failedHands.get(id) !== undefined && failedHands.get(id) === session.aggregate.schedule.phases[0]?.handId;
+      const shown = failedHands.get(id) !== undefined && failedHands.get(id) === table.aggregate.schedule.phases[0]?.handId;
       if (statuses.has(id) && statuses.get(id)?.phase !== 'idle' && !shown) publishStatus(id, { phase: 'idle' });
       return;
     }
@@ -580,29 +580,29 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * one of these failures: the JobRunner always admits a Bot decision and keeps a slot for it (`job-runner.ts`).
    */
   async function botFailed(id: string, pending: { identity: BotIdentity; attempt: number }, code: NonNullable<TableRuntimeStatus['status']['code']>) {
-    const session = tables.get(id);
+    const table = tables.get(id);
     const failure = { phase: 'failed' as const, participantId: pending.identity.participantId, code };
-    if (session?.aggregate.mode !== 'online') { publishStatus(id, failure); return; }
-    if (pending.attempt < 2) { ensureBot(id, session, true, pending.attempt + 1); return; }
+    if (table?.aggregate.mode !== 'online') { publishStatus(id, failure); return; }
+    if (pending.attempt < 2) { ensureBot(id, table, true, pending.attempt + 1); return; }
     retire(id);
     publishStatus(id, failure);
     failedHands.set(id, pending.identity.handId);
-    const window = session.aggregate.schedule.actionWindow;
+    const window = table.aggregate.schedule.actionWindow;
     if (window?.decisionId === pending.identity.decisionId) await timeOut(id, window);
   }
   /** Every view, subscription and route is for the User's own joined, unremoved Participant. */
-  function viewer(session: CommittedSession | undefined, userId: string) {
-    return session && memberBinding(session.aggregate, userId)?.participantId;
+  function viewer(table: CommittedTable | undefined, userId: string) {
+    return table && memberBinding(table.aggregate, userId)?.participantId;
   }
-  function analyzeAccepted(session: CommittedSession, participantId: string, decisionId: string) {
+  function analyzeAccepted(table: CommittedTable, participantId: string, decisionId: string) {
     const onAccepted = bots?.onPlayerActionAccepted;
-    const binding = findBinding(session.aggregate, participantId);
+    const binding = findBinding(table.aggregate, participantId);
     if (stopped || !onAccepted || !isPlayer(binding)) return;
     // Derived analysis cannot change a confirmed poker outcome.
     const analyze = (configuration: TrainerConfiguration) => {
       if (stopped) return;
       try {
-        const input = captureEvaluation(session, participantId, decisionId, configuration.referenceStrategy);
+        const input = captureEvaluation(table, participantId, decisionId, configuration.referenceStrategy);
         if (input?.acceptedAction) void Promise.resolve(onAccepted(input)).catch(() => {});
       } catch { /* As above. */ }
     };
@@ -612,36 +612,36 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
   }
   /**
    * Tells each User dealt into a Hand these committed events complete, joined or former, that it did: their pages read
-   * their Sittings again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
+   * their Sessions again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
    */
-  function announceCompletedHands(session: CommittedSession, events: readonly CashGameEvent[]) {
+  function announceCompletedHands(table: CommittedTable, events: readonly CashGameEvent[]) {
     const onCompleted = bots?.onHandCompleted;
     if (!onCompleted) return;
     for (const event of events) {
       if (event.type !== 'hand-completed') continue;
-      const dealt = new Set(session.game.getHand(event.handId)?.participants.map(participant => participant.participantId));
-      const users = new Set(playerBindings(session.aggregate).filter(binding => dealt.has(binding.participantId)).map(binding => binding.userId));
+      const dealt = new Set(table.game.getHand(event.handId)?.participants.map(participant => participant.participantId));
+      const users = new Set(playerBindings(table.aggregate).filter(binding => dealt.has(binding.participantId)).map(binding => binding.userId));
       for (const userId of users) {
-        try { onCompleted(userId, { type: 'hand-completed', tableSessionId: session.aggregate.tableSessionId, mode: session.aggregate.mode }); } catch { /* As above. */ }
+        try { onCompleted(userId, { type: 'hand-completed', tableId: table.aggregate.tableId, mode: table.aggregate.mode }); } catch { /* As above. */ }
       }
     }
   }
-  function deliver(id: string, projection: (session: CommittedSession, participantId: string) => TableLiveMessage) {
-    const session = tables.get(id);
+  function deliver(id: string, projection: (table: CommittedTable, participantId: string) => TableLiveMessage) {
+    const table = tables.get(id);
     const entries = subscribers.get(id);
-    if (!session || !entries) return;
+    if (!table || !entries) return;
     // A dropped subscription no longer needs the table.
     const drop = (entry: Subscriber) => { entries.delete(entry); entry.handle.release(); };
     for (const entry of entries) {
-      const participantId = viewer(session, entry.userId);
+      const participantId = viewer(table, entry.userId);
       if (!participantId) {
         // A User whose membership ended is told once, so their client leaves the table; anyone else is dropped silently.
-        const ended = playerBindings(session.aggregate).some(binding => binding.userId === entry.userId && binding.membership === 'left');
-        if (ended) try { entry.publish({ type: 'table-membership-ended', tableSessionId: id, ...(session.aggregate.closed ? { closed: true as const } : {}) }); } catch { /* The subscriber is gone. */ }
+        const ended = playerBindings(table.aggregate).some(binding => binding.userId === entry.userId && binding.membership === 'left');
+        if (ended) try { entry.publish({ type: 'table-membership-ended', tableId: id, ...(table.aggregate.closed ? { closed: true as const } : {}) }); } catch { /* The subscriber is gone. */ }
         drop(entry); continue;
       }
       // A delivery failure cannot change a confirmed mutation's outcome.
-      try { entry.publish(projection(session, participantId)); } catch { drop(entry); }
+      try { entry.publish(projection(table, participantId)); } catch { drop(entry); }
     }
     if (entries.size === 0) subscribers.delete(id);
   }
@@ -649,17 +649,17 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     const connected = connectedParticipants(id);
     // Every complete update carries who is connected, so it publishes the current list too.
     presence.set(id, connected.join(','));
-    deliver(id, (session, participantId) => projectTableUpdate(session.aggregate, participantId, trainerConfigurationOf(session, participantId), session.game, clock.now(), events, bots?.adminMode === true, connected));
+    deliver(id, (table, participantId) => projectTableUpdate(table.aggregate, participantId, trainerConfigurationOf(table, participantId), table.game, clock.now(), events, bots?.adminMode === true, connected));
   }
   /**
    * The joined players whose User has at least one live connection subscribed to the table. Transient:
    * never persisted, so after a restart every player counts as disconnected until they reconnect.
    */
-  function connectedParticipants(id: string, session = tables.get(id)): string[] {
+  function connectedParticipants(id: string, table = tables.get(id)): string[] {
     const entries = subscribers.get(id);
-    if (!session || !entries?.size) return [];
+    if (!table || !entries?.size) return [];
     const users = new Set([...entries].map(entry => entry.userId));
-    return playerBindings(session.aggregate).filter(binding => binding.membership === 'joined' && users.has(binding.userId)).map(binding => binding.participantId);
+    return playerBindings(table.aggregate).filter(binding => binding.membership === 'joined' && users.has(binding.userId)).map(binding => binding.participantId);
   }
   /**
    * After a subscription starts or ends: at an Online Table, publishes a change of who is connected to everyone
@@ -667,27 +667,27 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * Tables have a single player, so their connection changes are not published.
    */
   function connectionChanged(id: string) {
-    const session = tables.get(id);
-    if (stopped || session?.aggregate.mode !== 'online') return;
-    const connected = connectedParticipants(id, session);
+    const table = tables.get(id);
+    if (stopped || table?.aggregate.mode !== 'online') return;
+    const connected = connectedParticipants(id, table);
     if (presence.get(id) === connected.join(',')) return;
     presence.set(id, connected.join(','));
-    deliver(id, () => ({ type: 'table-presence', tableSessionId: id, connectedParticipantIds: connected }));
+    deliver(id, () => ({ type: 'table-presence', tableId: id, connectedParticipantIds: connected }));
     queueSchedule(id);
   }
   function publishStatus(id: string, status: TableRuntimeStatus['status']) {
     if (stopped) return;
     if (recovering.has(id) && status.phase !== 'recovering') return;
     if (status.phase !== 'failed') failedHands.delete(id);
-    const failures: Record<NonNullable<TableRuntimeStatus['status']['code']>, string> = { capacity: 'The computation queue is full. Retry this Bot decision.', cancelled: 'Bot computation was cancelled. Retry this decision.', timeout: 'Bot computation timed out. Retry or change its Playing Strategy.', failed: 'Bot computation failed. Retry or change its Playing Strategy.', incompatible: 'This Playing Strategy does not support the current decision.', 'invalid-policy': 'The Policy returned an invalid distribution. Retry or change its Playing Strategy.', 'selection-failed': 'The Action Selector could not select a valid Choice.', 'persistence-unavailable': 'The Bot action could not be saved. Retry this decision.' };
+    const failures: Record<NonNullable<TableRuntimeStatus['status']['code']>, string> = { capacity: 'The computation queue is full. Try again.', cancelled: 'Bot computation was cancelled. Try again.', timeout: 'Bot computation timed out. Try again, or change its playing strategy.', failed: 'Bot computation failed. Try again, or change its playing strategy.', incompatible: 'This playing strategy does not support the current decision.', 'invalid-policy': 'The Policy returned an invalid distribution. Try again, or change its playing strategy.', 'selection-failed': 'The Action Selector could not select a valid Choice.', 'persistence-unavailable': 'The bot action could not be saved. Try again.' };
     const code = status.code && Object.hasOwn(failures, status.code) ? status.code : 'failed';
     // At an Online Table nobody repairs a Bot mid-Hand: the server has already played its Timeout Action.
     const online = tables.get(id)?.aggregate.mode === 'online';
-    const message = online ? 'This Bot’s decision failed twice, so the server played its Timeout Action. It sits out after this hand.' : failures[code];
+    const message = online ? 'This bot’s decision failed twice, so the server played its timeout action. It sits out after this hand.' : failures[code];
     const safeStatus: TableRuntimeStatus['status'] = { phase: status.phase, ...(status.participantId ? { participantId: status.participantId } : {}),
-      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'This Table Session is paused while its commit outcome is unknown.' } : {}) };
+      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'We’re checking whether the last change was saved.' } : {}) };
     statuses.set(id, safeStatus);
-    deliver(id, () => ({ type: 'table-status', tableSessionId: id, status: safeStatus }));
+    deliver(id, () => ({ type: 'table-status', tableId: id, status: safeStatus }));
   }
   /** Membership from the loaded table when it is in memory, otherwise from the index, without loading the table. */
   async function access(id: string, userId: string): Promise<{ participantId: string; owner: boolean; mode: TableMode } | undefined> {
@@ -736,16 +736,16 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * pauses it itself when its COMMIT goes unconfirmed, and an attempt still in flight is not unresolved. Reads of a
    * loaded table therefore never wait on the journal.
    */
-  async function loadTable(id: string): Promise<CommittedSession | undefined> {
+  async function loadTable(id: string): Promise<CommittedTable | undefined> {
     // A Closed Table is never loaded: to a request it is a table that isn't there.
-    if ((await db.select({ closed: tableSessions.closed }).from(tableSessions).where(eq(tableSessions.id, id)))[0]?.closed !== false) return undefined;
-    if (!recovering.has(id) && (await acceptance.attempts()).some(entry => entry.tableSessionId === id && entry.state === 'pending')) pause(id);
+    if ((await db.select({ closed: pokerTables.closed }).from(pokerTables).where(eq(pokerTables.id, id)))[0]?.closed !== false) return undefined;
+    if (!recovering.has(id) && (await acceptance.attempts()).some(entry => entry.tableId === id && entry.state === 'pending')) pause(id);
     return readCommitted(id);
   }
   /** A table has just been loaded: its scheduled work takes its handles, and its schedule runs. */
-  function tableLoaded(id: string, session: CommittedSession) {
+  function tableLoaded(id: string, table: CommittedTable) {
     holdWhile(id, 'recovery', recovering.has(id));
-    holdWhile(id, 'after-hand', afterHandRequestsScheduled(session.aggregate));
+    holdWhile(id, 'after-hand', afterHandRequestsScheduled(table.aggregate));
     if (!stopped) queueSchedule(id);
   }
   /** A table has left memory: nothing it kept only in memory outlives it. */
@@ -760,7 +760,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    * A table written before scheduled play may be mid-decision without a recorded Action Window. That
    * window opened before the upgrade, so it is restored as open since time 0.
    */
-  function unscheduledWindow(aggregate: PersistedTableSession, game: CashGame): PersistedTableSession['schedule'] {
+  function unscheduledWindow(aggregate: PersistedTable, game: CashGame): PersistedTable['schedule'] {
     for (const binding of aggregate.bindings) {
       const { state } = game.forParticipant(binding.participantId).getView();
       if (state.status !== 'active-hand') break;
@@ -769,23 +769,23 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     return emptySchedule;
   }
   /**
-   * Upgrades any stored version and validates it completely, or throws TableSessionRestorationError. Every completed
+   * Upgrades any stored version and validates it completely, or throws TableRestorationError. Every completed
    * Hand gets a completion time: one completed before they were recorded is given one from `lastCommittedAt`, the
    * row's last commit, and the Hands after it (`withCompletionTimes`).
    */
-  function restorable(stored: StoredTableSession, lastCommittedAt: number): CommittedSession {
-    const upgraded = upgradeTableSession(stored);
-    if (!upgraded) throw new TableSessionRestorationError();
+  function restorable(stored: StoredTable, lastCommittedAt: number): CommittedTable {
+    const upgraded = upgradeTable(stored);
+    if (!upgraded) throw new TableRestorationError();
     const restored = CashGame.fromRecord(upgraded.pokerRecord);
-    if (!restored.ok) throw new TableSessionRestorationError();
+    if (!restored.ok) throw new TableRestorationError();
     const completed = [...restored.game.getCompletedHands()].sort((a, b) => a.sequence - b.sequence).map(hand => hand.handId);
     const aggregate = withCompletionTimes(upgraded, completed, lastCommittedAt);
     // Version 1 predates scheduled play; every version-2 row records its schedule.
     return { aggregate: stored.schemaVersion !== 1 ? aggregate : { ...aggregate, schedule: unscheduledWindow(aggregate, restored.game) }, game: restored.game };
   }
   /** The committed table as its record stands, restored completely; `undefined` when there is no such table. */
-  async function readCommitted(id: string): Promise<CommittedSession | undefined> {
-    const row = (await db.select().from(tableSessions).where(eq(tableSessions.id, id)))[0];
+  async function readCommitted(id: string): Promise<CommittedTable | undefined> {
+    const row = (await db.select().from(pokerTables).where(eq(pokerTables.id, id)))[0];
     return row && restorable(row.aggregate, row.lastCommittedAt);
   }
   /**
@@ -794,9 +794,9 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
    */
   async function refresh(id: string) {
     if (!tables.get(id)) return;
-    const session = await readCommitted(id);
-    if (!session || !tables.get(id)) return;
-    promote(id, session);
+    const table = await readCommitted(id);
+    if (!table || !tables.get(id)) return;
+    promote(id, table);
     if (!stopped) queueMicrotask(() => queueSchedule(id));
   }
     const { readableTable, captureHistoryEvaluation, studying } = createStudy({
@@ -806,10 +806,10 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     async function read(id: string, userId: string) {
       return asMember(id, userId, async () => {
         const trainerConfiguration = await trainerConfigurations.current(userId);
-        const session = tables.get(id);
-        const participantId = viewer(session, userId);
-        if (!session || !participantId) return undefined;
-        const projected = projectTableSession(session.aggregate, participantId, trainerConfiguration, session.game, clock.now(), bots?.adminMode === true, connectedParticipants(id, session));
+        const table = tables.get(id);
+        const participantId = viewer(table, userId);
+        if (!table || !participantId) return undefined;
+        const projected = projectTable(table.aggregate, participantId, trainerConfiguration, table.game, clock.now(), bots?.adminMode === true, connectedParticipants(id, table));
         return { ...projected, runtimeStatus: statuses.get(id) ?? { phase: 'idle' as const } };
       });
     }
@@ -822,9 +822,9 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       await trainerConfigurations.current(userId);
       const handle = await acquireMember(id, userId);
       if (!handle) return undefined;
-      const session = tables.get(id);
-      const participantId = viewer(session, userId);
-      if (!session || !participantId) { handle.release(); return undefined; }
+      const table = tables.get(id);
+      const participantId = viewer(table, userId);
+      if (!table || !participantId) { handle.release(); return undefined; }
       const entries = subscribers.get(id) ?? new Set();
       const entry: Subscriber = { userId, publish, handle };
       const end = () => { entries.delete(entry); if (entries.size === 0 && subscribers.get(id) === entries) subscribers.delete(id); handle.release(); };
@@ -832,9 +832,9 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       subscribers.set(id, entries);
       // No facade is retained: each projection binds the current committed game.
       try {
-        publish({ ...projectTableUpdate(session.aggregate, participantId, trainerConfigurationOf(session, participantId), session.game, clock.now(), [], bots?.adminMode === true, connectedParticipants(id, session)), runtimeStatus: statuses.get(id) ?? { phase: 'idle' } });
+        publish({ ...projectTableUpdate(table.aggregate, participantId, trainerConfigurationOf(table, participantId), table.game, clock.now(), [], bots?.adminMode === true, connectedParticipants(id, table)), runtimeStatus: statuses.get(id) ?? { phase: 'idle' } });
         const status = statuses.get(id);
-        if (status) publish({ type: 'table-status', tableSessionId: id, status });
+        if (status) publish({ type: 'table-status', tableId: id, status });
       } catch (error) {
         end();
         throw error;
@@ -843,78 +843,78 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       return () => { end(); connectionChanged(id); };
     }
     /** Each Hand these events complete is stamped with the server time of this commit (Table History), beside the poker record. */
-    function completionTimes(aggregate: PersistedTableSession, events: readonly CashGameEvent[]): Pick<PersistedTableSession, 'handCompletedAt'> {
+    function completionTimes(aggregate: PersistedTable, events: readonly CashGameEvent[]): Pick<PersistedTable, 'handCompletedAt'> {
       const completed = events.flatMap(event => event.type === 'hand-completed' ? [event.handId] : []);
       return { handCompletedAt: { ...aggregate.handCompletedAt, ...Object.fromEntries(completed.map(handId => [handId, clock.now()])) } };
     }
     async function accept(id: string, authority: MutationAuthority, kind: PokerMutationKind, request: PokerMutationRequest): Promise<MutationOutcome> {
         // The caller holds the table: a request's handle, or the scheduled work that runs this.
-        let session = tables.get(id);
+        let table = tables.get(id);
         // After-Hand requests whose Hand has ended are applied before anything else is judged, Deal included.
-        if (session && afterHandDue(session)) { await commitAfterHandRequests(id); session = tables.get(id); }
-        const requester = session && authority.kind === 'user' ? memberBinding(session.aggregate, authority.userId) : undefined;
-        if (!session || (authority.kind === 'user' && !requester)) return notFound();
+        if (table && afterHandDue(table)) { await commitAfterHandRequests(id); table = tables.get(id); }
+        const requester = table && authority.kind === 'user' ? memberBinding(table.aggregate, authority.userId) : undefined;
+        if (!table || (authority.kind === 'user' && !requester)) return notFound();
         if (stopped) return reject('server-closing', 'The server is closing.');
-        const denial = requester && playerMutationDenial(session.aggregate, requester, kind, request);
+        const denial = requester && playerMutationDenial(table.aggregate, requester, kind, request);
         if (denial) return denial;
         const { requestId, ...contents } = request;
         // The fingerprint's `source` names who asked: a player (through their User), a Bot or the server. A request ID stored with
         // the old source `'human'` now conflicts when retried, not replays: a pre-release record may break (ADR-0014).
         const fingerprint = createHash('sha256').update('poker-mutation-v1:' + canonical({ source: authority.kind === 'user' ? 'player' : authority.kind, kind, contents })).digest('hex');
         const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing;
-        session = tables.get(id)!;
-        if (authority.kind === 'bot' && authority.identity && !current(id, authority.identity)) return reject('obsolete-bot-work', 'The Bot decision changed.');
-        let proposed: CommittedSession | undefined;
+        table = tables.get(id)!;
+        if (authority.kind === 'bot' && authority.identity && !current(id, authority.identity)) return reject('obsolete-bot-work', 'The bot decision changed.');
+        let proposed: CommittedTable | undefined;
         let acceptedPlayerDecision: string | undefined;
         let acceptedEvents: readonly CashGameEvent[] = [];
         let ending: { participantId: string; membership: 'left' } | undefined;
         let addedBot: PersistedBotBinding | undefined;
         let removedBot: string | undefined;
         try {
-          const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, session.aggregate, (): TableDecision<MutationOutcome> => {
+          const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, table.aggregate, (): TableDecision<MutationOutcome> => {
             let result = malformedPokerRequest(kind, request);
             // A late act is told so even after its Timeout Action has moved the table on.
-            if (!result && kind === 'act' && authority.kind === 'user' && missedActionDeadline(session.aggregate, request as ActRequest, authority.receivedAt))
-              result = reject('action-deadline-passed', 'Your action reached the server after your Action Deadline, so the Timeout Action was played for you: Check, or Fold when Check was not legal.');
-            if (!result && request.expectedPokerRevision !== session.aggregate.pokerRevision) result = reject('stale-poker-revision', 'The table changed. Refresh its committed view before submitting a new attempt.');
-            const binding = findBinding(session.aggregate, 'participantId' in request ? request.participantId : undefined);
-            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a Participant assigned to this Table Session.');
-            if (!result && isBot(binding) && binding.removed) result = reject('bot-removed', 'The Table Owner removed this Bot from the table.');
-            if (!result && kind === 'remove-participant' && !(isPlayer(binding) && binding.membership === 'joined')) result = reject('participant-not-joined', 'This Participant has already left the table or been removed.');
+            if (!result && kind === 'act' && authority.kind === 'user' && missedActionDeadline(table.aggregate, request as ActRequest, authority.receivedAt))
+              result = reject('action-deadline-passed', 'Your action reached the server after your action deadline, so the timeout action was played for you: Check, or Fold when Check was not legal.');
+            if (!result && request.expectedPokerRevision !== table.aggregate.pokerRevision) result = reject('stale-poker-revision', 'The table changed. Refresh its committed view before submitting a new attempt.');
+            const binding = findBinding(table.aggregate, 'participantId' in request ? request.participantId : undefined);
+            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a participant assigned to this table.');
+            if (!result && isBot(binding) && binding.removed) result = reject('bot-removed', 'The table owner removed this bot from the table.');
+            if (!result && kind === 'remove-participant' && !(isPlayer(binding) && binding.membership === 'joined')) result = reject('participant-not-joined', 'This participant has already left the table or been removed.');
             // The scheduler's own Timeout Action may act for whoever holds the expired decision.
             if (!result && kind === 'act' && authority.kind !== 'server' && (authority.kind === 'user'
               ? !isPlayer(binding) || binding.userId !== authority.userId
               : !isBot(binding))) result = reject('actor-not-authorized', authority.kind === 'user'
                 ? 'This local identity can act only through its bound player.'
-                : 'Trusted controller commands can act only through a bound Bot.');
+                : 'Trusted controller commands can act only through a bound bot.');
             // Timing is judged by when a player's request arrived, and by now for the server's own work.
             const arrivedAt = authority.kind === 'user' ? authority.receivedAt : clock.now();
             // No one acts during a Presentation Phase, and the next Hand is not dealt before the last one has ended.
-            if (!result && kind === 'act' && beforeActionWindow(session.aggregate.schedule, (request as ActRequest).participantId, arrivedAt))
-              result = reject('action-window-not-open', 'This decision’s Action Window opens when the current Presentation Phase ends. Act once it opens.');
-            if (!result && kind === 'start-hand' && beforeHandEnd(session.aggregate.schedule, arrivedAt))
-              result = reject('hand-not-ended', 'The last Hand has not ended yet. Deal once it has.');
+            if (!result && kind === 'act' && beforeActionWindow(table.aggregate.schedule, (request as ActRequest).participantId, arrivedAt))
+              result = reject('action-window-not-open', 'This decision’s action window opens when the current presentation phase ends. Act once it opens.');
+            if (!result && kind === 'start-hand' && beforeHandEnd(table.aggregate.schedule, arrivedAt))
+              result = reject('hand-not-ended', 'The last hand has not ended yet. Deal once it has.');
             // Judged when the request is processed, not when it arrived: the Hand ends for management when the Settle after its payout does.
-            const during = !result && authority.kind === 'user' ? duringHand(tableState(session), session.aggregate, kind, binding, request, clock.now()) : undefined;
+            const during = !result && authority.kind === 'user' ? duringHand(tableState(table), table.aggregate, kind, binding, request, clock.now()) : undefined;
             if (during && 'rejection' in during) result = during.rejection;
             else if (during) {
-              const current = session.aggregate;
-              if (during.pending === current.pendingChanges) result = { ok: true, tableSessionId: id, pokerRevision: current.pokerRevision, sessionRevision: current.sessionRevision, afterHand: true };
+              const current = table.aggregate;
+              if (during.pending === current.pendingChanges) result = { ok: true, tableId: id, pokerRevision: current.pokerRevision, tableRevision: current.tableRevision, afterHand: true };
               else {
-                const aggregate: PersistedTableSession = { ...current, sessionRevision: current.sessionRevision + 1, pendingChanges: during.pending };
-                proposed = { aggregate, game: session.game };
-                result = { ok: true, tableSessionId: id, pokerRevision: aggregate.pokerRevision, sessionRevision: aggregate.sessionRevision, afterHand: true };
+                const aggregate: PersistedTable = { ...current, tableRevision: current.tableRevision + 1, pendingChanges: during.pending };
+                proposed = { aggregate, game: table.game };
+                result = { ok: true, tableId: id, pokerRevision: aggregate.pokerRevision, tableRevision: aggregate.tableRevision, afterHand: true };
               }
             }
             if (!result) {
-              const working = session.game.fork();
+              const working = table.game.fork();
               const accepted = (() => {
                 switch (kind) {
                   case 'start-hand': {
                     // Deal brings the dealing player back from a sit-out they chose, and makes Rebuy & deal's refills, in the same commit.
                     const resumed = requester ? resumeFromSittingOut(working, requester.participantId) : undefined;
                     if (resumed && !resumed.ok) return resumed;
-                    const refilled = refill(working, session.aggregate, (request as StartHandRequest).refills ?? []);
+                    const refilled = refill(working, table.aggregate, (request as StartHandRequest).refills ?? []);
                     if (!refilled.ok) return refilled;
                     const dealt = working.startHand();
                     return dealt.ok ? { ok: true as const, events: [...(resumed?.events ?? []), ...refilled.events, ...dealt.events] } : dealt;
@@ -931,13 +931,13 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
                     const intent = request as AddBotRequest;
                     const name = participantName(intent.name);
                     const invalid = (code: string, field: string, message: string) => ({ ok: false as const, rejection: { code, field, message } });
-                    if (session.aggregate.mode === 'online' && placesTaken(session.aggregate) >= onlineTableCapacity) return tableFull('Remove a Bot, or wait for someone to leave, before adding another.');
+                    if (table.aggregate.mode === 'online' && placesTaken(table.aggregate) >= onlineTableCapacity) return tableFull('Remove a bot, or wait for someone to leave, before adding another.');
                     if (name === undefined) return invalid('invalid-bot-name', 'name', participantNameRules);
-                    if (!supportsStrategy(intent.playingStrategy)) return invalid('unsupported-strategy', 'playingStrategy', 'Choose a supported complete Playing Strategy.');
-                    if (session.aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(name))) return invalid('name-taken', 'name', 'Someone at this table already uses that name, ignoring case. Choose a different name for the Bot.');
-                    const { configuration, state } = publicView(working, session.aggregate);
+                    if (!supportsStrategy(intent.playingStrategy)) return invalid('unsupported-strategy', 'playingStrategy', 'Choose a supported complete playing strategy.');
+                    if (table.aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(name))) return invalid('name-taken', 'name', 'Someone at this table already uses that name, ignoring case. Choose a different name for the bot.');
+                    const { configuration, state } = publicView(working, table.aggregate);
                     const seat = intent.seat ?? Array.from({ length: configuration.seatCount }, (_, index) => index + 1).find(open => !state.participants.some(p => p.seat === open));
-                    if (seat === undefined) return invalid('no-empty-seat', 'seat', 'Every Seat is taken. Make room before adding a Bot.');
+                    if (seat === undefined) return invalid('no-empty-seat', 'seat', 'Every seat is taken. Make room before adding a bot.');
                     const participantId = randomUUID();
                     const seated = working.seatParticipant(participantId, seat, intent.buyIn);
                     if (seated.ok) addedBot = { participantId, name, controller: { kind: 'bot', playingStrategy: immutableData(intent.playingStrategy) }, assignmentId: randomUUID() };
@@ -962,30 +962,30 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
               else {
                 acceptedEvents = accepted.events;
                 // A Timeout Action is the player's own decision too, so it is analyzed and scored like one.
-                if (kind === 'act' && isPlayer(binding)) acceptedPlayerDecision = session.game.forParticipant((request as ActRequest).participantId).getView().state.decisionId ?? undefined;
-                const window = session.aggregate.schedule.actionWindow;
+                if (kind === 'act' && isPlayer(binding)) acceptedPlayerDecision = table.game.forParticipant((request as ActRequest).participantId).getView().state.decisionId ?? undefined;
+                const window = table.aggregate.schedule.actionWindow;
                 const timedOutWindow = kind === 'act' && window?.deadlineAt !== undefined && pastActionDeadline(window, (request as ActRequest).participantId, arrivedAt)
-                  ? { participantId: window.participantId, decisionId: window.decisionId, deadlineAt: window.deadlineAt, pokerRevision: session.aggregate.pokerRevision } : undefined;
+                  ? { participantId: window.participantId, decisionId: window.decisionId, deadlineAt: window.deadlineAt, pokerRevision: table.aggregate.pokerRevision } : undefined;
                 const pokerRecord = working.toRecord();
                 const provenance = authority.kind === 'bot' && authority.identity ? (() => {
-                  const { tableSessionId: _table, pokerRevision: _revision, ...identity } = authority.identity;
+                  const { tableId: _table, pokerRevision: _revision, ...identity } = authority.identity;
                   return { ...identity, commandIndex: pokerRecord.commands.length - 1 };
                 })() : undefined;
                 // The schedule commits with the transition that produced it; the table's mode chooses the Settle after the payout.
-                const schedule = scheduleTransition(session.aggregate.schedule, accepted.events, decisionAfter(session.aggregate, working, accepted.events), clock.now(), { mode: session.aggregate.mode, inputs: phaseInputsReader(session.game, working, accepted.events) });
+                const schedule = scheduleTransition(table.aggregate.schedule, accepted.events, decisionAfter(table.aggregate, working, accepted.events), clock.now(), { mode: table.aggregate.mode, inputs: phaseInputsReader(table.game, working, accepted.events) });
                 // At an Online Table a Timeout Action, a player's or a failed Bot's, also sits its Participant out after the Hand.
-                const sitsOutAfterHand = kind === 'act' && authority.kind === 'server' && session.aggregate.mode === 'online' ? (request as ActRequest).participantId : undefined;
-                const aggregate: PersistedTableSession = { ...session.aggregate, pokerRecord, pokerRevision: session.aggregate.pokerRevision + (accepted.events.length ? 1 : 0), sessionRevision: session.aggregate.sessionRevision + 1,
-                  ...(provenance ? { botProvenance: [...(session.aggregate.botProvenance ?? []), provenance] } : {}), ...(timedOutWindow ? { timedOutWindow } : {}), schedule,
-                  ...completionTimes(session.aggregate, accepted.events),
-                  ...(sitsOutAfterHand ? { pendingChanges: recordAfterHandRequest(session.aggregate.pendingChanges, sitsOutAfterHand, 'sit-out') } : {}),
-                  ...(addedBot ? { bindings: [...session.aggregate.bindings, addedBot] } : {}),
-                  ...(removedBot ? { pendingChanges: session.aggregate.pendingChanges.filter(entry => entry.participantId !== removedBot),
-                    bindings: session.aggregate.bindings.map(item => isBot(item) && item.participantId === removedBot ? { ...item, removed: true as const } : item) } : {}),
-                  ...(ending ? { pendingChanges: session.aggregate.pendingChanges.filter(entry => entry.participantId !== ending!.participantId), bindings: session.aggregate.bindings.map(item => isPlayer(item) && item.participantId === ending!.participantId ? { ...item, membership: ending!.membership } : item) } : {}) };
+                const sitsOutAfterHand = kind === 'act' && authority.kind === 'server' && table.aggregate.mode === 'online' ? (request as ActRequest).participantId : undefined;
+                const aggregate: PersistedTable = { ...table.aggregate, pokerRecord, pokerRevision: table.aggregate.pokerRevision + (accepted.events.length ? 1 : 0), tableRevision: table.aggregate.tableRevision + 1,
+                  ...(provenance ? { botProvenance: [...(table.aggregate.botProvenance ?? []), provenance] } : {}), ...(timedOutWindow ? { timedOutWindow } : {}), schedule,
+                  ...completionTimes(table.aggregate, accepted.events),
+                  ...(sitsOutAfterHand ? { pendingChanges: recordAfterHandRequest(table.aggregate.pendingChanges, sitsOutAfterHand, 'sit-out') } : {}),
+                  ...(addedBot ? { bindings: [...table.aggregate.bindings, addedBot] } : {}),
+                  ...(removedBot ? { pendingChanges: table.aggregate.pendingChanges.filter(entry => entry.participantId !== removedBot),
+                    bindings: table.aggregate.bindings.map(item => isBot(item) && item.participantId === removedBot ? { ...item, removed: true as const } : item) } : {}),
+                  ...(ending ? { pendingChanges: table.aggregate.pendingChanges.filter(entry => entry.participantId !== ending!.participantId), bindings: table.aggregate.bindings.map(item => isPlayer(item) && item.participantId === ending!.participantId ? { ...item, membership: ending!.membership } : item) } : {}) };
                 // An owner who leaves at once passes ownership on, or closes the table, in the same transition.
                 proposed = { aggregate: ending ? withOwnershipSettled(aggregate) : aggregate, game: working };
-                result = { ok: true, tableSessionId: id, pokerRevision: aggregate.pokerRevision, sessionRevision: aggregate.sessionRevision };
+                result = { ok: true, tableId: id, pokerRevision: aggregate.pokerRevision, tableRevision: aggregate.tableRevision };
               }
             }
             return { outcome: result, ...(proposed ? { next: proposed } : {}) };
@@ -1013,66 +1013,66 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      */
     async function configure(id: string, userId: string, kind: 'set-playing-strategy' | 'retry-bot' | 'set-table-options', request: SetPlayingStrategyRequest | RetryBotRequest | SetTableOptionsRequest): Promise<MutationOutcome> {
       return await asMember(id, userId, () => enqueue(id, async (): Promise<MutationOutcome> => {
-        let session = tables.get(id);
-        const requester = session && memberBinding(session.aggregate, userId);
-        if (!session || !requester) return notFound();
+        let table = tables.get(id);
+        const requester = table && memberBinding(table.aggregate, userId);
+        if (!table || !requester) return notFound();
         if (stopped) return reject('server-closing', 'The server is closing.');
-        if (session.aggregate.ownerUserId !== userId) return ownerRequired();
+        if (table.aggregate.ownerUserId !== userId) return ownerRequired();
         // Explicit Bot recovery is Practice's: an Online Table retries a failed decision once, then plays its Timeout Action.
-        if (kind === 'retry-bot' && session.aggregate.mode === 'online') return unavailableOnline('At an Online Table the server retries a failed Bot decision itself, then plays its Timeout Action.');
+        if (kind === 'retry-bot' && table.aggregate.mode === 'online') return unavailableOnline('At an online table the server retries a failed bot decision itself, then plays its timeout action.');
         const { requestId, ...contents } = request;
-        const fingerprint = createHash('sha256').update('controller-mutation-v2:' + canonical({ userId, kind, contents })).digest('hex');
+        const fingerprint = createHash('sha256').update('controller-mutation-v3:' + canonical({ userId, kind, contents })).digest('hex');
         const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing;
-        session = tables.get(id)!;
-        let proposed: CommittedSession | undefined;
+        table = tables.get(id)!;
+        let proposed: CommittedTable | undefined;
         let optionEvents: readonly CashGameEvent[] = [];
-        const { outcome, committed: next, decided } = await commitTableRequest(id, requestId, fingerprint, session.aggregate, (): TableDecision<MutationOutcome> => {
+        const { outcome, committed: next, decided } = await commitTableRequest(id, requestId, fingerprint, table.aggregate, (): TableDecision<MutationOutcome> => {
             const bot = kind === 'set-playing-strategy' || kind === 'retry-bot', tableOptions = kind === 'set-table-options';
-            const fields = ['requestId', 'expectedSessionRevision', ...(tableOptions ? ['options'] : ['participantId', ...(kind === 'set-playing-strategy' ? ['playingStrategy'] : [])])];
+            const fields = ['requestId', 'expectedTableRevision', ...(tableOptions ? ['options'] : ['participantId', ...(kind === 'set-playing-strategy' ? ['playingStrategy'] : [])])];
             let result: MutationOutcome | undefined;
-            if (Object.keys(request).some(key => !fields.includes(key)) || !Number.isSafeInteger(request.expectedSessionRevision) || request.expectedSessionRevision < 0) result = reject(tableOptions ? 'invalid-table-options' : 'invalid-controller-request', 'Supply supported configuration fields and a nonnegative expectedSessionRevision.');
+            if (Object.keys(request).some(key => !fields.includes(key)) || !Number.isSafeInteger(request.expectedTableRevision) || request.expectedTableRevision < 0) result = reject(tableOptions ? 'invalid-table-options' : 'invalid-controller-request', 'Supply supported configuration fields and a nonnegative expectedTableRevision.');
             if (!result && tableOptions) result = validateTableOptionChanges((request as SetTableOptionsRequest).options);
-            if (!result && request.expectedSessionRevision !== session.aggregate.sessionRevision) result = reject('stale-session-revision', 'The table changed. Refresh before submitting a new configuration request.');
+            if (!result && request.expectedTableRevision !== table.aggregate.tableRevision) result = reject('stale-table-revision', 'The table changed. Refresh before submitting a new configuration request.');
             if (!result && tableOptions) {
               // A Practice Table keeps the options it was created with. At an Online Table they change between Hands only: a Hand lasts until the Settle after its payout ends.
-              if (session.aggregate.mode !== 'online') result = reject('unavailable-at-practice-tables', 'A Practice Table keeps the options it was created with.');
-              else if (handInProgress(tableState(session).status, session.aggregate.schedule, clock.now())) result = reject('active-hand', 'Change table options between Hands, once the payout has been shown.');
+              if (table.aggregate.mode !== 'online') result = reject('unavailable-at-practice-tables', 'A practice table keeps the options it was created with.');
+              else if (handInProgress(tableState(table).status, table.aggregate.schedule, clock.now())) result = reject('active-hand', 'Change table options between hands, once the payout has been shown.');
             }
             if (!result && tableOptions) {
-              const changes = (request as SetTableOptionsRequest).options, current = session.aggregate.options;
+              const changes = (request as SetTableOptionsRequest).options, current = table.aggregate.options;
               const next = { actionTimeLimitSeconds: changes.actionTimeLimitSeconds ?? current.actionTimeLimitSeconds, allowLiveAnalysis: changes.allowLiveAnalysis ?? current.allowLiveAnalysis };
               // Allow Live Analysis takes effect from the next Action Window that opens, which captures it.
               // The seat-change permission is CashGame's: one more command, in the same transaction as the options.
-              const working = session.game.fork();
-              const seatChanges = changes.allowSeatChanges !== undefined && changes.allowSeatChanges !== tableConfiguration(session).allowSeatChanges ? working.setSeatChanges(changes.allowSeatChanges) : undefined;
+              const working = table.game.fork();
+              const seatChanges = changes.allowSeatChanges !== undefined && changes.allowSeatChanges !== tableConfiguration(table).allowSeatChanges ? working.setSeatChanges(changes.allowSeatChanges) : undefined;
               if (seatChanges && !seatChanges.ok) result = { ok: false, rejection: seatChanges.rejection };
               else if (seatChanges || next.actionTimeLimitSeconds !== current.actionTimeLimitSeconds || next.allowLiveAnalysis !== current.allowLiveAnalysis) {
                 optionEvents = seatChanges?.events ?? [];
-                const aggregate: PersistedTableSession = { ...session.aggregate, sessionRevision: session.aggregate.sessionRevision + 1, options: next,
-                  ...(seatChanges ? { pokerRecord: working.toRecord(), pokerRevision: session.aggregate.pokerRevision + 1 } : {}) };
-                proposed = { aggregate, game: seatChanges ? working : session.game };
+                const aggregate: PersistedTable = { ...table.aggregate, tableRevision: table.aggregate.tableRevision + 1, options: next,
+                  ...(seatChanges ? { pokerRecord: working.toRecord(), pokerRevision: table.aggregate.pokerRevision + 1 } : {}) };
+                proposed = { aggregate, game: seatChanges ? working : table.game };
               }
             }
-            if (!result && bot && !isBot(findBinding(session.aggregate, (request as RetryBotRequest).participantId))) result = reject('participant-not-bot', 'Choose a bound Bot.');
-            if (!result && bot && (findBinding(session.aggregate, (request as RetryBotRequest).participantId) as PersistedBotBinding).removed) result = reject('bot-removed', 'The Table Owner removed this Bot from the table.');
-            if (!result && kind === 'set-playing-strategy' && !supportsStrategy((request as SetPlayingStrategyRequest).playingStrategy)) result = reject('unsupported-strategy', 'Choose a supported complete Playing Strategy.');
-            if (!result && kind === 'retry-bot' && capture(session, '')?.identity.participantId !== (request as RetryBotRequest).participantId) result = reject('bot-not-current', 'Retry is available only for the current Bot decision.');
+            if (!result && bot && !isBot(findBinding(table.aggregate, (request as RetryBotRequest).participantId))) result = reject('participant-not-bot', 'Choose a bound bot.');
+            if (!result && bot && (findBinding(table.aggregate, (request as RetryBotRequest).participantId) as PersistedBotBinding).removed) result = reject('bot-removed', 'The table owner removed this bot from the table.');
+            if (!result && kind === 'set-playing-strategy' && !supportsStrategy((request as SetPlayingStrategyRequest).playingStrategy)) result = reject('unsupported-strategy', 'Choose a supported complete playing strategy.');
+            if (!result && kind === 'retry-bot' && capture(table, '')?.identity.participantId !== (request as RetryBotRequest).participantId) result = reject('bot-not-current', 'Trying again is available only for the current bot decision.');
             if (!result && kind === 'set-playing-strategy') {
-              const aggregate: PersistedTableSession = { ...session.aggregate, sessionRevision: session.aggregate.sessionRevision + 1,
-                bindings: session.aggregate.bindings.map(item => isBot(item) && item.participantId === (request as SetPlayingStrategyRequest).participantId ? { ...item, assignmentId: randomUUID(), controller: { kind: 'bot', playingStrategy: immutableData((request as SetPlayingStrategyRequest).playingStrategy) } } : item) };
-              proposed = { aggregate, game: session.game };
+              const aggregate: PersistedTable = { ...table.aggregate, tableRevision: table.aggregate.tableRevision + 1,
+                bindings: table.aggregate.bindings.map(item => isBot(item) && item.participantId === (request as SetPlayingStrategyRequest).participantId ? { ...item, assignmentId: randomUUID(), controller: { kind: 'bot', playingStrategy: immutableData((request as SetPlayingStrategyRequest).playingStrategy) } } : item) };
+              proposed = { aggregate, game: table.game };
             }
-            result ??= { ok: true, tableSessionId: id, pokerRevision: proposed?.aggregate.pokerRevision ?? session.aggregate.pokerRevision, sessionRevision: proposed?.aggregate.sessionRevision ?? session.aggregate.sessionRevision };
+            result ??= { ok: true, tableId: id, pokerRevision: proposed?.aggregate.pokerRevision ?? table.aggregate.pokerRevision, tableRevision: proposed?.aggregate.tableRevision ?? table.aggregate.tableRevision };
             return { outcome: result, ...(proposed ? { next: proposed } : {}) };
         });
         if (next) publishCommitted(id, optionEvents);
-        if (decided && outcome.ok && (kind === 'set-playing-strategy' || kind === 'retry-bot')) await runSchedule(id, next ?? session, kind === 'retry-bot');
+        if (decided && outcome.ok && (kind === 'set-playing-strategy' || kind === 'retry-bot')) await runSchedule(id, next ?? table, kind === 'retry-bot');
         return outcome;
       })) ?? notFound();
     }
     /**
      * The Table Owner sets, changes or removes (`null`) an Online Table's Table Password, at any time, even during a
-     * Hand: it advances only the session revision, and nobody at the table is affected. Only newcomers need it. The
+     * Hand: it advances only the table revision, and nobody at the table is affected. Only newcomers need it. The
      * password is hashed before the table's turn, since hashing is slow by design, and its fingerprint records only
      * whether it sets or removes, so the password never reaches it.
      */
@@ -1083,28 +1083,28 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
         const { tablePassword } = request;
         const problem = tablePassword === null ? undefined : tablePasswordProblem(tablePassword);
         if (problem) return problem;
-        const permitted = (session: CommittedSession | undefined) => {
-          if (!session || !memberBinding(session.aggregate, userId)) return notFound();
+        const permitted = (table: CommittedTable | undefined) => {
+          if (!table || !memberBinding(table.aggregate, userId)) return notFound();
           if (stopped) return reject('server-closing', 'The server is closing.');
-          if (session.aggregate.ownerUserId !== userId) return ownerRequired();
-          if (session.aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A Practice Table has no Join Link, so it has no Table Password.');
+          if (table.aggregate.ownerUserId !== userId) return ownerRequired();
+          if (table.aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A practice table has no join link, so it has no table password.');
         };
         // Refused before hashing, and again in the table's turn, where ownership is decided.
         const refused = permitted(tables.get(id));
         if (refused) return refused;
         const tablePasswordHash = tablePassword === null ? undefined : await hashTablePassword(tablePassword);
         return enqueue(id, async (): Promise<MutationOutcome> => {
-          let session = tables.get(id);
-          const denial = permitted(session);
+          let table = tables.get(id);
+          const denial = permitted(table);
           if (denial) return denial;
           const fingerprint = createHash('sha256').update('table-password-v1:' + canonical({ userId, sets: tablePassword !== null })).digest('hex');
           const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing;
-          session = tables.get(id)!;
-          const { tablePasswordHash: _previous, ...rest } = session.aggregate;
-          const aggregate: PersistedTableSession = { ...rest, sessionRevision: rest.sessionRevision + 1, ...(tablePasswordHash ? { tablePasswordHash } : {}) };
-          const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, session.aggregate, (): TableDecision<MutationOutcome> => ({
-            outcome: { ok: true, tableSessionId: id, pokerRevision: aggregate.pokerRevision, sessionRevision: aggregate.sessionRevision },
-            next: { aggregate, game: session.game },
+          table = tables.get(id)!;
+          const { tablePasswordHash: _previous, ...rest } = table.aggregate;
+          const aggregate: PersistedTable = { ...rest, tableRevision: rest.tableRevision + 1, ...(tablePasswordHash ? { tablePasswordHash } : {}) };
+          const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, table.aggregate, (): TableDecision<MutationOutcome> => ({
+            outcome: { ok: true, tableId: id, pokerRevision: aggregate.pokerRevision, tableRevision: aggregate.tableRevision },
+            next: { aggregate, game: table.game },
           }));
           if (next) publishCommitted(id);
           return outcome;
@@ -1130,50 +1130,50 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       if ('refusal' in found) return found.refusal;
       const { stored } = found;
       const { requestId, tablePassword, ...contents } = request;
-      if (Object.keys(contents).length || tablePassword !== undefined && typeof tablePassword !== 'string') return reject('invalid-mutation-request', 'Joining carries only a requestId, and the Table Password when the table has one.');
+      if (Object.keys(contents).length || tablePassword !== undefined && typeof tablePassword !== 'string') return reject('invalid-mutation-request', 'Joining carries only a requestId, and the table password when the table has one.');
       // The User's turn is taken before the table's handle and FIFO, never inside them.
       return await userQueue.run(userId, async (): Promise<JoinOutcome> => {
-        const upgraded = upgradeTableSession(stored);
+        const upgraded = upgradeTable(stored);
         // Checked again in the table's turn; this early answer only spares a password attempt.
         const away = upgraded && memberBinding(upgraded, userId) ? undefined : await currentTable(db, userId);
         if (away && away !== id) return currentTableElsewhere(away);
         let checked = await passwordRefusal(upgraded, userId, tablePassword, undefined, passwordAttempt);
         if (checked.refusal) return checked.refusal;
         return await holding(id, () => enqueue(id, async (): Promise<JoinOutcome> => {
-        let session = tables.get(id);
-        if (!session) return await notFoundOrClosed(id);
+        let table = tables.get(id);
+        if (!table) return await notFoundOrClosed(id);
         if (stopped) return reject('server-closing', 'The server is closing.');
         const fingerprint = createHash('sha256').update('join-table-v1:' + canonical({ userId })).digest('hex');
         const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing as JoinOutcome;
-        session = tables.get(id)!;
+        table = tables.get(id)!;
         // Not remembered under the request ID: once the User leaves their Current Table, the same request joins.
-        const elsewhere = memberBinding(session.aggregate, userId) ? undefined : await currentTable(db, userId);
+        const elsewhere = memberBinding(table.aggregate, userId) ? undefined : await currentTable(db, userId);
         if (elsewhere && elsewhere !== id) return currentTableElsewhere(elsewhere);
         // The owner may have changed the password since it was checked. Neither refusal is remembered either.
-        checked = await passwordRefusal(session.aggregate, userId, tablePassword, checked.verified, passwordAttempt);
+        checked = await passwordRefusal(table.aggregate, userId, tablePassword, checked.verified, passwordAttempt);
         if (checked.refusal) return checked.refusal;
-        session = tables.get(id)!;
-        let proposed: CommittedSession | undefined;
+        table = tables.get(id)!;
+        let proposed: CommittedTable | undefined;
         let events: readonly CashGameEvent[] = [];
-        const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, session.aggregate, async (tx): Promise<TableDecision<JoinOutcome>> => {
-            const { aggregate } = session;
+        const { outcome, committed: next } = await commitTableRequest(id, requestId, fingerprint, table.aggregate, async (tx): Promise<TableDecision<JoinOutcome>> => {
+            const { aggregate } = table;
             const binding = playerBindings(aggregate).find(candidate => candidate.userId === userId);
             const displayName = (await tx.select({ displayName: localUsers.displayName }).from(localUsers).where(eq(localUsers.id, userId)))[0]?.displayName;
-            const acknowledged = (participantId: string, next = aggregate): JoinOutcome => ({ ok: true, tableSessionId: id, participantId, pokerRevision: next.pokerRevision, sessionRevision: next.sessionRevision });
+            const acknowledged = (participantId: string, next = aggregate): JoinOutcome => ({ ok: true, tableId: id, participantId, pokerRevision: next.pokerRevision, tableRevision: next.tableRevision });
             let result: JoinOutcome | undefined;
             if (binding?.membership === 'joined') result = acknowledged(binding.participantId);
             else if (!binding && !displayName) result = reject('display-name-required', 'Choose a display name before joining a table.');
-            else if (placesTaken(aggregate) >= onlineTableCapacity) result = tableFull('Ask the Table Owner to make room.');
+            else if (placesTaken(aggregate) >= onlineTableCapacity) result = tableFull('Ask the table owner to make room.');
             else if (!binding && aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(displayName!))) result = reject('name-taken', 'Someone at this table already uses that name, ignoring case. Choose a different display name.');
             if (!result) {
               const participantId = binding?.participantId ?? randomUUID();
-              const working = session.game.fork();
+              const working = table.game.fork();
               const joined = working.joinTable(participantId);
               // An engine that already counts the Participant as joined needs no second command.
               if (!joined.ok && joined.rejection.code !== 'participant-already-joined') result = { ok: false, rejection: joined.rejection };
               else {
                 if (joined.ok) events = joined.events;
-                const next: PersistedTableSession = { ...aggregate, sessionRevision: aggregate.sessionRevision + 1,
+                const next: PersistedTable = { ...aggregate, tableRevision: aggregate.tableRevision + 1,
                   ...(joined.ok ? { pokerRecord: working.toRecord(), pokerRevision: aggregate.pokerRevision + 1 } : {}),
                   bindings: binding ? aggregate.bindings.map(candidate => candidate.participantId === participantId ? { ...binding, membership: 'joined' as const } : candidate)
                     : [...aggregate.bindings, { participantId, name: displayName!, controller: { kind: 'player' }, userId, membership: 'joined' }] };
@@ -1192,10 +1192,10 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * The stored Online Table at `id` for a join or its Join Link preview, read without loading it, or why neither can
      * reach it: there is no such Online Table, or it is a Closed Table.
      */
-    async function joinableTable(id: string): Promise<{ stored: StoredTableSession } | { refusal: ApplicationRejection }> {
+    async function joinableTable(id: string): Promise<{ stored: StoredTable } | { refusal: ApplicationRejection }> {
       const stored = await storedOnlineTable(db, id);
       if (!stored) return { refusal: notFound() };
-      return upgradeTableSession(stored)?.closed ? { refusal: tableClosed() } : { stored };
+      return upgradeTable(stored)?.closed ? { refusal: tableClosed() } : { stored };
     }
     /** The answer to a join that found no table to load: it closed meanwhile, or it is not there. */
     async function notFoundOrClosed(id: string): Promise<ApplicationRejection> {
@@ -1208,7 +1208,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * already checked against an unchanged hash is not hashed again. `attempt` is asked first each time a password is
      * actually checked, and may refuse it (the per-address limit on password attempts).
      */
-    async function passwordRefusal(aggregate: PersistedTableSession | undefined, userId: string, password: string | undefined, verified: string | undefined, attempt?: () => ApplicationRejection | undefined): Promise<{ refusal?: ApplicationRejection; verified?: string }> {
+    async function passwordRefusal(aggregate: PersistedTable | undefined, userId: string, password: string | undefined, verified: string | undefined, attempt?: () => ApplicationRejection | undefined): Promise<{ refusal?: ApplicationRejection; verified?: string }> {
       const hash = aggregate?.tablePasswordHash;
       if (!hash || memberBinding(aggregate, userId)) return { verified };
       if (hash === verified) return { verified };
@@ -1226,8 +1226,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     async function previewJoin(userId: string, id: string): Promise<JoinLinkPreview | ApplicationRejection> {
       const found = await joinableTable(id);
       if ('refusal' in found) return found.refusal;
-      const aggregate = upgradeTableSession(found.stored);
-      if (!aggregate) throw new TableSessionRestorationError();
+      const aggregate = upgradeTable(found.stored);
+      if (!aggregate) throw new TableRestorationError();
       const players = playerBindings(aggregate);
       const owner = players.find(binding => binding.userId === aggregate.ownerUserId)!;
       // Behind a Table Password, the table's details stay with the people at it.
@@ -1243,13 +1243,13 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      */
     async function savedTables(userId: string): Promise<SavedTable[]> {
       return (await savedTableEntries(db, userId)).map(({ stored, ...entry }): SavedTable => {
-        const aggregate = upgradeTableSession(stored);
+        const aggregate = upgradeTable(stored);
         if (!aggregate) return entry;
         return { ...entry, ...seatsAndStakes(aggregate) };
       });
     }
-    async function readPersistedSession(id: string) {
-      const row = (await db.select().from(tableSessions).where(eq(tableSessions.id, id)))[0];
+    async function readPersistedTable(id: string) {
+      const row = (await db.select().from(pokerTables).where(eq(pokerTables.id, id)))[0];
       return row && immutableData(restorable(row.aggregate, row.lastCommittedAt).aggregate);
     }
     /**
@@ -1258,8 +1258,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * there, once. Every other table loads the first time a request needs it.
      */
     async function loadScheduledTables() {
-      const rows = await db.select({ id: tableSessions.id }).from(tableSessions).where(eq(tableSessions.loadAtStartup, true));
-      // A corrupt session remains unavailable at its routes without preventing other sessions from starting.
+      const rows = await db.select({ id: pokerTables.id }).from(pokerTables).where(eq(pokerTables.loadAtStartup, true));
+      // A corrupt table remains unavailable at its routes without preventing other tables from starting.
       // Loading a table queues its schedule run; startup waits for it.
       await Promise.allSettled(rows.map(row => holding(row.id, () => drained(row.id))));
     }
@@ -1270,8 +1270,8 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * for its recovery, and anything that fails is tried again at the next sweep.
      */
     async function closeIdleTables(cutoff: number) {
-      const rows = await db.select({ id: tableSessions.id }).from(tableSessions)
-        .where(and(eq(tableSessions.closed, false), sql`${tableSessions.aggregate}->>'mode' = 'online'`, lt(tableSessions.lastCommittedAt, cutoff)));
+      const rows = await db.select({ id: pokerTables.id }).from(pokerTables)
+        .where(and(eq(pokerTables.closed, false), sql`${pokerTables.aggregate}->>'mode' = 'online'`, lt(pokerTables.lastCommittedAt, cutoff)));
       for (const { id } of rows) {
         if (stopped) return;
         if (recovering.has(id)) continue;
@@ -1283,27 +1283,27 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     }
     /** Whether the stored table is still open and idle since before `cutoff`: a commit may have come since the sweep looked. */
     async function stillIdle(tx: Transaction | Database, id: string, cutoff: number, lock = false) {
-      const query = tx.select({ closed: tableSessions.closed, lastCommittedAt: tableSessions.lastCommittedAt }).from(tableSessions).where(eq(tableSessions.id, id));
+      const query = tx.select({ closed: pokerTables.closed, lastCommittedAt: pokerTables.lastCommittedAt }).from(pokerTables).where(eq(pokerTables.id, id));
       const [row] = await (lock ? query.for('update') : query);
       return !!row && !row.closed && row.lastCommittedAt < cutoff;
     }
     /** Closes a loaded idle table in its turn. Publishing it tells everyone following it that their membership ended; then it leaves memory. */
     async function closeLoaded(id: string, cutoff: number) {
-      const session = tables.get(id);
-      if (!session || stopped || recovering.has(id) || session.aggregate.mode !== 'online' || !await stillIdle(db, id, cutoff)) return;
-      await commitScheduled(id, current => current.aggregate.closed ? undefined : { requestId: 'close:' + current.aggregate.sessionRevision,
-        fingerprint: createHash('sha256').update('close-idle-v1:' + canonical({ sessionRevision: current.aggregate.sessionRevision })).digest('hex'),
-        events: [], next: { aggregate: closedTableSession(current.aggregate), game: current.game } });
+      const table = tables.get(id);
+      if (!table || stopped || recovering.has(id) || table.aggregate.mode !== 'online' || !await stillIdle(db, id, cutoff)) return;
+      await commitScheduled(id, current => current.aggregate.closed ? undefined : { requestId: 'close:' + current.aggregate.tableRevision,
+        fingerprint: createHash('sha256').update('close-idle-v2:' + canonical({ tableRevision: current.aggregate.tableRevision })).digest('hex'),
+        events: [], next: { aggregate: closedTable(current.aggregate), game: current.game } });
     }
     /** Closes an idle table that is not in memory, with one update of its stored row and memberships: nothing is loaded. */
     async function closeUnloaded(id: string, cutoff: number) {
       await db.transaction(async tx => {
         if (!await stillIdle(tx, id, cutoff, true)) return;
-        const row = (await tx.select({ aggregate: tableSessions.aggregate, lastCommittedAt: tableSessions.lastCommittedAt }).from(tableSessions).where(eq(tableSessions.id, id)))[0];
-        if (!row || upgradeTableSession(row.aggregate)?.mode !== 'online') return;
+        const row = (await tx.select({ aggregate: pokerTables.aggregate, lastCommittedAt: pokerTables.lastCommittedAt }).from(pokerTables).where(eq(pokerTables.id, id)))[0];
+        if (!row || upgradeTable(row.aggregate)?.mode !== 'online') return;
         // Restored, not loaded, so that the closing write keeps a completion time for every completed Hand.
         const { aggregate } = restorable(row.aggregate, row.lastCommittedAt);
-        await writeTableSession(tx, aggregate, closedTableSession(aggregate), clock.now());
+        await writeTable(tx, aggregate, closedTable(aggregate), clock.now());
       });
     }
     let cancelSweep: (() => void) | undefined;
@@ -1348,11 +1348,11 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
   function captureScoreSummary(id: string, userId: string, scope: ScoreSummaryScope, { strategy, history = false }: StudyRequest) {
     const fromHistory = history || strategy ? userId : undefined;
     return studying(id, userId, strategy, referenceStrategy => enqueue(id, async (): Promise<FrozenScoreSummary | null | undefined> => {
-      const session = tables.get(id);
-      const binding = session && memberBinding(session.aggregate, userId);
-      if (!session || !binding) return undefined;
-      if (stopped || recovering.has(id)) throw new Error('Table Session is unavailable.');
-      return scoreSummaryOf(session, binding.participantId, scope, referenceStrategy, fromHistory);
+      const table = tables.get(id);
+      const binding = table && memberBinding(table.aggregate, userId);
+      if (!table || !binding) return undefined;
+      if (stopped || recovering.has(id)) throw new Error('This table is unavailable.');
+      return scoreSummaryOf(table, binding.participantId, scope, referenceStrategy, fromHistory);
     }), (table, referenceStrategy) => scoreSummaryOf(table, table.participantId, scope, referenceStrategy, userId));
   }
   return {
@@ -1364,15 +1364,15 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     acceptJobResult: async (id: string, participantId: string, accept: () => boolean) => {
       if (stopped) return false;
       if (tables.get(id)) return inTurn(id, async () => {
-        const session = tables.get(id);
-        return !stopped && !!session && isPlayer(findBinding(session.aggregate, participantId)) && accept();
+        const table = tables.get(id);
+        return !stopped && !!table && isPlayer(findBinding(table.aggregate, participantId)) && accept();
       });
-      const [row] = await db.select({ aggregate: tableSessions.aggregate }).from(tableSessions).where(eq(tableSessions.id, id));
-      const aggregate = row && upgradeTableSession(row.aggregate);
+      const [row] = await db.select({ aggregate: pokerTables.aggregate }).from(pokerTables).where(eq(pokerTables.id, id));
+      const aggregate = row && upgradeTable(row.aggregate);
       return !stopped && !!aggregate && isPlayer(findBinding(aggregate, participantId)) && accept();
     },
     captureHandSummary: (id: string, userId: string, handId: string, request: StudyRequest = {}) => captureScoreSummary(id, userId, { scope: 'hand', handId }, request),
-    captureSessionSummary: (id: string, userId: string, request: StudyRequest = {}) => captureScoreSummary(id, userId, { scope: 'table-session' }, request),
+    captureTableSummary: (id: string, userId: string, request: StudyRequest = {}) => captureScoreSummary(id, userId, { scope: 'table' }, request),
     /**
      * The frozen inputs for the requesting User's own decision. Analysis of the current decision before it is
      * accepted is Live Analysis: refused when its Action Window captured Allow Live Analysis as disallowed. A named
@@ -1380,15 +1380,15 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * they study only decisions they made, and `former` marks it: their study is always `history-analysis` (ADR-0041).
      */
     captureStudyEvaluation: (id: string, userId: string, decisionId: string) => studying(id, userId, undefined, referenceStrategy => enqueue(id, async (): Promise<StudiedEvaluation | ApplicationRejection | null | undefined> => {
-      const session = tables.get(id);
-      const participantId = viewer(session, userId);
-      if (!session || !participantId) return undefined;
-      if (stopped || recovering.has(id)) throw new Error('Table Session is unavailable.');
-      const input = captureEvaluation(session, participantId, decisionId, referenceStrategy);
+      const table = tables.get(id);
+      const participantId = viewer(table, userId);
+      if (!table || !participantId) return undefined;
+      if (stopped || recovering.has(id)) throw new Error('This table is unavailable.');
+      const input = captureEvaluation(table, participantId, decisionId, referenceStrategy);
       if (!input) return input;
       if (input.acceptedAction) return { input, former: false };
-      const window = session.aggregate.schedule.actionWindow;
-      const disallowed = window?.decisionId === decisionId ? !!window.liveAnalysisDisallowed : !session.aggregate.options.allowLiveAnalysis;
+      const window = table.aggregate.schedule.actionWindow;
+      const disallowed = window?.decisionId === decisionId ? !!window.liveAnalysisDisallowed : !table.aggregate.options.allowLiveAnalysis;
       return disallowed ? liveAnalysisRefused() : { input, former: false };
     }), (table, referenceStrategy): StudiedEvaluation | null => {
       const input = captureEvaluation(table, table.participantId, decisionId, referenceStrategy);
@@ -1406,9 +1406,9 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
      * from the membership index, which loads nothing.
      */
     async userOf(id: string, participantId: string): Promise<string | undefined> {
-      const session = tables.get(id);
-      if (!session) return participantUser(db, id, participantId);
-      const binding = findBinding(session.aggregate, participantId);
+      const table = tables.get(id);
+      if (!table) return participantUser(db, id, participantId);
+      const binding = findBinding(table.aggregate, participantId);
       return isPlayer(binding) ? binding.userId : undefined;
     },
     read,
@@ -1425,7 +1425,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     startRecovery,
     stop,
     close,
-    readPersistedSession,
+    readPersistedTable,
     /** Use only after promoting confirmed durable state, including application-only mutations. */
     publishCommitted,
     publishStatus,

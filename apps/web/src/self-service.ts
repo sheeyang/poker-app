@@ -1,4 +1,4 @@
-import { afterHandRequestStrength, type ObservableTableSession, type AfterHandRequestKind } from '@poker/contracts';
+import { afterHandRequestStrength, type ObservableTable, type AfterHandRequestKind } from '@poker/contracts';
 
 /**
  * What the viewer's own controls do right now. Pure: the Trainer shows what the server will do, and the
@@ -23,7 +23,7 @@ export interface SelfService {
   readonly moveSeat: Availability;
 }
 
-export function afterHandRequestOf(table: ObservableTableSession, participantId: string): AfterHandRequestKind | undefined {
+export function afterHandRequestOf(table: ObservableTable, participantId: string): AfterHandRequestKind | undefined {
   return table.pendingChanges.find(entry => entry.participantId === participantId)?.change;
 }
 
@@ -31,7 +31,7 @@ export function afterHandRequestOf(table: ObservableTableSession, participantId:
  * Whether asking for an After-Hand Request of `kind` for a Participant would change anything: nothing is pending for
  * them, or only a weaker request is. A weaker or equal request changes nothing, at the server too.
  */
-export const outranksPending = (table: ObservableTableSession, participantId: string, kind: AfterHandRequestKind) => {
+export const outranksPending = (table: ObservableTable, participantId: string, kind: AfterHandRequestKind) => {
   const pending = afterHandRequestOf(table, participantId);
   return !pending || afterHandRequestStrength[pending] < afterHandRequestStrength[kind];
 };
@@ -39,7 +39,7 @@ export const outranksPending = (table: ObservableTableSession, participantId: st
 /** A change that never waits for a Hand: available now between Hands, and not at all while one is in progress. */
 export const betweenHandsOnly = (available: boolean, handOpen: boolean): Availability => available && !handOpen ? 'now' : 'unavailable';
 
-export function selfService(table: ObservableTableSession, handOpen: boolean): SelfService {
+export function selfService(table: ObservableTable, handOpen: boolean): SelfService {
   const viewer = table.view.state.participants.find(participant => participant.participantId === table.viewerParticipantId);
   const seated = viewer?.seat != null;
   const pending = afterHandRequestOf(table, table.viewerParticipantId);

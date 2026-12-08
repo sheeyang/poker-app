@@ -1,42 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type AfterHandRequest, type ObservableTableSession, type SavedTable, type TableSchedule } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type AfterHandRequest, type ObservableTable, type SavedTable, type TableSchedule } from '@poker/contracts';
 import { currentTableBanner, currentTableId, withMembershipEnded } from '../src/current-table.js';
 
 const id = '7f3a0000-0000-4000-8000-000000000001';
 const now = 1_000_000;
 
 /** Sam's 6-max 10/20 Online Table; the viewer, `you`, sits in seat 2 with 2,140 chips, between Hands after 13 of them. */
-function table(change: { seat?: number | null; owner?: string; pending?: AfterHandRequest[]; hand?: 'between' | 'active' | 'paying-out'; actor?: string; window?: TableSchedule['actionWindow']; mode?: 'online' | 'practice' } = {}): ObservableTableSession {
+function table(change: { seat?: number | null; owner?: string; pending?: AfterHandRequest[]; hand?: 'between' | 'active' | 'paying-out'; actor?: string; window?: TableSchedule['actionWindow']; mode?: 'online' | 'practice' } = {}): ObservableTable {
   const seat = change.seat === undefined ? 2 : change.seat;
   const history = Array.from({ length: 13 }, (_, i) => ({ handId: `hand-${i + 1}`, decisions: [] }));
   const active = change.hand === 'active', payingOut = change.hand === 'paying-out';
   const handId = active ? 'hand-14' : 'hand-13';
   return {
-    tableSessionId: id, mode: change.mode ?? 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: change.owner ?? 'sam',
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: id, mode: change.mode ?? 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: change.owner ?? 'sam',
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: payingOut ? [{ kind: 'payout', handId: 'hand-13', street: 'river', startsAt: now - 500, endsAt: now + 1500, durationMs: 2000 }] : [], actionWindow: change.window ?? null },
     serverTime: now, pendingChanges: change.pending ?? [],
     bindings: [{ participantId: 'sam', name: 'Sam', controller: { kind: 'player' } }, { participantId: 'you', name: 'Alex', controller: { kind: 'player' } }],
     view: { configuration: { ...defaultConfiguration, seatCount: 6, smallBlind: 10, bigBlind: 20 }, history: active ? [...history, { handId: 'hand-14', decisions: [] }] : history,
       state: { status: active ? 'active-hand' : payingOut ? 'completed-hand' : 'between-hands', handId, decisionId: active ? 'hand-14/decision-3' : undefined, buttonSeat: 1, board: [], pots: [], actorId: active ? change.actor ?? 'sam' : null, legalActions: [],
         participants: [{ participantId: 'sam', seat: 1, stack: 1000, sittingOut: false }, { participantId: 'you', seat, stack: seat === null ? 0 : 2140, sittingOut: false }] } },
-  } as unknown as ObservableTableSession;
+  } as unknown as ObservableTable;
 }
 
 describe('the Current Table among saved tables', () => {
-  const saved = (entries: Partial<SavedTable>[]) => entries.map((entry, i) => ({ tableSessionId: `t${i}`, mode: 'online', ...entry }) as SavedTable);
+  const saved = (entries: Partial<SavedTable>[]) => entries.map((entry, i) => ({ tableId: `t${i}`, mode: 'online', ...entry }) as SavedTable);
   it('is the one Online Table the User has not left', () => {
-    expect(currentTableId(saved([{ mode: 'practice' }, { left: true }, { tableSessionId: id }]))).toBe(id);
+    expect(currentTableId(saved([{ mode: 'practice' }, { left: true }, { tableId: id }]))).toBe(id);
   });
   it('is none while the User is only at Practice Tables, has left every Online Table, or the list is not read yet', () => {
     expect(currentTableId(saved([{ mode: 'practice' }, { left: true }]))).toBeUndefined();
     expect(currentTableId(undefined)).toBeUndefined();
   });
   it('is never a Closed Table, whose memberships the closing ended', () => {
-    expect(currentTableId(saved([{ tableSessionId: id, left: true, closed: true }]))).toBeUndefined();
+    expect(currentTableId(saved([{ tableId: id, left: true, closed: true }]))).toBeUndefined();
   });
   it('is gone as soon as the server says the User’s Leave Table or Removal took effect', () => {
-    const list = { tables: saved([{ tableSessionId: id }, { mode: 'practice' }]) };
+    const list = { tables: saved([{ tableId: id }, { mode: 'practice' }]) };
     const ended = withMembershipEnded(list, id);
     expect(currentTableId(ended?.tables)).toBeUndefined();
     expect(ended?.tables[1]).toEqual(list.tables[1]);

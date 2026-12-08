@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import type { ConcreteAction, ObservableGameView, ObservableTableSession, StrategyDescriptor, TableRuntimeStatus } from '@poker/contracts';
+import type { ConcreteAction, ObservableGameView, ObservableTable, StrategyDescriptor, TableRuntimeStatus } from '@poker/contracts';
 import { createStrategy, HighestProbabilitySelector, type Strategy } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
@@ -71,13 +71,13 @@ const statuses = (connection: LiveConnection) => connection.messages.filter((mes
  */
 async function botToAct() {
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online', configuration: { seatCount: 2 }, bots: [{ name: 'Rex', playingStrategy: fixture }] })).json();
-  const id = created.tableSessionId as string;
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online', configuration: { seatCount: 2 }, bots: [{ name: 'Rex', playingStrategy: fixture }] })).json();
+  const id = created.tableId as string;
   const [annId, rex] = created.bindings.map((binding: { participantId: string }) => binding.participantId) as [string, string];
-  const view = async (cookie = ann): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + id, { headers: { cookie } })).json();
-  const as = async (cookie: string, kind: string, fields: object) => post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const view = async (cookie = ann): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + id, { headers: { cookie } })).json();
+  const as = async (cookie: string, kind: string, fields: object) => post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
   const ben = await guest('Ben');
-  await post('/api/table-sessions/' + id + '/join-table', ben, { requestId: randomUUID() });
+  await post('/api/tables/' + id + '/join-table', ben, { requestId: randomUUID() });
   const annLive = await connectLive(base, ann, id), benLive = await connectLive(base, ben, id);
   expect((await as(ann, 'seat-participant', { participantId: rex, seat: 1 })).status).toBe(200);
   expect((await as(ann, 'seat-participant', { participantId: annId, seat: 2 })).status).toBe(200);
@@ -110,11 +110,11 @@ test('when the retry fails too, the server plays the Bot’s Timeout Action, sit
   const failed = await t.view(t.ben);
   expect(failed.view.history[0]!.decisions.map(decision => decision.action)).toEqual([{ participantId: t.rex, action: { type: 'fold' } }]);
   expect(failed.pendingChanges).toEqual([{ participantId: t.rex, change: 'sit-out' }]);
-  for (const connection of [t.annLive, t.benLive]) await expect.poll(() => statuses(connection).at(-1)).toMatchObject({ phase: 'failed', participantId: t.rex, code: 'failed', message: expect.stringContaining('Timeout Action') });
+  for (const connection of [t.annLive, t.benLive]) await expect.poll(() => statuses(connection).at(-1)).toMatchObject({ phase: 'failed', participantId: t.rex, code: 'failed', message: expect.stringContaining('timeout action') });
   expect(failed.runtimeStatus).toMatchObject({ phase: 'failed', participantId: t.rex });
   expect(JSON.stringify(t.benLive.messages)).not.toContain('untrusted');
   // Practice's explicit Retry is not offered: the server has already handled the failure.
-  const retry = await post('/api/table-sessions/' + t.id + '/retry-bot', t.ann, { requestId: randomUUID(), expectedSessionRevision: (await t.view()).sessionRevision, participantId: t.rex });
+  const retry = await post('/api/tables/' + t.id + '/retry-bot', t.ann, { requestId: randomUUID(), expectedTableRevision: (await t.view()).tableRevision, participantId: t.rex });
   expect({ status: retry.status, code: (await retry.json()).rejection?.code }).toEqual({ status: 403, code: 'unavailable-at-online-tables' });
   // When the Hand ends the Bot sits out, so Ann alone cannot be dealt a Hand.
   clock.advanceTo(handEndsAt(failed));
@@ -139,7 +139,7 @@ test('analysis never delays or fails a Bot decision, even when it fills all the 
   holdingAnalysis = true;
   try {
     const decisionId = (await t.view()).view.state.decisionId!;
-    expect((await post('/api/table-sessions/' + t.id + '/analysis', t.ann, { decisionId, live: true })).status).toBe(200);
+    expect((await post('/api/tables/' + t.id + '/analysis', t.ann, { decisionId, live: true })).status).toBe(200);
     await expect.poll(() => heldAnalyses.length).toBe(1);
     expect((await t.as(t.ann, 'act', { participantId: t.annId, action: { type: 'check' } })).status).toBe(200);
     clock.advanceTo(windowOpensAt(await t.view()));

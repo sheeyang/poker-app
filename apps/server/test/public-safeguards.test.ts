@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { createServer, type ServerOptions } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -31,7 +31,7 @@ async function guest(base: string, name: string) {
 }
 const call = (base: string, method: string, path: string, cookie: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(base + path, { method, headers: { cookie, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-const create = (base: string, cookie: string, body: object = {}, headers?: Record<string, string>) => call(base, 'POST', '/api/table-sessions', cookie, { requestId: randomUUID(), ...body }, headers);
+const create = (base: string, cookie: string, body: object = {}, headers?: Record<string, string>) => call(base, 'POST', '/api/tables', cookie, { requestId: randomUUID(), ...body }, headers);
 const rejection = async (response: Response) => { const body = await response.json(); return { status: response.status, code: body.rejection?.code as string | undefined, message: body.rejection?.message as string | undefined }; };
 
 const minute = 60_000;
@@ -46,7 +46,7 @@ test('table creation is limited per IP, a refusal says when to try again, and re
     expect(refused.status).toBe(429);
     expect(refused.headers.get('retry-after')).toBe('60');
     expect(await rejection(refused)).toEqual({ status: 429, code: 'rate-limited', message: expect.stringContaining('60 seconds') });
-    expect((await (await call(base, 'GET', '/api/table-sessions', ann)).json()).tables).toHaveLength(1);
+    expect((await (await call(base, 'GET', '/api/tables', ann)).json()).tables).toHaveLength(1);
     // The wait shrinks with time, and waiting it out is enough.
     clock.advance(45_000);
     const closer = await create(base, ann);
@@ -54,7 +54,7 @@ test('table creation is limited per IP, a refusal says when to try again, and re
     expect((await rejection(closer)).message).toContain('15 seconds');
     clock.advance(15_000);
     expect((await create(base, ann)).status).toBe(201);
-    expect((await (await call(base, 'GET', '/api/table-sessions', ann)).json()).tables).toHaveLength(2);
+    expect((await (await call(base, 'GET', '/api/tables', ann)).json()).tables).toHaveLength(2);
   });
 });
 
@@ -62,9 +62,9 @@ test('joining, and returning to a table, share a per-IP limit', async () => {
   await withServer({ rateLimits: { joining: { limit: 2, windowMs: minute } } }, async ({ base, clock }) => {
     const ann = await guest(base, 'Ann');
     const created = await (await create(base, ann, { mode: 'online' })).json();
-    const id = created.tableSessionId as string, annId = created.bindings[0].participantId as string;
-    const view = async (cookie: string): Promise<ObservableTableSession> => (await call(base, 'GET', '/api/table-sessions/' + id, cookie)).json();
-    const join = async (cookie: string, table = id) => call(base, 'POST', '/api/table-sessions/' + table + '/join-table', cookie, { requestId: randomUUID() });
+    const id = created.tableId as string, annId = created.bindings[0].participantId as string;
+    const view = async (cookie: string): Promise<ObservableTable> => (await call(base, 'GET', '/api/tables/' + id, cookie)).json();
+    const join = async (cookie: string, table = id) => call(base, 'POST', '/api/tables/' + table + '/join-table', cookie, { requestId: randomUUID() });
 
     const [ben, cy, dee] = [await guest(base, 'Ben'), await guest(base, 'Cy'), await guest(base, 'Dee')] as [string, string, string];
     expect((await join(ben)).status).toBe(200);
@@ -75,7 +75,7 @@ test('joining, and returning to a table, share a per-IP limit', async () => {
     expect(refused.headers.get('retry-after')).toBe('60');
     expect((await view(ben)).bindings.map(binding => binding.name)).toEqual(['Ann', 'Ben']);
     // A former owner returns through the Join Link too, so it draws on the same allowance.
-    const left = await call(base, 'POST', '/api/table-sessions/' + id + '/leave-table', ann, { requestId: randomUUID(), expectedPokerRevision: (await view(ben)).pokerRevision, participantId: annId });
+    const left = await call(base, 'POST', '/api/tables/' + id + '/leave-table', ann, { requestId: randomUUID(), expectedPokerRevision: (await view(ben)).pokerRevision, participantId: annId });
     expect(left.status).toBe(200);
     expect((await join(ann)).status).toBe(429);
     clock.advance(minute);
@@ -88,8 +88,8 @@ test('joining, and returning to a table, share a per-IP limit', async () => {
 test('Table Password attempts at joining are limited per IP, by default to 10 in 10 minutes', async () => {
   await withServer({ rateLimits: defaultRateLimits }, async ({ base, clock }) => {
     const ann = await guest(base, 'Ann');
-    const id = (await (await create(base, ann, { mode: 'online', tablePassword: 'right one' })).json()).tableSessionId as string;
-    const join = (cookie: string, fields: object) => call(base, 'POST', '/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID(), ...fields });
+    const id = (await (await create(base, ann, { mode: 'online', tablePassword: 'right one' })).json()).tableId as string;
+    const join = (cookie: string, fields: object) => call(base, 'POST', '/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID(), ...fields });
     const ben = await guest(base, 'Ben'), cy = await guest(base, 'Cy');
     for (let guess = 0; guess < 10; guess++) expect((await rejection(await join(ben, { tablePassword: 'guess ' + guess }))).code).toBe('wrong-table-password');
     // Another User on the same address shares the limit, even with the right password.
@@ -106,15 +106,15 @@ test('Table Password attempts at joining are limited per IP, by default to 10 in
 test('a join refused for the User’s Current Table spends no Table Password attempt', async () => {
   await withServer({ rateLimits: { 'table-password': { limit: 1, windowMs: minute } } }, async ({ base }) => {
     const sam = await guest(base, 'Sam'), cy = await guest(base, 'Cy'), ben = await guest(base, 'Ben');
-    const locked = (await (await create(base, sam, { mode: 'online', tablePassword: 'right one' })).json()).tableSessionId as string;
-    const open = (await (await create(base, cy, { mode: 'online' })).json()).tableSessionId as string;
-    const join = (cookie: string, table: string, fields: object = {}) => call(base, 'POST', '/api/table-sessions/' + table + '/join-table', cookie, { requestId: randomUUID(), ...fields });
+    const locked = (await (await create(base, sam, { mode: 'online', tablePassword: 'right one' })).json()).tableId as string;
+    const open = (await (await create(base, cy, { mode: 'online' })).json()).tableId as string;
+    const join = (cookie: string, table: string, fields: object = {}) => call(base, 'POST', '/api/tables/' + table + '/join-table', cookie, { requestId: randomUUID(), ...fields });
     const benAtOpen = (await (await join(ben, open)).json()).participantId as string;
     // Ben is at Cy's table, his Current Table: joining Sam's is refused before the password is looked at.
     expect(await rejection(await join(ben, locked, { tablePassword: 'right one' }))).toMatchObject({ status: 409, code: 'current-table-elsewhere' });
     expect(await rejection(await join(ben, locked, { tablePassword: 'wrong one' }))).toMatchObject({ status: 409, code: 'current-table-elsewhere' });
-    const openView = await (await call(base, 'GET', '/api/table-sessions/' + open, ben)).json();
-    expect((await call(base, 'POST', '/api/table-sessions/' + open + '/leave-table', ben, { requestId: randomUUID(), expectedPokerRevision: openView.pokerRevision, participantId: benAtOpen })).status).toBe(200);
+    const openView = await (await call(base, 'GET', '/api/tables/' + open, ben)).json();
+    expect((await call(base, 'POST', '/api/tables/' + open + '/leave-table', ben, { requestId: randomUUID(), expectedPokerRevision: openView.pokerRevision, participantId: benAtOpen })).status).toBe(200);
     // The one attempt allowed is still there.
     expect((await join(ben, locked, { tablePassword: 'right one' })).status).toBe(200);
     const refused = await join(await guest(base, 'Dee'), locked, { tablePassword: 'right one' });
@@ -151,8 +151,8 @@ test('client addresses come from forwarding headers only when the connection is 
 /** Creates a table for `cookie` (Practice unless `body` says otherwise) and, for Practice, seats the player. */
 async function seatedPracticeTable(base: string, cookie: string, requestId = randomUUID()) {
   const created = await (await create(base, cookie, { requestId })).json();
-  const id = created.tableSessionId as string, player = created.bindings[0].participantId as string;
-  const seated = await call(base, 'POST', '/api/table-sessions/' + id + '/seat-participant', cookie, { requestId: randomUUID(), expectedPokerRevision: 0, participantId: player, seat: 1 });
+  const id = created.tableId as string, player = created.bindings[0].participantId as string;
+  const seated = await call(base, 'POST', '/api/tables/' + id + '/seat-participant', cookie, { requestId: randomUUID(), expectedPokerRevision: 0, participantId: player, seat: 1 });
   expect(seated.status).toBe(200);
   return { id, player, requestId };
 }
@@ -166,6 +166,6 @@ test('there is no per-User table cap: a User with a seated player at every table
     // Nothing is remembered about a limit across a restart either.
     await harness.restart();
     expect((await create(harness.base, ann)).status).toBe(201);
-    expect(((await (await call(harness.base, 'GET', '/api/table-sessions', ann)).json()).tables as unknown[]).length).toBe(14);
+    expect(((await (await call(harness.base, 'GET', '/api/tables', ann)).json()).tables as unknown[]).length).toBe(14);
   });
 });

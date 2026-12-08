@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { nameGuest } from './fixtures/guest.js';
+import { aggregateAsVersion } from './fixtures/stored-versions.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type TableHistory } from '@poker/contracts';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableTable, type TableHistory } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { announcedCountdown, connectLive } from './fixtures/online.js';
 import { presentedFor } from './fixtures/phases.js';
@@ -18,7 +19,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controller: TableSessionControllerCommands;
+let controller: TableControllerCommands;
 async function start() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controller = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -36,16 +37,16 @@ const get = (path: string, cookie: string) => fetch(base + path, { headers: { co
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 type Table = { id: string; owner: string; player: string; bot: string };
 async function create(cookie: string, contents: object): Promise<Table> {
-  const response = await post('/api/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }], ...contents });
+  const response = await post('/api/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }], ...contents });
   expect(response.status).toBe(201);
   const created = await response.json();
-  return { id: created.tableSessionId, owner: cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
+  return { id: created.tableId, owner: cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
 }
-const read = async (t: Table, cookie = t.owner): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, cookie)).json();
-const history = (t: Table, cookie = t.owner) => get('/api/table-sessions/' + t.id + '/history', cookie);
+const read = async (t: Table, cookie = t.owner): Promise<ObservableTable> => (await get('/api/tables/' + t.id, cookie)).json();
+const history = (t: Table, cookie = t.owner) => get('/api/tables/' + t.id + '/history', cookie);
 const listed = async (t: Table, cookie = t.owner): Promise<TableHistory> => { const response = await history(t, cookie); expect(response.status).toBe(200); return response.json(); };
 async function command(t: Table, cookie: string, kind: string, contents: object = {}) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t, cookie)).pokerRevision, ...contents });
+  const response = await post('/api/tables/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t, cookie)).pokerRevision, ...contents });
   expect(response.status).toBe(200);
 }
 const botAct = async (t: Table, action: ConcreteAction) => expect(await controller.submitAction(t.id, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, participantId: t.bot, action })).toMatchObject({ ok: true });
@@ -76,7 +77,7 @@ async function folded(t: Table) {
 
 test('a Participant reads every completed Hand of a Practice Table with its number, completion time, who was dealt in, the final board and the result, and sees only the cards the table showed them', async () => {
   const t = await practice();
-  expect((await listed(t)).hands).toEqual([]);
+  expect(await listed(t)).toMatchObject({ hands: [], sessions: [] });
   const first = clock.now();
   await showdown(t);
   const afterFirst = clock.now();
@@ -97,6 +98,11 @@ test('a Participant reads every completed Hand of a Practice Table with its numb
   expect(two).toMatchObject({ viewerDealtIn: true, showdown: false, board: [] });
   expect(two.dealtIn.map(participant => [participant.participantId, !!participant.holeCards])).toEqual([[t.player, true], [t.bot, false]]);
   expect(two.dealtIn[0]!.holeCards).toEqual(view.view.history[1]!.result!.participants.find(p => p.participantId === t.player)!.holeCards);
+  // Each Hand also carries the viewer's Position, their own decisions and their Session, which the list counts as the ledger does.
+  for (const hand of [one, two]) expect(hand).toMatchObject({ position: expect.any(String), session: 1, decisions: expect.any(Array) });
+  expect(two.decisions!.every(decision => decision.decisionId.startsWith('hand-2/') && decision.step === decision.decisionId.slice('hand-2/'.length))).toBe(true);
+  const { sessions } = await listed(t);
+  expect(sessions).toEqual([{ number: 1, startedAt: one.completedAt, endedAt: two.completedAt, handCount: 2, net: one.viewerNet! + two.viewerNet! }]);
   expect(JSON.stringify(await listed(t))).not.toMatch(/"(?:seed|deck|burns|commands|userId|ownerUserId)"\s*:/);
 });
 
@@ -105,7 +111,7 @@ test("a Hand completed before completion times were recorded takes the time of t
   await showdown(t);
   const completed = (await listed(t)).hands[0]!.completedAt;
   await server.close();
-  await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = aggregate - \'handCompletedAt\' WHERE id = $1', [t.id]);
+  await administration.query('UPDATE "' + schema + '".tables SET aggregate = ' + aggregateAsVersion(4) + ' - \'handCompletedAt\' WHERE id = $1', [t.id]);
   await start();
   clock.advance(1000);
   // The table last committed when Hand 1 completed.
@@ -121,7 +127,7 @@ test('a Hand completed before completion times were recorded takes the time of t
   await folded(t);
   const second = (await listed(t)).hands[1]!.completedAt;
   await server.close();
-  await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = aggregate #- \'{handCompletedAt,hand-1}\' WHERE id = $1', [t.id]);
+  await administration.query('UPDATE "' + schema + '".tables SET aggregate = aggregate #- \'{handCompletedAt,hand-1}\' WHERE id = $1', [t.id]);
   await start();
   expect((await listed(t)).hands.map(hand => hand.completedAt)).toEqual([second, second]);
 });
@@ -140,7 +146,7 @@ test('at an Online Table every Participant reads the same table-wide Hand number
   await botAct(t, { type: 'fold' });
   const completed = clock.now();
   const ben = await guest('Ben');
-  const joined = await (await post('/api/table-sessions/' + t.id + '/join-table', ben, { requestId: randomUUID() })).json();
+  const joined = await (await post('/api/tables/' + t.id + '/join-table', ben, { requestId: randomUUID() })).json();
   const owners = await listed(t), late = await listed(t, ben);
   expect(owners.hands).toMatchObject([{ handId: 'hand-1', handNumber: 1, completedAt: completed, viewerDealtIn: true }]);
   // Ben joined after the Hand: he reads it, was not dealt in, and sees nobody's cards.
@@ -149,11 +155,11 @@ test('at an Online Table every Participant reads the same table-wide Hand number
   expect(late.hands.some(hand => hand.dealtIn.some(participant => participant.holeCards))).toBe(false);
   // A User who never joined learns nothing, not even that the table exists; nor does a stranger to the service.
   const cy = await guest('Cy');
-  for (const response of [await history(t, cy), await get('/api/table-sessions/' + randomUUID() + '/history', cy), await get('/api/table-sessions/nonsense/history', cy)]) {
+  for (const response of [await history(t, cy), await get('/api/tables/' + randomUUID() + '/history', cy), await get('/api/tables/nonsense/history', cy)]) {
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ ok: false, rejection: { code: 'not-found' } });
   }
-  expect((await get('/api/table-sessions/' + t.id + '/history', '')).status).toBe(401);
+  expect((await get('/api/tables/' + t.id + '/history', '')).status).toBe(401);
 });
 
 test('reading a table\'s history does not load the table', async () => {

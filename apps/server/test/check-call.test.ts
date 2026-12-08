@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession } from '@poker/contracts';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableTable } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 
 // Not a timing test: every Presentation Phase ends at once (see fixtures/clock.ts).
@@ -16,8 +16,8 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
-let beforeCommit: (context: { tableSessionId: string; requestId: string }) => Promise<void> = async () => {};
+let controllers: TableControllerCommands;
+let beforeCommit: (context: { tableId: string; requestId: string }) => Promise<void> = async () => {};
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, mutationTransactionFaults: { beforeCommit: context => beforeCommit(context) }, onControllerCommandsReady: commands => { controllers = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -28,16 +28,16 @@ type Table = { id: string; cookie: string; player: string; bot: string };
 async function table(): Promise<Table> {
   const identity = await fetch(base + '/api/identity');
   const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
   const created = await response.json();
-  const t = { id: created.tableSessionId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
+  const t = { id: created.tableId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
   expect((await submit(t, 'seat-participant', { requestId: 'seat-player', expectedPokerRevision: 0, participantId: t.player, seat: 1 })).status).toBe(200);
   expect((await submit(t, 'seat-participant', { requestId: 'seat-bot', expectedPokerRevision: 1, participantId: t.bot, seat: 4 })).status).toBe(200);
   expect((await submit(t, 'start-hand', { requestId: 'start', expectedPokerRevision: 2 })).status).toBe(200);
   return t;
 }
-const submit = (t: Table, kind: string, body: unknown) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, body: unknown) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 const playerAct = (t: Table, revision: number, action: ConcreteAction, requestId: string = randomUUID()) => submit(t, 'act', { requestId, expectedPokerRevision: revision, participantId: t.player, action });
 const botAct = (t: Table, revision: number, action: ConcreteAction, requestId: string = randomUUID()) => controllers.submitAction(t.id, { requestId, expectedPokerRevision: revision, participantId: t.bot, action });
 
@@ -45,7 +45,7 @@ test('authenticated player Call and trusted Bot Check progress every street, rev
   const t = await table(); const before = await read(t);
   expect((await playerAct(t, 3, { type: 'call' }, 'player-call')).status).toBe(200);
   const option = await read(t);
-  expect(option).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { street: 'preflop', actorId: t.bot, board: [], legalActions: [] } } });
+  expect(option).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { street: 'preflop', actorId: t.bot, board: [], legalActions: [] } } });
   expect((await submit(t, 'act', { requestId: 'browser-bot', expectedPokerRevision: 4, participantId: t.bot, action: { type: 'check' } })).status).toBe(403);
   expect(await read(t)).toEqual(option);
   expect(await botAct(t, 4, { type: 'check' }, 'bot-option')).toMatchObject({ ok: true, pokerRevision: 5 });
@@ -63,7 +63,7 @@ test('authenticated player Call and trusted Bot Check progress every street, rev
     expect((await playerAct(t, 6 + index * 2, { type: 'check' })).status).toBe(200);
   }
   const completed = await read(t);
-  expect(completed).toMatchObject({ pokerRevision: 11, sessionRevision: 11, view: { state: { status: 'completed-hand', actorId: null, legalActions: [], board: expect.any(Array) } } });
+  expect(completed).toMatchObject({ pokerRevision: 11, tableRevision: 11, view: { state: { status: 'completed-hand', actorId: null, legalActions: [], board: expect.any(Array) } } });
   expect(completed.view.state.participants[1]!.holeCards).toHaveLength(2);
   expect(completed.view.state.participants.reduce((sum, p) => sum + p.stack, 0)).toBe(2000);
   expect(completed.view.state.payouts!.reduce((sum, p) => sum + p.amount, 0)).toBe(40);
@@ -90,7 +90,7 @@ test('trusted controller commands retain actor, binding, and revision checks and
   expect(await botAct(t, 2, { type: 'check' })).toMatchObject({ ok: false, rejection: { code: 'stale-poker-revision' } });
   expect(await read(t)).toEqual(before);
   const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
-  beforeCommit = async context => { if (context.tableSessionId === t.id && context.requestId === 'held-call') { entered.resolve(); await release.promise; } };
+  beforeCommit = async context => { if (context.tableId === t.id && context.requestId === 'held-call') { entered.resolve(); await release.promise; } };
   const calling = playerAct(t, 3, { type: 'call' }, 'held-call');
   await entered.promise;
   const checking = botAct(t, 4, { type: 'check' }, 'queued-bot');
@@ -110,18 +110,18 @@ test('rollback and COMMIT gating withhold river reveals, payouts, and completion
   await botAct(t, 9, { type: 'check' });
   const river = await read(t);
   expect(river).toMatchObject({ pokerRevision: 10, view: { state: { street: 'river', actorId: t.player, status: 'active-hand' } } });
-  beforeCommit = async context => { if (context.tableSessionId === t.id && context.requestId === 'final-check') throw new Error('controlled showdown rollback'); };
+  beforeCommit = async context => { if (context.tableId === t.id && context.requestId === 'final-check') throw new Error('controlled showdown rollback'); };
   try { expect((await playerAct(t, 10, { type: 'check' }, 'final-check')).status).toBe(503); }
   finally { beforeCommit = async () => {}; }
   expect(await read(t)).toEqual(river);
   const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
-  beforeCommit = async context => { if (context.tableSessionId === t.id && context.requestId === 'final-check') { entered.resolve(); await release.promise; } };
+  beforeCommit = async context => { if (context.tableId === t.id && context.requestId === 'final-check') { entered.resolve(); await release.promise; } };
   const finishing = playerAct(t, 10, { type: 'check' }, 'final-check'); await entered.promise;
   try { expect(await read(t)).toEqual(river); expect(river.view.state.participants[1]).not.toHaveProperty('holeCards'); }
   finally { release.resolve(); beforeCommit = async () => {}; }
   expect((await finishing).status).toBe(200);
   const completed = await read(t);
-  expect(completed).toMatchObject({ pokerRevision: 11, sessionRevision: 11, view: { state: { status: 'completed-hand', actorId: null } } });
+  expect(completed).toMatchObject({ pokerRevision: 11, tableRevision: 11, view: { state: { status: 'completed-hand', actorId: null } } });
   expect(completed.view.state.participants[1]!.holeCards).toHaveLength(2);
   expect(completed.view.state.participants.reduce((sum, p) => sum + p.stack, 0)).toBe(2000);
   expect(await (await playerAct(t, 10, { type: 'check' }, 'final-check')).json()).toMatchObject({ ok: true, pokerRevision: 11 });

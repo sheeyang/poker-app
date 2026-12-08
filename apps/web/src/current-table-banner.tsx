@@ -6,22 +6,22 @@ import { Icon } from './icons.js';
 import { ParticipantDialog } from './participant-dialogs.js';
 import { usePresentation } from './use-presentation.js';
 import { currentTableBanner } from './current-table.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 
 /**
  * The live strip under the header: the User's Current Table, on every page but its own. The shell's live
  * subscription to that table keeps its read current, so the strip changes as the table does, and goes once the
  * User's Leave Table or Removal takes effect.
  */
-export function CurrentTableBanner({ tableSessionId, command }: { tableSessionId: string; command: Command }) {
+export function CurrentTableBanner({ tableId, command }: { tableId: string; command: Command }) {
   const pathname = useRouterState({ select: state => state.location.pathname });
-  const read = useQuery({ queryKey: ['table-session', tableSessionId], queryFn: ({ signal }) => api.readSession(tableSessionId, signal), structuralSharing: retainNewestTable });
+  const read = useQuery({ queryKey: ['table', tableId], queryFn: ({ signal }) => api.readTable(tableId, signal), structuralSharing: retainNewestTable });
   const table = read.data;
   const presentation = usePresentation(table, table?.viewerParticipantId);
   const [leaving, setLeaving] = useState(false);
   const banner = table && presentation && currentTableBanner(table, pathname, presentation.serverNow);
   if (!table || !banner) return null;
-  return <aside className={`live-strip${banner.viewerToAct ? ' is-turn' : ''}${banner.pending ? ' is-leaving' : ''}`} aria-label="Your Current Table">
+  return <aside className={`live-strip${banner.viewerToAct ? ' is-turn' : ''}${banner.pending ? ' is-leaving' : ''}`} aria-label="Your current table">
     <span className="live-strip-dot" aria-hidden="true" />
     <p className="live-strip-facts">
       <strong aria-live="polite">{banner.heading}</strong>
@@ -31,7 +31,7 @@ export function CurrentTableBanner({ tableSessionId, command }: { tableSessionId
     </p>
     <div className="live-strip-actions">
       {banner.leave !== 'unavailable' && <button type="button" className="live-strip-leave" aria-haspopup="dialog" onClick={() => setLeaving(true)}>Leave game</button>}
-      <Link className="live-strip-back" to="/online/$tableSessionId" params={{ tableSessionId }}>Back to game<Icon name="arrow" size={16} /></Link>
+      <Link className="live-strip-back" to="/online/$tableId" params={{ tableId }}>Back to game<Icon name="arrow" size={16} /></Link>
     </div>
     {leaving && <ParticipantDialog table={table} participantId={table.viewerParticipantId} task="leave" command={command} handOpen={banner.handOpen} close={() => setLeaving(false)} />}
   </aside>;

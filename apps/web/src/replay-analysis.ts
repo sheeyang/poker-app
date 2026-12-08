@@ -56,9 +56,9 @@ export function useReplayComparison(replay: TableHandReplay | undefined, index: 
 export function useStrategyAnalysis(replay: TableHandReplay, target: ComparisonTarget, reference: boolean, hub: LiveHub) {
   const { live } = useShell();
   const analysisTarget = useMemo(() => createAnalysisTarget<DecisionAnalysis>({
-    key: target.key, tableId: replay.tableSessionId, resource: 'analysis', wanted: true, recoverMissing: true,
-    create: () => api.getOrStartHistoryAnalysis(replay.tableSessionId, target.decisionId, reference ? undefined : target.strategy),
-    read: requestId => api.readAnalysis(replay.tableSessionId, requestId), retry: requestId => api.retryAnalysis(replay.tableSessionId, requestId),
+    key: target.key, tableId: replay.tableId, resource: 'analysis', wanted: true, recoverMissing: true,
+    create: () => api.getOrStartHistoryAnalysis(replay.tableId, target.decisionId, reference ? undefined : target.strategy),
+    read: requestId => api.readAnalysis(replay.tableId, requestId), retry: requestId => api.retryAnalysis(replay.tableId, requestId),
     accepts: target.accepts,
   }), [target, replay, reference]);
   const resource = useAnalysisResource(analysisTarget);

@@ -4,7 +4,7 @@ import type { JobHandle, JobResult, JobRunner } from './job-runner.js';
 export const maximumOutstandingHistoryJobs = 8;
 
 /**
- * Submits `history-analysis` work, the analysis a Table History or Sittings request schedules, under its
+ * Submits `history-analysis` work, the analysis a Table History or Sessions request schedules, under its
  * per-User bound. A User has at most `maximumOutstanding` such jobs in the JobRunner, queued or running; the rest
  * are held here, in the order they were asked for, and each is submitted as one of that User's earlier jobs settles.
  * Held work is not a capacity error: its handle is admitted at once and its result arrives once it has run, so a set

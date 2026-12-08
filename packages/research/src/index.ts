@@ -3,8 +3,8 @@ export { handPositions } from './position.js';
 export { decisionSituation, type DecisionSituation } from './decision-facts.js';
 export {
   filteredDecisions, historyBreakdownValue, type SummaryBreakdown, inListOrder, matchesHistoryFilter, matchesScoreFilter, ownDecisionIds, ownDecisions,
-  scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, tableSittings, sittingHands, admittedHand, scoreCandidates, type DecisionScores, newestSittingsFirst, sittingAdmitted, viewerNet,
-  type CompletedHand, type HistoryViewer, type SummarySets, type TableSitting,
+  scoreAdmission, summarySets, tableHandReplay, tableHistoryHands, tableSessions, sessionHands, admittedHand, scoreCandidates, type DecisionScores, newestSessionsFirst, sessionAdmitted, viewerNet,
+  type CompletedHand, type HistoryViewer, type SummarySets, type TableSession,
 } from './history.js';
 import type { ActionProbability, CompletedHandInspectionOutcome, ConcreteAction, DecisionScores, ObservableGameView, ReferenceStrategyEvaluation } from '@poker/contracts';
 
@@ -32,25 +32,25 @@ export function calculateDecisionScores(view: ObservableGameView, choices: reado
 
 /** These are the entire permitted durable inputs; never a live CashGame or aggregate. */
 export interface CompletedHandInspectionInput {
-  readonly tableSessionId: string;
+  readonly tableId: string;
   readonly handId: string;
   /** Unvalidated durable data; the admitted job validates the complete record. */
   readonly pokerRecord: unknown;
 }
-export async function loadCompletedHandInspection(tableSessionId: string, handId: string, readPermittedRecord: (id: string) => Promise<{ readonly pokerRecord: unknown } | undefined>): Promise<CompletedHandInspectionInput | undefined> {
-  const permitted = await readPermittedRecord(tableSessionId);
+export async function loadCompletedHandInspection(tableId: string, handId: string, readPermittedRecord: (id: string) => Promise<{ readonly pokerRecord: unknown } | undefined>): Promise<CompletedHandInspectionInput | undefined> {
+  const permitted = await readPermittedRecord(tableId);
   // A missing authorized row differs from an existing row with corrupt or missing poker data.
-  return permitted && { tableSessionId, handId, pokerRecord: permitted.pokerRecord };
+  return permitted && { tableId, handId, pokerRecord: permitted.pokerRecord };
 }
 /** Bounded M1 reconstruction runs only within the authoritative deployment's JobRunner. */
 export function inspectCompletedHand(input: CompletedHandInspectionInput): CompletedHandInspectionOutcome {
   const restored = CashGame.fromRecord(input.pokerRecord);
-  if (!restored.ok) return { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed Table Session could not be restored.' } };
+  if (!restored.ok) return { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed table could not be restored.' } };
   const facts = restored.game.getHand(input.handId);
-  if (!facts) return { ok: false, rejection: { code: 'hand-not-found', message: 'Choose a completed Hand from this Table Session.' } };
-  if (!facts.completed) return { ok: false, rejection: { code: 'active-hand', message: 'Complete this Hand before revealing its hidden information.' } };
+  if (!facts) return { ok: false, rejection: { code: 'hand-not-found', message: 'Choose a completed hand from this table.' } };
+  if (!facts.completed) return { ok: false, rejection: { code: 'active-hand', message: 'Complete this hand before revealing its hidden information.' } };
   // Deliberate field mapping confines disclosure to the requested completed Hand.
-  return { ok: true, tableSessionId: input.tableSessionId, hand: {
+  return { ok: true, tableId: input.tableId, hand: {
     handId: facts.handId, sequence: facts.sequence, buttonSeat: facts.buttonSeat,
     smallBlindParticipantId: facts.smallBlindParticipantId, bigBlindParticipantId: facts.bigBlindParticipantId,
     participants: facts.participants.map(p => ({ participantId: p.participantId, seat: p.seat, holeCards: [...p.holeCards], contribution: p.contribution, anteContribution: p.anteContribution, folded: p.folded, allIn: p.allIn })),

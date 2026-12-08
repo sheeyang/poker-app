@@ -1,4 +1,4 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { botControls, hasDeparted, openSeats } from './owner-controls.js';
 import { selfService, type Availability } from './self-service.js';
 import { canManage } from './table-model.js';
@@ -8,7 +8,7 @@ export type ParticipantAction = 'choose-seat' | 'stack' | 'sit-out' | 'resume' |
 export type SeatAction = 'take-seat' | 'move' | 'add-bot';
 export interface ContextAction<T extends string> { id: T; label: string; timing: Availability; reason?: string }
 
-export function participantActions(table: ObservableTableSession, participantId: string, handOpen: boolean): ContextAction<ParticipantAction>[] {
+export function participantActions(table: ObservableTable, participantId: string, handOpen: boolean): ContextAction<ParticipantAction>[] {
   const binding = table.bindings.find(b => b.participantId === participantId);
   if (!binding || hasDeparted(table, participantId)) return [];
   const participant = table.view.state.participants.find(p => p.participantId === participantId);
@@ -26,17 +26,17 @@ export function participantActions(table: ObservableTableSession, participantId:
     if (empty.length) actions.push({ id: 'move', label: 'Move seat', timing: !handOpen && table.view.configuration.allowSeatChanges ? 'now' : 'unavailable', reason: !table.view.configuration.allowSeatChanges ? 'Seat changes aren’t allowed' : handOpen ? 'Available between hands' : undefined });
     available('stand-up', 'Stand up', service.standUp);
   } else if (empty.length && (!own || empty.length > 1)) {
-    actions.push({ id: 'choose-seat', label: own ? 'Choose a seat' : 'Seat Bot', timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
+    actions.push({ id: 'choose-seat', label: own ? 'Choose a seat' : 'Seat bot', timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
   }
   if (own) available('leave', 'Leave table', selfService(table, handOpen).leaveTable);
   if (binding.controller.kind === 'bot') {
-    actions.push({ id: 'strategy', label: 'Playing Strategy', timing: 'now' });
-    available('remove-bot', 'Remove Bot', botControls(table, participantId, handOpen).remove);
+    actions.push({ id: 'strategy', label: 'Playing strategy', timing: 'now' });
+    available('remove-bot', 'Remove bot', botControls(table, participantId, handOpen).remove);
   }
   return actions;
 }
 
-export function seatActions(table: ObservableTableSession, seat: number, handOpen: boolean, movingParticipantId = table.viewerParticipantId): ContextAction<SeatAction>[] {
+export function seatActions(table: ObservableTable, seat: number, handOpen: boolean, movingParticipantId = table.viewerParticipantId): ContextAction<SeatAction>[] {
   if (!openSeats(table).includes(seat)) return [];
   const binding = table.bindings.find(b => b.participantId === movingParticipantId);
   const actions: ContextAction<SeatAction>[] = [];
@@ -46,11 +46,11 @@ export function seatActions(table: ObservableTableSession, seat: number, handOpe
     if (participant?.seat != null) actions.push({ id: 'move', label: own ? 'Move here' : `Move ${binding.name} here`, timing: !handOpen && table.view.configuration.allowSeatChanges ? 'now' : 'unavailable', reason: !table.view.configuration.allowSeatChanges ? 'Seat changes aren’t allowed' : handOpen ? 'Available between hands' : undefined });
     else actions.push({ id: 'take-seat', label: own ? 'Take this seat' : `Seat ${binding.name} here`, timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
   }
-  if (table.viewerParticipantId === table.ownerParticipantId) actions.push({ id: 'add-bot', label: 'Add a Bot here', timing: 'now' });
+  if (table.viewerParticipantId === table.ownerParticipantId) actions.push({ id: 'add-bot', label: 'Add a bot here', timing: 'now' });
   return actions;
 }
 
-export function stackBounds(table: ObservableTableSession, stack: number) {
+export function stackBounds(table: ObservableTable, stack: number) {
   const { minimumBuyIn, maximumBuyIn, defaultBuyIn } = table.view.configuration;
   return { minimum: Math.max(stack + 1, minimumBuyIn), maximum: maximumBuyIn, initial: stack === 0 ? defaultBuyIn : maximumBuyIn };
 }

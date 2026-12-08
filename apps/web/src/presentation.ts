@@ -1,4 +1,4 @@
-import { handEndsAt, type ActionWindow, type BoardStreet, type ObservableCashGameState, type ObservableTableSession } from '@poker/contracts';
+import { handEndsAt, type ActionWindow, type BoardStreet, type ObservableCashGameState, type ObservableTable } from '@poker/contracts';
 
 /**
  * Presentation of the server's schedule. Pure: the Trainer shows already-received facts at their server
@@ -6,7 +6,7 @@ import { handEndsAt, type ActionWindow, type BoardStreet, type ObservableCashGam
  */
 
 const boardBefore: Readonly<Record<BoardStreet, number>> = { flop: 0, turn: 3, river: 4 };
-const phasesOf = (table: ObservableTableSession) => table.schedule.phases.filter(phase => phase.handId === table.view.state.handId);
+const phasesOf = (table: ObservableTable) => table.schedule.phases.filter(phase => phase.handId === table.view.state.handId);
 
 /**
  * The table as shown at server time `serverNow`. Each Presentation Phase reveals its step from its start:
@@ -15,7 +15,7 @@ const phasesOf = (table: ObservableTableSession) => table.schedule.phases.filter
  * final stacks). A Hand the server settled at once is therefore presented step by step, whatever order its
  * events arrived in. Elapsed phases change nothing.
  */
-export function presentTable(table: ObservableTableSession, serverNow: number): ObservableTableSession {
+export function presentTable(table: ObservableTable, serverNow: number): ObservableTable {
   const state = table.view.state;
   const phases = phasesOf(table);
   const upcoming = phases.filter(phase => phase.startsAt > serverNow);
@@ -49,7 +49,7 @@ export function presentTable(table: ObservableTableSession, serverNow: number): 
  * Whether the latest Hand has ended at server time `serverNow`: its last phase, the Settle after its payout, is over, or
  * no Hand has been paid out under a schedule. Until then the Hand is still in progress for management.
  */
-export function handEnded(table: ObservableTableSession, serverNow: number): boolean {
+export function handEnded(table: ObservableTable, serverNow: number): boolean {
   const endsAt = handEndsAt(phasesOf(table));
   return endsAt === undefined || serverNow >= endsAt;
 }
@@ -58,7 +58,7 @@ export function handEnded(table: ObservableTableSession, serverNow: number): boo
  * Whether a Hand is in progress at server time `serverNow`: it is being played, or it has not ended (`handEnded`). The
  * table, the Current Table banner and the saved-tables ledger all say "Hand in progress" or "Between hands" by this.
  */
-export function handInProgress(table: ObservableTableSession, serverNow: number): boolean {
+export function handInProgress(table: ObservableTable, serverNow: number): boolean {
   return table.view.state.status === 'active-hand' || !handEnded(table, serverNow);
 }
 
@@ -67,12 +67,12 @@ export function handInProgress(table: ObservableTableSession, serverNow: number)
  * Request is still waiting. The server applies those in their own commit before it accepts a Deal, so a Deal sent
  * before the view without them arrives would name a stale revision. Mirrors the server's rule; the server alone decides.
  */
-export function dealOpen(table: ObservableTableSession, serverNow: number): boolean {
+export function dealOpen(table: ObservableTable, serverNow: number): boolean {
   return handEnded(table, serverNow) && table.pendingChanges.length === 0;
 }
 
 /** The Action Window of the current decision, if the schedule has one. */
-export function currentWindow(table: ObservableTableSession) {
+export function currentWindow(table: ObservableTable) {
   return decisionWindow(table.view.state, table.schedule.actionWindow);
 }
 
@@ -85,7 +85,7 @@ export function decisionWindow(state: ObservableCashGameState, window: ActionWin
  * Whether `participantId` may act at server time `serverNow`: their decision is current, its window has
  * opened, and its Action Deadline, if any, has not been reached.
  */
-export function actionWindowOpen(table: ObservableTableSession, participantId: string | undefined, serverNow: number): boolean {
+export function actionWindowOpen(table: ObservableTable, participantId: string | undefined, serverNow: number): boolean {
   const window = currentWindow(table);
   return !!participantId && window?.participantId === participantId && serverNow >= window.opensAt && (window.deadlineAt === undefined || serverNow < window.deadlineAt);
 }
@@ -95,7 +95,7 @@ export function actionWindowOpen(table: ObservableTableSession, participantId: s
  * when its window opens and never below zero; `undefined` when the decision has no deadline (a Bot's, or a
  * table without an Action Time Limit).
  */
-export function deadlineCountdown(table: ObservableTableSession, serverNow: number): number | undefined {
+export function deadlineCountdown(table: ObservableTable, serverNow: number): number | undefined {
   const window = currentWindow(table);
   if (window?.deadlineAt === undefined) return undefined;
   return Math.max(0, Math.ceil((window.deadlineAt - Math.max(serverNow, window.opensAt)) / 1000));
@@ -105,7 +105,7 @@ export function deadlineCountdown(table: ObservableTableSession, serverNow: numb
  * Whole seconds left before an Online Table's Next-Hand Countdown expires at server time `serverNow`, counted from
  * its announcement and never below zero; `undefined` when none is announced, or once its Hand is dealt.
  */
-export function nextHandCountdown(table: ObservableTableSession, serverNow: number): number | undefined {
+export function nextHandCountdown(table: ObservableTable, serverNow: number): number | undefined {
   const countdown = table.schedule.nextHandCountdown;
   if (!countdown || table.view.state.status === 'active-hand') return undefined;
   return Math.max(0, Math.ceil((countdown.endsAt - Math.max(serverNow, countdown.startsAt)) / 1000));
@@ -121,7 +121,7 @@ function nextSecond(start: number, end: number, serverNow: number): number[] {
  * The next server time at which the presentation changes, if any: a phase starting or ending, the window
  * opening, each second of its deadline countdown or of the Next-Hand Countdown, or either one's end.
  */
-export function nextPresentationChange(table: ObservableTableSession, serverNow: number): number | undefined {
+export function nextPresentationChange(table: ObservableTable, serverNow: number): number | undefined {
   const window = currentWindow(table), deadline = window?.deadlineAt;
   const countdown = table.view.state.status === 'active-hand' ? undefined : table.schedule.nextHandCountdown;
   const ticks = [...(window && deadline !== undefined ? nextSecond(window.opensAt, deadline, serverNow) : []), ...(countdown ? [countdown.startsAt, countdown.endsAt, ...nextSecond(countdown.startsAt, countdown.endsAt, serverNow)] : [])];

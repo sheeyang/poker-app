@@ -1,11 +1,11 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { chips } from './table-model.js';
 
 /**
  * How the viewer's last Hand ended, for the tray that follows it. It lives inside the tray rather than in a block of
  * its own so that finishing a Hand never changes how much room the table has.
  */
-export function handResult(table: ObservableTableSession): { readonly headline: string; readonly detail: string } | undefined {
+export function handResult(table: ObservableTable): { readonly headline: string; readonly detail: string } | undefined {
   const state = table.view.state;
   if (state.status !== 'completed-hand' || !state.handId) return undefined;
   const viewerId = table.viewerParticipantId;

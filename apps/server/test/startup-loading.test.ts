@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ObservableTableSession } from '@poker/contracts';
+import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ObservableTable } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { presentedFor, presentedStreetFor } from './fixtures/phases.js';
@@ -16,7 +16,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -41,17 +41,17 @@ type Table = { id: string; cookie: string; player: string; bot: string };
 /** A table of a new Guest against one Bot: a Practice Table unless `mode` says otherwise. */
 async function table(options: { actionTimeLimitSeconds?: ActionTimeLimitSeconds | null; mode?: 'online' } = {}): Promise<Table> {
   const cookie = await guest();
-  const response = await post('/api/table-sessions', cookie, { requestId: randomUUID(), ...(options.mode ? { mode: options.mode } : {}),
+  const response = await post('/api/tables', cookie, { requestId: randomUUID(), ...(options.mode ? { mode: options.mode } : {}),
     ...(options.actionTimeLimitSeconds !== undefined ? { options: { actionTimeLimitSeconds: options.actionTimeLimitSeconds } } : {}), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
   expect(response.status).toBe(201);
   const created = await response.json();
-  return { id: created.tableSessionId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
+  return { id: created.tableId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
 }
-const read = async (t: Table): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, t.cookie)).json();
+const read = async (t: Table): Promise<ObservableTable> => (await get('/api/tables/' + t.id, t.cookie)).json();
 /** The stored table. */
-const stored = async (t: Table) => (await controllers.readPersistedSession(t.id))!;
+const stored = async (t: Table) => (await controllers.readPersistedTable(t.id))!;
 async function command(t: Table, kind: string, fields: object = {}) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await stored(t)).pokerRevision, ...fields });
+  const response = await post('/api/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await stored(t)).pokerRevision, ...fields });
   expect(response.status).toBe(200);
   return response.json();
 }
@@ -88,7 +88,7 @@ test('startup loads only the tables with scheduled work: timed Practice Hands in
   await restart();
   expect(loaded()).toEqual([timed.id, online.id].sort());
   // Every other table loads the first time a request needs it.
-  for (const t of [idle, seated, untimed]) expect((await read(t)).tableSessionId).toBe(t.id);
+  for (const t of [idle, seated, untimed]) expect((await read(t)).tableId).toBe(t.id);
   expect(loaded()).toEqual([idle.id, seated.id, untimed.id, timed.id, online.id].sort());
 });
 

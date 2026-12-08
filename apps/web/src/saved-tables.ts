@@ -1,22 +1,22 @@
-import type { ObservableTableSession, SavedTable, TableMode } from '@poker/contracts';
+import type { ObservableTable, SavedTable, TableMode } from '@poker/contracts';
 import { blindsLabel, chips, gameLabel } from './table-model.js';
 import { handInProgress } from './presentation.js';
 import { historyPath } from './table-address.js';
 
 /** How play stands at the Current Table and the User's stack there: read from the copy its subscription already holds. */
-export interface LiveDetails { readonly tableSessionId: string; readonly handInProgress: boolean; readonly stack?: number }
+export interface LiveDetails { readonly tableId: string; readonly handInProgress: boolean; readonly stack?: number }
 
 export type SavedRow =
-  | { readonly kind: 'unreadable'; readonly tableSessionId: string }
+  | { readonly kind: 'unreadable'; readonly tableId: string }
   | {
     readonly kind: 'practice' | 'current' | 'away';
-    readonly tableSessionId: string;
+    readonly tableId: string;
     readonly seatCount: number;
     readonly name: string;
     readonly blinds: string;
     readonly ante?: string;
     readonly status: string;
-    readonly action: 'Continue' | 'Back to game' | 'Return to table';
+    readonly action: 'Continue' | 'Back to game' | 'Rejoin table';
     /** Only the Current Table's row, and only while its live copy is loaded. */
     readonly live?: Pick<LiveDetails, 'handInProgress' | 'stack'>;
     readonly openedAt?: number;
@@ -26,7 +26,7 @@ export type SavedRow =
   /** A Closed Table: nobody can join or play there again, so it opens only into its Table History (ADR-0041). */
   | {
     readonly kind: 'closed';
-    readonly tableSessionId: string;
+    readonly tableId: string;
     readonly seatCount: number;
     readonly name: string;
     readonly blinds: string;
@@ -41,11 +41,11 @@ export type SavedRow =
  * The live details of a loaded table at server time `serverNow`; undefined while it is not loaded. A Hand is in
  * progress until the Settle after its payout ends (`handInProgress`). A User who is only watching has no stack.
  */
-export function liveDetails(tableSessionId: string, table: ObservableTableSession | undefined, serverNow: number): LiveDetails | undefined {
+export function liveDetails(tableId: string, table: ObservableTable | undefined, serverNow: number): LiveDetails | undefined {
   if (!table) return undefined;
   const { state } = table.view;
   const own = state.participants.find(participant => participant.participantId === table.viewerParticipantId && participant.seat !== null);
-  return { tableSessionId, handInProgress: handInProgress(table, serverNow), ...(own ? { stack: own.stack } : {}) };
+  return { tableId, handInProgress: handInProgress(table, serverNow), ...(own ? { stack: own.stack } : {}) };
 }
 
 /**
@@ -57,18 +57,18 @@ export function liveDetails(tableSessionId: string, table: ObservableTableSessio
  */
 export function savedRows(saved: readonly SavedTable[], mode: TableMode, live?: LiveDetails): SavedRow[] {
   const rows = saved.filter(entry => entry.mode === mode).map((entry): SavedRow => {
-    const { tableSessionId, seatCount, stakes } = entry;
-    if (seatCount === undefined || !stakes) return { kind: 'unreadable', tableSessionId };
-    const described = { tableSessionId, seatCount, name: gameLabel(seatCount), blinds: blindsLabel(stakes.smallBlind, stakes.bigBlind),
+    const { tableId, seatCount, stakes } = entry;
+    if (seatCount === undefined || !stakes) return { kind: 'unreadable', tableId };
+    const described = { tableId, seatCount, name: gameLabel(seatCount), blinds: blindsLabel(stakes.smallBlind, stakes.bigBlind),
       ...(stakes.ante ? { ante: chips(stakes.ante) } : {}), ...(entry.openedAt !== undefined ? { openedAt: entry.openedAt } : {}) };
-    const history = historyPath(entry.mode, tableSessionId);
+    const history = historyPath(entry.mode, tableId);
     if (entry.closed) return { kind: 'closed', ...described, status: 'Closed', action: 'Table History', history };
     const kind = entry.mode === 'practice' ? 'practice' : entry.left ? 'away' : 'current';
-    const details = kind === 'current' && live?.tableSessionId === tableSessionId ? { handInProgress: live.handInProgress, ...(live.stack !== undefined ? { stack: live.stack } : {}) } : undefined;
+    const details = kind === 'current' && live?.tableId === tableId ? { handInProgress: live.handInProgress, ...(live.stack !== undefined ? { stack: live.stack } : {}) } : undefined;
     return {
       kind, ...described,
-      status: kind === 'practice' ? 'Practice' : kind === 'away' ? 'Not at this table' : 'Current Table',
-      action: kind === 'practice' ? 'Continue' : kind === 'away' ? 'Return to table' : 'Back to game',
+      status: kind === 'practice' ? 'Practice' : kind === 'away' ? 'Not at this table' : 'Current table',
+      action: kind === 'practice' ? 'Continue' : kind === 'away' ? 'Rejoin table' : 'Back to game',
       ...(details ? { live: details } : {}), history,
     };
   });

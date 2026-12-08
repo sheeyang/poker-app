@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { actionWindowOpen, dealOpen, deadlineCountdown, estimateClockOffset, handEnded, nextPresentationChange, presentTable, recordClockSample, type ClockSample } from './presentation.js';
 import { nextHandStatus } from './online-status.js';
 
@@ -8,12 +8,12 @@ import { nextHandStatus } from './online-status.js';
  * estimate; the table re-renders when its next step is due. Presentation only reads time: it never
  * sends, delays or retries anything, and no animation waits on it or holds it back (ADR-0038).
  */
-export function usePresentation(table: ObservableTableSession | undefined, viewerId: string | undefined) {
+export function usePresentation(table: ObservableTable | undefined, viewerId: string | undefined) {
   const samples = useRef<readonly ClockSample[]>([]);
   const sampled = useRef<string | undefined>(undefined);
   const [tick, refresh] = useReducer((count: number) => count + 1, 0);
   // A view is sampled once, when it first renders; later renders of the same view add no sample.
-  const key = table && table.tableSessionId + '@' + table.serverTime;
+  const key = table && table.tableId + '@' + table.serverTime;
   if (table && key !== sampled.current) {
     sampled.current = key;
     samples.current = recordClockSample(samples.current, { serverTime: table.serverTime, receivedAt: Date.now() });

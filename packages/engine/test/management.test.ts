@@ -88,7 +88,7 @@ test('button rotation starts clockwise from the frozen previous button, skips in
   expect(cashGame.getHand('hand-4')).toMatchObject({ buttonSeat: 5 });
 });
 
-test('Participant histories follow identity across movement, absence and rejoining, cover the whole Table Session, and include seated sit-out observation', () => {
+test('Participant histories follow identity across movement, absence and rejoining, cover the whole table, and include seated sit-out observation', () => {
   const cashGame = game(); cashGame.seatParticipant('observer', 3); cashGame.setSittingOut('observer', true);
   cashGame.startHand(); cashGame.act('alice', { type: 'fold' });
   const old = cashGame.forParticipant('alice').getView().history;

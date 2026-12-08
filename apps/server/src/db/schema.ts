@@ -2,7 +2,7 @@ import type { CreationOutcome, DecisionAnalysis, MutationOutcome, TrainerConfigu
 /** A stored analysis is always a finished one. */
 type CompleteDecisionAnalysis = Extract<DecisionAnalysis, { status: 'complete' }>;
 import { bigint, boolean, jsonb, pgTable, primaryKey, text, unique, uuid } from 'drizzle-orm/pg-core';
-import type { MembershipStatus, StoredTableSession } from '../aggregate.js';
+import type { MembershipStatus, StoredTable } from '../aggregate.js';
 export const localUsers = pgTable('local_users', {
   id: uuid('id').primaryKey(),
   tokenHash: text('token_hash').notNull().unique(),
@@ -19,11 +19,11 @@ export const userRequests = pgTable('user_requests', {
   fingerprint: text('fingerprint').notNull(),
   outcome: jsonb('outcome').$type<TrainerConfigurationAcknowledgement>().notNull(),
 }, table => [primaryKey({ columns: [table.userId, table.requestId] })]);
-export const tableSessions = pgTable('table_sessions', {
+export const pokerTables = pgTable('tables', {
   id: uuid('id').primaryKey(),
   ownerUserId: uuid('owner_user_id').notNull().references(() => localUsers.id),
-  /** Any stored version; read it through `upgradeTableSession`. */
-  aggregate: jsonb('aggregate').$type<StoredTableSession>().notNull(),
+  /** Any stored version; read it through `upgradeTable`. */
+  aggregate: jsonb('aggregate').$type<StoredTable>().notNull(),
   /** True exactly while the table has scheduled work (`hasScheduledWork`), written with each commit; startup loads only these. */
   loadAtStartup: boolean('load_at_startup').notNull().default(false),
   /** Server time, in epoch milliseconds, of the table's last committed change: an Online Table closes 24 hours after it. */
@@ -34,12 +34,12 @@ export const tableSessions = pgTable('table_sessions', {
 /** The membership index: one row per player, mirroring its aggregate binding. */
 export const tableMemberships = pgTable('table_memberships', {
   userId: uuid('user_id').notNull().references(() => localUsers.id),
-  tableSessionId: uuid('table_session_id').notNull().references(() => tableSessions.id),
+  tableId: uuid('table_id').notNull().references(() => pokerTables.id),
   participantId: text('participant_id').notNull(),
   status: text('status').$type<MembershipStatus>().notNull(),
   /** When the User last opened the table, by the server's clock; null until they have. */
   openedAt: bigint('opened_at', { mode: 'number' }),
-}, table => [primaryKey({ columns: [table.userId, table.tableSessionId] }), unique().on(table.tableSessionId, table.participantId)]);
+}, table => [primaryKey({ columns: [table.userId, table.tableId] }), unique().on(table.tableId, table.participantId)]);
 
 export const creationRequests = pgTable('creation_requests', {
   userId: uuid('user_id').notNull().references(() => localUsers.id),
@@ -49,17 +49,17 @@ export const creationRequests = pgTable('creation_requests', {
 }, table => [primaryKey({ columns: [table.userId, table.requestId] })]);
 
 export const processedRequests = pgTable('processed_requests', {
-  tableSessionId: uuid('table_session_id').notNull().references(() => tableSessions.id),
+  tableId: uuid('table_id').notNull().references(() => pokerTables.id),
   requestId: text('request_id').notNull(),
   fingerprint: text('fingerprint').notNull(),
   outcome: jsonb('outcome').$type<MutationOutcome>().notNull(),
-}, table => [primaryKey({ columns: [table.tableSessionId, table.requestId] })]);
+}, table => [primaryKey({ columns: [table.tableId, table.requestId] })]);
 
 /** Successful derived evaluations are independent of authoritative poker records. */
 export const analysisEvaluations = pgTable('analysis_evaluations', {
   fingerprint: text('fingerprint').primaryKey(),
   requestId: uuid('request_id').notNull().unique(),
-  tableSessionId: uuid('table_session_id').notNull().references(() => tableSessions.id),
+  tableId: uuid('table_id').notNull().references(() => pokerTables.id),
   participantId: text('participant_id').notNull(),
   result: jsonb('result').$type<CompleteDecisionAnalysis>().notNull(),
 });
@@ -67,7 +67,7 @@ export const analysisEvaluations = pgTable('analysis_evaluations', {
 export const analysisScores = pgTable('analysis_scores', {
   fingerprint: text('fingerprint').primaryKey(),
   requestId: uuid('request_id').notNull().unique(),
-  tableSessionId: uuid('table_session_id').notNull().references(() => tableSessions.id),
+  tableId: uuid('table_id').notNull().references(() => pokerTables.id),
   participantId: text('participant_id').notNull(),
   result: jsonb('result').$type<CompleteDecisionAnalysis>().notNull(),
 });

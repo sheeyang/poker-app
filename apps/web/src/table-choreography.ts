@@ -241,7 +241,7 @@ function reverseAll(animations: readonly Animation[]) {
  */
 export function useTableMotion(felt: FeltView, serverNow: number, replay?: ReplayPlayback) {
   const stage = useRef<HTMLElement>(null);
-  const kept = replay ? undefined : remembered.get(felt.tableSessionId), fresh = kept && Date.now() - kept.at < REMEMBER_FOR ? kept : undefined;
+  const kept = replay ? undefined : remembered.get(felt.tableId), fresh = kept && Date.now() - kept.at < REMEMBER_FOR ? kept : undefined;
   const scene = useRef<TableScene | undefined>(fresh?.scene), last = useRef<Snapshot>(fresh?.last ?? new Map()), running = useRef(new Set<Animation>());
   // The replay key whose motion has been played.
   const played = useRef<string>(undefined);
@@ -282,7 +282,7 @@ export function useTableMotion(felt: FeltView, serverNow: number, replay?: Repla
       resting.set(key, old && moving ? old : value);
     }
     last.current = resting;
-    if (!replay) remembered.set(felt.tableSessionId, { scene: scene.current, last: resting, at: Date.now() });
+    if (!replay) remembered.set(felt.tableId, { scene: scene.current, last: resting, at: Date.now() });
   });
   useEffect(() => () => { for (const animation of running.current) animation.cancel(); }, []);
   const rolls = new Map<string, StackRoll>();

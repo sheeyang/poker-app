@@ -38,8 +38,8 @@ test('rolling replacement gates APIs until shutdown, then restores the same cook
   const identity = await fetch(original + '/api/identity');
   expect(identity.headers.get('set-cookie')).toMatch(/; Secure;/);
   const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(original, cookie);
-  const created = await (await fetch(original + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID() }) })).json();
-  const seated = await fetch(original + '/api/table-sessions/' + created.tableSessionId + '/seat-participant', {
+  const created = await (await fetch(original + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID() }) })).json();
+  const seated = await fetch(original + '/api/tables/' + created.tableId + '/seat-participant', {
     method: 'POST', headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({ requestId: randomUUID(), expectedPokerRevision: 0, participantId: created.bindings[0].participantId, seat: 1 }),
   });
@@ -50,12 +50,12 @@ test('rolling replacement gates APIs until shutdown, then restores the same cook
   expect((await fetch(next + '/healthz')).status).toBe(200);
   expect((await fetch(next + '/readyz')).status).toBe(503);
   expect((await fetch(next + '/api/identity')).status).toBe(503);
-  expect((await fetch(next + '/api/table-sessions', { headers: { cookie } })).status).toBe(503);
+  expect((await fetch(next + '/api/tables', { headers: { cookie } })).status).toBe(503);
   expect((await fetch(original + '/readyz')).status).toBe(200);
   const closed = once(socket, 'close');
   await first.close(); await closed; await replacement.ready;
   expect(await (await fetch(next + '/readyz')).json()).toEqual({ ok: true, revision: 'second', status: 'ready' });
-  const restored = await fetch(next + '/api/table-sessions/' + created.tableSessionId, { headers: { cookie } });
+  const restored = await fetch(next + '/api/tables/' + created.tableId, { headers: { cookie } });
   expect(restored.status).toBe(200);
   expect((await restored.json()).pokerRevision).toBe(1);
 });
@@ -108,9 +108,9 @@ test('authority loss with an in-flight pre-COMMIT mutation rolls back before the
   const first = start(namespace, 'first', undefined, { mutationTransactionFaults: { beforeCommit: async () => { held.resolve(); await release.promise; } } });
   const original = await first.listening; await first.ready;
   const identity = await fetch(original + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(original, cookie);
-  const created = await (await fetch(original + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID() }) })).json();
+  const created = await (await fetch(original + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID() }) })).json();
   const contents = { expectedPokerRevision: 0, participantId: created.bindings[0].participantId, seat: 1 };
-  const pending = fetch(original + '/api/table-sessions/' + created.tableSessionId + '/seat-participant', {
+  const pending = fetch(original + '/api/tables/' + created.tableId + '/seat-participant', {
     method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...contents, requestId: randomUUID() }),
   }).catch(() => undefined);
   await held.promise;
@@ -121,9 +121,9 @@ test('authority loss with an in-flight pre-COMMIT mutation rolls back before the
     await expect(first.failure).rejects.toThrow('authority connection was lost');
     // Deliberately do not await first.close(): exercise takeover during its drain.
     await replacement.ready;
-    const view = await (await fetch(next + '/api/table-sessions/' + created.tableSessionId, { headers: { cookie } })).json();
+    const view = await (await fetch(next + '/api/tables/' + created.tableId, { headers: { cookie } })).json();
     expect(view.pokerRevision).toBe(0);
-    const accepted = await fetch(next + '/api/table-sessions/' + created.tableSessionId + '/seat-participant', {
+    const accepted = await fetch(next + '/api/tables/' + created.tableId + '/seat-participant', {
       method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...contents, requestId: randomUUID() }),
     });
     expect(accepted.status).toBe(200);

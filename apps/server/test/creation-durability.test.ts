@@ -35,10 +35,10 @@ async function newUser() {
   return cookie;
 }
 function submit(cookie: string, requestId: string) {
-  return fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId }) });
+  return fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId }) });
 }
 async function list(cookie: string) {
-  return (await (await fetch(base + '/api/table-sessions', { headers: { cookie } })).json()).tables.map((table: { tableSessionId: string }) => table.tableSessionId);
+  return (await (await fetch(base + '/api/tables', { headers: { cookie } })).json()).tables.map((table: { tableId: string }) => table.tableId);
 }
 test('a working creation remains unavailable until its real PostgreSQL transaction commits', async () => {
   const cookie = await newUser();
@@ -54,10 +54,10 @@ test('a working creation remains unavailable until its real PostgreSQL transacti
   const response = await pending;
   expect(response.status).toBe(201);
   const outcome = await response.json();
-  expect(await list(cookie)).toEqual([outcome.tableSessionId]);
+  expect(await list(cookie)).toEqual([outcome.tableId]);
 });
 
-test('confirmed creation rollback leaves no session or definitive rejection and a player retry may create it', async () => {
+test('confirmed creation rollback leaves no table or definitive rejection and a player retry may create it', async () => {
   const cookie = await newUser();
   beforeCommit = async () => { throw new Error('controlled failure before COMMIT'); };
   const failed = await submit(cookie, 'rollback-attempt');
@@ -67,7 +67,7 @@ test('confirmed creation rollback leaves no session or definitive rejection and 
   beforeCommit = async () => {};
   const explicitRetry = await submit(cookie, 'rollback-attempt');
   expect(explicitRetry.status).toBe(201);
-  expect(await list(cookie)).toEqual([(await explicitRetry.json()).tableSessionId]);
+  expect(await list(cookie)).toEqual([(await explicitRetry.json()).tableId]);
 });
 
 test('lost COMMIT acknowledgement is reported as unknown and an explicit matching retry resolves the committed outcome without a second creation', async () => {
@@ -81,6 +81,6 @@ test('lost COMMIT acknowledgement is reported as unknown and an explicit matchin
   afterCommit = async () => {};
   const explicitRetry = await submit(cookie, 'ambiguous-attempt');
   expect(explicitRetry.status).toBe(201);
-  expect((await explicitRetry.json()).tableSessionId).toBe(committed[0]);
+  expect((await explicitRetry.json()).tableId).toBe(committed[0]);
   expect(await list(cookie)).toEqual(committed);
 });

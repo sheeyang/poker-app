@@ -1,6 +1,6 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 
-type LiveAnalysisTable = Pick<ObservableTableSession, 'mode' | 'options' | 'schedule' | 'viewerParticipantId' | 'trainerConfiguration'>;
+type LiveAnalysisTable = Pick<ObservableTable, 'mode' | 'options' | 'schedule' | 'viewerParticipantId' | 'trainerConfiguration'>;
 
 /**
  * Whether the table lets the viewer use Live Analysis. For the viewer's own decision this is what its Action Window
@@ -20,5 +20,5 @@ export function liveAnalysisOn(table: Pick<LiveAnalysisTable, 'options' | 'sched
 /** The table's Allow Live Analysis as everyone at an Online Table sees it. A Practice Table has no such setting. */
 export function tableLiveAnalysisNote(table: Pick<LiveAnalysisTable, 'mode' | 'options' | 'schedule' | 'viewerParticipantId'>): string | undefined {
   if (table.mode !== 'online') return undefined;
-  return liveAnalysisAllowed(table) ? 'This table allows Live Analysis.' : 'The Table Owner has turned off Live Analysis at this table. Your decisions are still analyzed and scored after you act.';
+  return liveAnalysisAllowed(table) ? 'This table allows Live Analysis.' : 'The table owner has turned off Live Analysis at this table. Your decisions are still analyzed and scored after you act.';
 }

@@ -1,11 +1,11 @@
 import type { MutationOutcome, PokerMutationRequest, Refill, StartHandRequest } from '@poker/contracts';
-import { findBinding, isBot, isPlayer, type PersistedPlayerBinding, type PersistedTableSession } from './aggregate.js';
+import { findBinding, isBot, isPlayer, type PersistedPlayerBinding, type PersistedTable } from './aggregate.js';
 import { ownerRequired, reject, unavailableOnline } from './rejections.js';
 
 /** The poker mutations a table accepts: each is one accepted transition of its CashGame (`mutations.ts` `accept`). */
 export type PokerMutationKind = 'seat-participant' | 'start-hand' | 'act' | 'stand-up-participant' | 'move-participant' | 'set-sitting-out' | 'top-up-to' | 'set-button' | 'leave-table' | 'remove-participant' | 'add-bot' | 'remove-bot';
 
-const notYours = () => reject('not-your-participant', "Only the player's User can act for or manage this Participant.");
+const notYours = () => reject('not-your-participant', "Only the player's user can act for or manage this participant.");
 
 /**
  * Who may ask for what, decided before request idempotency, so a remembered outcome is only ever replayed to
@@ -13,25 +13,25 @@ const notYours = () => reject('not-your-participant', "Only the player's User ca
  * the table's Bots and options and removes players, and never names another player's Participant otherwise. Unknown
  * Participants and acting as a Bot stay definitive rejections, judged with the request.
  */
-export function playerMutationDenial(aggregate: PersistedTableSession, requester: PersistedPlayerBinding, kind: PokerMutationKind, request: PokerMutationRequest): MutationOutcome | undefined {
+export function playerMutationDenial(aggregate: PersistedTable, requester: PersistedPlayerBinding, kind: PokerMutationKind, request: PokerMutationRequest): MutationOutcome | undefined {
   const owner = aggregate.ownerUserId === requester.userId;
   const target = findBinding(aggregate, (request as { participantId?: unknown }).participantId);
   if (kind === 'remove-participant') {
     // The one request that names another player's Participant: the owner's Removal of a player.
     if (!owner) return ownerRequired();
-    if (isBot(target)) return reject('participant-not-player', 'Only a player can be removed. Bots are managed by the Table Owner.');
-    if (isPlayer(target) && target.userId === aggregate.ownerUserId) return reject('cannot-remove-owner', 'The Table Owner cannot be removed from their own table.');
+    if (isBot(target)) return reject('participant-not-player', 'Only a player can be removed. Bots are managed by the table owner.');
+    if (isPlayer(target) && target.userId === aggregate.ownerUserId) return reject('cannot-remove-owner', 'The table owner cannot be removed from their own table.');
     return undefined;
   }
   if (kind === 'remove-bot') {
     // The owner's Bots only: a player, however named, is never theirs to remove.
     if (!owner) return ownerRequired();
-    if (isPlayer(target)) return target.participantId === requester.participantId ? reject('participant-not-bot', 'Choose a Bot. To leave the table, use Leave table.') : notYours();
+    if (isPlayer(target)) return target.participantId === requester.participantId ? reject('participant-not-bot', 'Choose a bot. To leave the table, use Leave table.') : notYours();
     return undefined;
   }
   // Automatic Dealing deals each Hand at an Online Table and moves the button.
-  if (kind === 'start-hand' && owner && aggregate.mode === 'online') return unavailableOnline('Hands at an Online Table are dealt automatically.');
-  if (kind === 'set-button' && owner && aggregate.mode === 'online') return unavailableOnline('At an Online Table the dealer button moves with Automatic Dealing.');
+  if (kind === 'start-hand' && owner && aggregate.mode === 'online') return unavailableOnline('Hands at an online table are dealt automatically.');
+  if (kind === 'set-button' && owner && aggregate.mode === 'online') return unavailableOnline('At an online table the dealer button moves with automatic dealing.');
   if (kind === 'start-hand' || kind === 'set-button' || kind === 'add-bot') {
     if (!owner) return ownerRequired();
     // Rebuy & deal refills only the owner's own Participant and their Bots.
@@ -41,8 +41,8 @@ export function playerMutationDenial(aggregate: PersistedTableSession, requester
   }
   if (isPlayer(target) && target.participantId !== requester.participantId) return notYours();
   // A Practice Table is never left: its player keeps it in their practice history.
-  if (kind === 'leave-table' && aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A Practice Table is never left. Stand Up or sit out instead.');
-  if (isBot(target) && kind === 'leave-table') return reject('participant-not-player', 'Only a player can leave the table. Bots are managed by the Table Owner.');
+  if (kind === 'leave-table' && aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A practice table is never left. Stand up or sit out instead.');
+  if (isBot(target) && kind === 'leave-table') return reject('participant-not-player', 'Only a player can leave the table. Bots are managed by the table owner.');
   if (isBot(target) && kind !== 'act' && !owner) return ownerRequired();
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
-import { completedLabel, handRows, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows } from '../src/table-history.js';
+import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTable, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
+import { completedLabel, handOnTable, handRows, historyGroups, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows } from '../src/table-history.js';
+import { clockTime, playedLabel } from '../src/sessions-ledger.js';
 import { summaryFigures } from '../src/summary-figures.js';
 
 const hand = (change: Partial<TableHistoryHand> = {}): TableHistoryHand => ({
@@ -14,48 +15,92 @@ describe('the Table History ledger rows', () => {
     const rows = handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand()], 'you', 20);
     expect(rows.map(row => [row.key, row.label])).toEqual([['hand-37', 'Hand 37'], ['hand-36', 'Hand 36']]);
   });
-  it('give the viewer’s own cards, count who was dealt in, and set a showdown’s cards beside the winner who showed them', () => {
-    const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo' }], payouts: [{ participantId: 'rex', amount: 140 }] })], 'you', 20);
-    expect(row).toMatchObject({ players: 3, holeCards: ['Ah', 'Qs'], winners: [{ participantId: 'rex', name: 'Rex', amount: '7 BB', cards: ['9d', '9s'] }], alsoShown: [] });
+  it('give the viewer’s own cards and the final board', () => {
+    expect(handRows([hand()], 'you', 20)[0]).toMatchObject({ holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'] });
   });
-  it('list the cards a showdown revealed of anyone else who did not win, and never the viewer’s own as shown', () => {
-    const [row] = handRows([hand({ dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }] })], 'you', 20);
-    expect(row!.winners).toEqual([{ participantId: 'you', name: 'You', amount: '7 BB' }]);
-    expect(row!.alsoShown).toEqual([{ participantId: 'rex', name: 'Rex', cards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', cards: ['2c', '2d'] }]);
+  it('give the time it completed, the viewer’s Position and their Session, but not their decisions: reviewing those is a Session’s', () => {
+    const [row] = handRows([hand({ position: 'BTN', session: 2, decisions: [
+      { decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 } },
+    ] })], 'you', 20);
+    expect(row).toMatchObject({ handId: 'hand-37', time: clockTime(new Date(Date.UTC(2026, 10, 22, 14, 5))), position: 'BTN', session: 2 });
+    expect(row).not.toHaveProperty('decisions');
+    expect(row).not.toHaveProperty('noDecision');
   });
   it('name each winner once, the viewer as "You", with their share in big blinds', () => {
     const [row] = handRows([hand({ showdown: false, dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex' }], payouts: [{ participantId: 'rex', amount: 60 }, { participantId: 'rex', amount: 20 }, { participantId: 'you', amount: 30 }] })], 'you', 20);
-    expect(row!.winners).toEqual([{ participantId: 'rex', name: 'Rex', amount: '4 BB' }, { participantId: 'you', name: 'You', amount: '1.5 BB' }]);
-    expect(row!.ending).toBe('No showdown');
+    expect(row!.winners).toEqual(['Rex won 4 BB', 'You won 1.5 BB']);
   });
-  it('give the viewer’s net result in signed big blinds, as the Sittings ledger does', () => {
+  it('give the viewer’s net result in signed big blinds, as the Sessions ledger does', () => {
     expect(handRows([hand({ viewerNet: 70 })], 'you', 20)[0]!.result).toBe('+3.5 BB');
     expect(handRows([hand({ viewerNet: -40 })], 'you', 20)[0]!.result).toBe('−2 BB');
     expect(handRows([hand({ viewerNet: 0 })], 'you', 20)[0]!.result).toBe('0 BB');
   });
   it('give a Watched Hand no cards of the viewer’s and no result', () => {
     const [row] = handRows([hand({ viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }], payouts: [{ participantId: 'rex', amount: 70 }, { participantId: 'mo', amount: 70 }] })], 'you', 20);
-    expect(row).toMatchObject({ dealtIn: false, holeCards: undefined, result: undefined, ending: 'Showdown', alsoShown: [] });
-    expect(row!.winners.map(winner => `${winner.name} ${winner.amount} ${winner.cards?.join(' ')}`)).toEqual(['Rex 3.5 BB 9d 9s', 'Mo 3.5 BB 2c 2d']);
+    expect(row).toMatchObject({ dealtIn: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], winners: ['Rex won 3.5 BB', 'Mo won 3.5 BB'] });
+    for (const absent of ['holeCards', 'position', 'session', 'result']) expect(row).not.toHaveProperty(absent);
   });
 });
 
 describe('the Table History row of the Hand being replayed', () => {
-  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70 })], 'you', 20, concealed);
-  it('shows only its number, completion time, how many were dealt in and the viewer’s own cards until its result step: no board, winners, shown cards or result', () => {
+  const decisions = [{ decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop' as const, action: { type: 'call' as const } }];
+  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70, position: 'BB', session: 1, decisions })], 'you', 20, concealed);
+  it('shows its whole board but no winners or result until its result step', () => {
     const [selected] = before('hand-37');
-    expect(selected).toEqual({ key: 'hand-37', handNumber: 37, label: 'Hand 37', completed: completedLabel(Date.UTC(2026, 10, 22, 14, 5)), players: 2, dealtIn: true, concealed: true,
-      holeCards: ['Ah', 'Qs'], board: undefined, winners: [], alsoShown: [], ending: undefined, result: undefined });
+    const completedAt = Date.UTC(2026, 10, 22, 14, 5);
+    expect(selected).toEqual({ key: 'hand-37', handId: 'hand-37', handNumber: 37, label: 'Hand 37', completedAt, time: clockTime(new Date(completedAt)), dealtIn: true, concealed: true,
+      position: 'BB', holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], session: 1, winners: [] });
   });
-  it('shows its board, winners, shown cards and result at the result step', () => {
+  it('shows its winners and result at the result step', () => {
     const [selected] = before(undefined);
-    expect(selected).toMatchObject({ concealed: false, holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], ending: 'Showdown', result: '+3.5 BB' });
-    expect(selected!.winners).toEqual([{ participantId: 'you', name: 'You', amount: '7 BB' }]);
-    expect(selected!.alsoShown).toEqual([{ participantId: 'rex', name: 'Rex', cards: ['9d', '9s'] }]);
+    expect(selected).toMatchObject({ concealed: false, holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], winners: ['You won 7 BB'], result: '+3.5 BB' });
   });
   it('leaves every other Hand’s row as it is, whether or not one is concealed', () => {
     expect(before('hand-37')[1]).toEqual(before(undefined)[1]);
-    expect(before('hand-37')[1]).toMatchObject({ concealed: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], ending: 'Showdown' });
+    expect(before('hand-37')[1]).toMatchObject({ concealed: false, winners: ['You won 7 BB'] });
+  });
+});
+
+describe('the Hand on the table', () => {
+  const hands = [hand({ handId: 'hand-1', handNumber: 1 }), hand({ handId: 'hand-3', handNumber: 3, viewerDealtIn: false }), hand({ handId: 'hand-2', handNumber: 2 })];
+  it('is the one the address names, listed or not', () => {
+    expect(handOnTable(hands, 'all', 'hand-1', 'hand-2')).toBe('hand-1');
+    expect(handOnTable([], 'all', 'hand-9', undefined)).toBe('hand-9');
+  });
+  it('is otherwise the newest Hand the list holds, and none when it holds none', () => {
+    expect(handOnTable(hands, 'all', undefined, undefined)).toBe('hand-3');
+    expect(handOnTable(hands, 'dealt-in', undefined, undefined)).toBe('hand-2');
+    expect(handOnTable([], 'all', undefined, undefined)).toBeUndefined();
+  });
+  it('stays as another Hand completes, until the list no longer holds it', () => {
+    expect(handOnTable([...hands, hand({ handId: 'hand-4', handNumber: 4 })], 'all', undefined, 'hand-3')).toBe('hand-3');
+    expect(handOnTable(hands, 'dealt-in', undefined, 'hand-3')).toBe('hand-2');
+  });
+});
+
+describe('the Table History ledger’s dividers', () => {
+  const minute = 60_000, start = Date.UTC(2026, 10, 22, 14, 0), now = start + 60 * minute;
+  const at = (number: number, minutes: number, change: Partial<TableHistoryHand> = {}) => hand({ handId: `hand-${number}`, handNumber: number, completedAt: start + minutes * minute, ...change });
+  const watched = { viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex' }] };
+  // Newest first: two Watched Hands after the viewer left, Session 2 with a Watched Hand inside its span, then Session 1.
+  const hands = [at(7, 50, watched), at(6, 48, watched), at(5, 40, { session: 2 }), at(4, 35, watched), at(3, 30, { session: 2 }), at(2, 2, { session: 1 }), at(1, 0, { session: 1 })];
+  const sessions = [
+    { number: 2, startedAt: start + 30 * minute, endedAt: start + 40 * minute, handCount: 2, net: 240 },
+    { number: 1, startedAt: start, endedAt: start + 2 * minute, handCount: 2, net: -40 },
+  ];
+  const groups = historyGroups(handRows(hands, 'you', 20), sessions, 20, now);
+  it('put each run of Hands under its Session, a Watched Hand within a Session’s span included, and Watched Hands outside every Session under a Watched divider', () => {
+    expect(groups.map(group => [group.kind, group.rows.map(row => row.handNumber)])).toEqual([['watched', [7, 6]], ['session', [5, 4, 3]], ['session', [2, 1]]]);
+  });
+  it('count a Session’s own Hands and result from the Session, as the Sessions ledger does, not the Watched Hands within it', () => {
+    expect(groups[1]).toMatchObject({ kind: 'session', number: 2, played: playedLabel(start + 30 * minute, start + 40 * minute, now), hands: '2 hands', result: '+12 BB' });
+    expect(groups[2]).toMatchObject({ number: 1, hands: '2 hands', result: '−2 BB' });
+  });
+  it('give a Watched divider the span and count of the Hands under it', () => {
+    expect(groups[0]).toMatchObject({ kind: 'watched', played: playedLabel(start + 48 * minute, start + 50 * minute, now), hands: '2 hands' });
+  });
+  it('give a ledger with no Sessions one Watched divider', () => {
+    expect(historyGroups(handRows([at(2, 1, watched)], 'you', 20), [], 20, now).map(group => [group.kind, group.hands])).toEqual([['watched', '1 hand']]);
   });
 });
 
@@ -106,12 +151,12 @@ describe('previous and next Hand', () => {
 });
 
 describe('why a viewer of Table History cannot play there', () => {
-  const list = { tableSessionId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [] };
+  const list = { tableId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [], sessions: [] };
   it('says nothing to a Participant still at the table', () => {
     expect(historyStanding(list)).toBeUndefined();
   });
   it('tells a former Participant that every Hand stays readable, those after they left included, and the Join Link returns them', () => {
-    expect(historyStanding({ ...list, left: true })).toEqual({ kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its Join Link returns you to play.' });
+    expect(historyStanding({ ...list, left: true })).toEqual({ kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its join link returns you to play.' });
   });
   it('makes clear that nobody can join or play at a Closed Table', () => {
     expect(historyStanding({ ...list, left: true, closed: true })).toEqual({ kind: 'closed', title: 'This table is closed.', detail: 'Nobody can join or play here again. Its hands stay here for everyone who played.' });
@@ -125,15 +170,15 @@ describe('a Hand’s completion time', () => {
 });
 
 const now = 1_000_000;
-function table(change: { window?: TableSchedule['actionWindow']; seat?: number | null } = {}): ObservableTableSession {
+function table(change: { window?: TableSchedule['actionWindow']; seat?: number | null } = {}): ObservableTable {
   const seat = change.seat === undefined ? 2 : change.seat;
   return {
-    tableSessionId: 't1', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'sam',
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't1', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'sam',
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: change.window ?? null }, serverTime: now, pendingChanges: [], bindings: [],
     view: { configuration: defaultConfiguration, history: [], state: { status: 'active-hand', handId: 'hand-2', decisionId: 'hand-2/decision-1', buttonSeat: 1, board: [], pots: [], actorId: 'you', legalActions: [],
       participants: [{ participantId: 'you', seat, stack: 1000, sittingOut: false }] } },
-  } as unknown as ObservableTableSession;
+  } as unknown as ObservableTable;
 }
 const window = (deadlineAt?: number): TableSchedule['actionWindow'] => ({ participantId: 'you', decisionId: 'hand-2/decision-1', opensAt: now - 1000, ...(deadlineAt !== undefined ? { deadlineAt } : {}) });
 
@@ -154,7 +199,7 @@ describe('the "Your turn — return" bar', () => {
 });
 
 describe('a table’s Score Summary figures', () => {
-  const base = { ok: true, tableSessionId: 't', requestId: 'r', attemptId: 'a', capturedPokerRevision: 1, decisionIds: [], referenceStrategy: baselinePlayingStrategy, scope: 'table-session', progress: { succeeded: 0, total: 0 } } as const;
+  const base = { ok: true, tableId: 't', requestId: 'r', attemptId: 'a', capturedPokerRevision: 1, decisionIds: [], referenceStrategy: baselinePlayingStrategy, scope: 'table', progress: { succeeded: 0, total: 0 } } as const;
   it('gives both means out of 100 only once complete, and never a partial mean', () => {
     expect(summaryFigures({ ...base, progress: { succeeded: 4, total: 4 }, decisionCount: 4, status: 'complete', averages: { decisionScore: 0.325, actionRankScore: 0.375 } })).toEqual({ decisionScore: '32.5', actionRankScore: '37.5', count: '4 decisions', state: undefined });
     expect(summaryFigures({ ...base, progress: { succeeded: 0, total: 1 }, decisionCount: 1, status: 'pending' })).toEqual({ decisionScore: '—', actionRankScore: '—', count: '1 decision', state: 'Analyzing 0 / 1', fraction: 0 });
