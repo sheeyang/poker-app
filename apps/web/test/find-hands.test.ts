@@ -8,9 +8,9 @@ import { foundGroups, foundHandsCount, foundHandsNote, foundHandsTitle } from '.
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const six = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10', nine = '9a1e3c77-5d2b-4e88-8c10-7e2f0b6d4a21';
 const at = (hour: number, minute: number) => new Date(2026, 10, 28, hour, minute).getTime();
-const saved: SavedTable[] = [{ tableSessionId: six, mode: 'practice', seatCount: 6, stakes }, { tableSessionId: nine, mode: 'practice', seatCount: 9, stakes }];
-const sitting = (tableSessionId: string, number: number, extra: Partial<Sitting> = {}): Sitting =>
-  ({ tableSessionId, mode: 'practice', seatCount: tableSessionId === six ? 6 : 9, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
+const saved: SavedTable[] = [{ tableId: six, mode: 'practice', seatCount: 6, stakes }, { tableId: nine, mode: 'practice', seatCount: 9, stakes }];
+const sitting = (tableId: string, number: number, extra: Partial<Sitting> = {}): Sitting =>
+  ({ tableId, mode: 'practice', seatCount: tableId === six ? 6 : 9, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
 const hand = (handNumber: number, extra: Partial<SittingHand> = {}): SittingHand => ({
   handId: `hand-${handNumber}`, handNumber, completedAt: at(19, 7), position: 'BTN', holeCards: ['As', 'Kd'], board: [], net: 190,
   decisions: [{ decisionId: `hand-${handNumber}/decision-1`, step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 }, pot: 30, potBigBlinds: 1.5, matches: true }],
@@ -22,8 +22,8 @@ const now = at(22, 0);
 describe('Find hands in the page address', () => {
   it('is open when the address says find=hands, and a Sitting beside it was opened from Find hands', () => {
     expect(openedSheet(sheetOfSearch({ find: 'hands' }))).toEqual({ kind: 'find' });
-    expect(openedSheet(sheetOfSearch({ find: 'hands', sitting: `${six}:2` }))).toEqual({ kind: 'sitting', sitting: { tableSessionId: six, number: 2 }, fromFind: true });
-    expect(openedSheet(sheetOfSearch({ sitting: `${six}:2` }))).toEqual({ kind: 'sitting', sitting: { tableSessionId: six, number: 2 }, fromFind: false });
+    expect(openedSheet(sheetOfSearch({ find: 'hands', sitting: `${six}:2` }))).toEqual({ kind: 'sitting', sitting: { tableId: six, number: 2 }, fromFind: true });
+    expect(openedSheet(sheetOfSearch({ sitting: `${six}:2` }))).toEqual({ kind: 'sitting', sitting: { tableId: six, number: 2 }, fromFind: false });
     expect(openedSheet(sheetOfSearch({}))).toBeUndefined();
   });
 
@@ -34,17 +34,17 @@ describe('Find hands in the page address', () => {
   it('round-trips Find hands, and a Sitting opened from it, through the mode pages’ route validation', () => {
     const found = modePageSearch({ find: 'hands', tables: 't1', street: 'river', stray: 'x' });
     expect(found).toEqual({ find: 'hands', tables: 't1', street: 'river' });
-    const opened = modePageSearch(withSitting(found, { tableSessionId: nine, number: 3 }, true));
+    const opened = modePageSearch(withSitting(found, { tableId: nine, number: 3 }, true));
     expect(opened).toEqual({ find: 'hands', tables: 't1', street: 'river', sitting: `${nine}:3` });
-    expect(openedSheet(opened)).toEqual({ kind: 'sitting', sitting: { tableSessionId: nine, number: 3 }, fromFind: true });
+    expect(openedSheet(opened)).toEqual({ kind: 'sitting', sitting: { tableId: nine, number: 3 }, fromFind: true });
     // "Found hands" leads back: the Sitting closes, Find hands stays, and the filters with it.
     expect(modePageSearch(withFindHands(opened))).toEqual(found);
   });
 
   it('opening a Sitting from the ledger, or closing the sheet, leaves Find hands behind', () => {
     const found = modePageSearch({ find: 'hands', result: 'won' });
-    expect(modePageSearch(withSitting(found, { tableSessionId: six, number: 1 }))).toEqual({ result: 'won', sitting: `${six}:1` });
-    expect(modePageSearch(withSitting(modePageSearch(withSitting(found, { tableSessionId: six, number: 1 }, true)), undefined))).toEqual({ result: 'won' });
+    expect(modePageSearch(withSitting(found, { tableId: six, number: 1 }))).toEqual({ result: 'won', sitting: `${six}:1` });
+    expect(modePageSearch(withSitting(modePageSearch(withSitting(found, { tableId: six, number: 1 }, true)), undefined))).toEqual({ result: 'won' });
     expect(modePageSearch(withFindHands({ result: 'won', sitting: `${six}:1` }))).toEqual({ result: 'won', find: 'hands' });
   });
 
@@ -54,7 +54,7 @@ describe('Find hands in the page address', () => {
     expect(modePageSearch(withSittingFilter(found, { result: 'lost' }))).toEqual({ find: 'hands', sitting: `${six}:1`, result: 'lost' });
     // Setting a hand filter anywhere is the same address, so the ledger, a Sitting's sheet and Find hands all read it.
     const fromFind = withHandFilter(modePageSearch({ find: 'hands' }), { position: ['BB'] });
-    expect(modePageSearch(withSitting(fromFind, { tableSessionId: six, number: 2 }))).toMatchObject({ position: 'BB', sitting: `${six}:2` });
+    expect(modePageSearch(withSitting(fromFind, { tableId: six, number: 2 }))).toMatchObject({ position: 'BB', sitting: `${six}:2` });
     const fromSheet = withHandFilter(modePageSearch({ sitting: `${six}:2` }), { position: ['BB'] });
     expect(modePageSearch(withFindHands(fromSheet))).toMatchObject({ position: 'BB', find: 'hands' });
     expect(modePageSearch(withSittingFilter(found, {}))).toEqual({ find: 'hands', sitting: `${six}:1` });
@@ -91,12 +91,12 @@ describe('the found Hands, grouped under their Sittings', () => {
   it('heads each group with its table, Sitting number, when and how many of its Hands were found, and opens that Sitting', () => {
     const groups = foundGroups([first], saved, 'practice', now);
     expect(groups.map(group => [group.name, group.sitting, group.ref, group.found])).toEqual([
-      ['6-max Hold’em', 'Session 2', { tableSessionId: six, number: 2 }, '2 of 14 hands'],
-      ['Full ring Hold’em', 'Session 1', { tableSessionId: nine, number: 1 }, '14 hands'],
+      ['6-max Hold’em', 'Session 2', { tableId: six, number: 2 }, '2 of 14 hands'],
+      ['Full ring Hold’em', 'Session 1', { tableId: nine, number: 1 }, '14 hands'],
     ]);
     expect(groups[0]!.played).toBe('Today');
     expect(groups[0]!.rows.map(row => [row.label, row.result, row.noDecision])).toEqual([['Hand 4', '+9.5 BB', undefined], ['Hand 3', '−0.5 BB', 'No decision']]);
-    expect(groups[0]).toMatchObject({ tableSessionId: six, bigBlind: 20 });
+    expect(groups[0]).toMatchObject({ tableId: six, bigBlind: 20 });
   });
 
   it('joins a Sitting the page break split, one group with the Hands of both pages in order', () => {
@@ -110,7 +110,7 @@ describe('the found Hands, grouped under their Sittings', () => {
   });
 
   it('gives a decision its Decision Score once a summary covering it has finished', () => {
-    const groups = foundGroups([first], saved, 'practice', now, undefined, tableSessionId => decisionId => tableSessionId === six && decisionId === 'hand-4/decision-1' ? 0.92 : undefined);
+    const groups = foundGroups([first], saved, 'practice', now, undefined, tableId => decisionId => tableId === six && decisionId === 'hand-4/decision-1' ? 0.92 : undefined);
     expect(groups[0]!.rows[0]!.decisions[0]).toMatchObject({ score: '92' });
     expect(groups[1]!.rows[0]!.decisions[0]).not.toHaveProperty('score');
   });

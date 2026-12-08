@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTable, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
 import { completedLabel, handOnTable, handRows, historyGroups, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows } from '../src/table-history.js';
 import { clockTime, playedLabel } from '../src/sittings-ledger.js';
 import { summaryFigures } from '../src/summary-figures.js';
@@ -151,7 +151,7 @@ describe('previous and next Hand', () => {
 });
 
 describe('why a viewer of Table History cannot play there', () => {
-  const list = { tableSessionId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [], sittings: [] };
+  const list = { tableId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [], sittings: [] };
   it('says nothing to a Participant still at the table', () => {
     expect(historyStanding(list)).toBeUndefined();
   });
@@ -170,15 +170,15 @@ describe('a Hand’s completion time', () => {
 });
 
 const now = 1_000_000;
-function table(change: { window?: TableSchedule['actionWindow']; seat?: number | null } = {}): ObservableTableSession {
+function table(change: { window?: TableSchedule['actionWindow']; seat?: number | null } = {}): ObservableTable {
   const seat = change.seat === undefined ? 2 : change.seat;
   return {
-    tableSessionId: 't1', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'sam',
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't1', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'sam',
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: change.window ?? null }, serverTime: now, pendingChanges: [], bindings: [],
     view: { configuration: defaultConfiguration, history: [], state: { status: 'active-hand', handId: 'hand-2', decisionId: 'hand-2/decision-1', buttonSeat: 1, board: [], pots: [], actorId: 'you', legalActions: [],
       participants: [{ participantId: 'you', seat, stack: 1000, sittingOut: false }] } },
-  } as unknown as ObservableTableSession;
+  } as unknown as ObservableTable;
 }
 const window = (deadlineAt?: number): TableSchedule['actionWindow'] => ({ participantId: 'you', decisionId: 'hand-2/decision-1', opensAt: now - 1000, ...(deadlineAt !== undefined ? { deadlineAt } : {}) });
 
@@ -199,7 +199,7 @@ describe('the "Your turn — return" bar', () => {
 });
 
 describe('a table’s Score Summary figures', () => {
-  const base = { ok: true, tableSessionId: 't', requestId: 'r', attemptId: 'a', capturedPokerRevision: 1, decisionIds: [], referenceStrategy: baselinePlayingStrategy, scope: 'table-session', progress: { succeeded: 0, total: 0 } } as const;
+  const base = { ok: true, tableId: 't', requestId: 'r', attemptId: 'a', capturedPokerRevision: 1, decisionIds: [], referenceStrategy: baselinePlayingStrategy, scope: 'table', progress: { succeeded: 0, total: 0 } } as const;
   it('gives both means out of 100 only once complete, and never a partial mean', () => {
     expect(summaryFigures({ ...base, progress: { succeeded: 4, total: 4 }, decisionCount: 4, status: 'complete', averages: { decisionScore: 0.325, actionRankScore: 0.375 } })).toEqual({ decisionScore: '32.5', actionRankScore: '37.5', count: '4 decisions', state: undefined });
     expect(summaryFigures({ ...base, progress: { succeeded: 0, total: 1 }, decisionCount: 1, status: 'pending' })).toEqual({ decisionScore: '—', actionRankScore: '—', count: '1 decision', state: 'Analyzing 0 / 1', fraction: 0 });

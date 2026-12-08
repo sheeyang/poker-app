@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type ReplayStep, type TableHandReplay } from '@poker/contracts';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableTable, type ReplayStep, type TableHandReplay } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { announcedCountdown, connectLive } from './fixtures/online.js';
 import { presentedFor } from './fixtures/phases.js';
@@ -18,7 +18,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controller: TableSessionControllerCommands;
+let controller: TableControllerCommands;
 async function start() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controller = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -36,16 +36,16 @@ const get = (path: string, cookie: string) => fetch(base + path, { headers: { co
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 type Table = { id: string; owner: string; player: string; bot: string };
 async function create(cookie: string, contents: object): Promise<Table> {
-  const response = await post('/api/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }], ...contents });
+  const response = await post('/api/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }], ...contents });
   expect(response.status).toBe(201);
   const created = await response.json();
-  return { id: created.tableSessionId, owner: cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
+  return { id: created.tableId, owner: cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
 }
-const read = async (t: Table, cookie = t.owner): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, cookie)).json();
-const replayOf = (t: Table, handId: string, cookie = t.owner) => get('/api/table-sessions/' + t.id + '/history/' + handId, cookie);
+const read = async (t: Table, cookie = t.owner): Promise<ObservableTable> => (await get('/api/tables/' + t.id, cookie)).json();
+const replayOf = (t: Table, handId: string, cookie = t.owner) => get('/api/tables/' + t.id + '/history/' + handId, cookie);
 const replayed = async (t: Table, handId = 'hand-1', cookie = t.owner): Promise<TableHandReplay> => { const response = await replayOf(t, handId, cookie); expect(response.status).toBe(200); return response.json(); };
 async function command(t: Table, cookie: string, kind: string, contents: object = {}) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t, cookie)).pokerRevision, ...contents });
+  const response = await post('/api/tables/' + t.id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t, cookie)).pokerRevision, ...contents });
   expect(response.status).toBe(200);
 }
 const playerAct = async (t: Table, action: ConcreteAction) => { clock.settle(); await command(t, t.owner, 'act', { participantId: t.player, action }); };
@@ -68,7 +68,7 @@ test('a Participant reads a completed Hand\'s Replay Steps, their own decisions 
   await playerAct(t, { type: 'call' }); await botAct(t, { type: 'check' });
   for (let street = 0; street < 3; street++) { await botAct(t, { type: 'check' }); await playerAct(t, { type: 'check' }); }
   const replay = await replayed(t);
-  expect(replay).toMatchObject({ tableSessionId: t.id, mode: 'practice', viewerParticipantId: t.player, handId: 'hand-1', hand: { handId: 'hand-1', handNumber: 1, viewerDealtIn: true, dealtIn: [{ participantId: t.player, name: 'Ann' }, { participantId: t.bot, name: 'Rex' }] }, configuration: { seatCount: 6, smallBlind: 10, bigBlind: 20 } });
+  expect(replay).toMatchObject({ tableId: t.id, mode: 'practice', viewerParticipantId: t.player, handId: 'hand-1', hand: { handId: 'hand-1', handNumber: 1, viewerDealtIn: true, dealtIn: [{ participantId: t.player, name: 'Ann' }, { participantId: t.bot, name: 'Rex' }] }, configuration: { seatCount: 6, smallBlind: 10, bigBlind: 20 } });
   expect(replay.participants).toEqual([{ participantId: t.player, name: 'Ann', bot: false }, { participantId: t.bot, name: 'Rex', bot: true }]);
   expect(outline(replay.steps)).toEqual([
     ['decision', 'preflop', t.player], ['decision', 'preflop', t.bot],
@@ -142,7 +142,7 @@ test('every Participant reads the same steps of an Online Table\'s Hand, a late 
   expect((await read(t)).view.state.actorId).toBe(t.bot);
   await botAct(t, { type: 'fold' });
   const ben = await guest('Ben');
-  const joined = await (await post('/api/table-sessions/' + t.id + '/join-table', ben, { requestId: randomUUID() })).json();
+  const joined = await (await post('/api/tables/' + t.id + '/join-table', ben, { requestId: randomUUID() })).json();
   const owners = await replayed(t), late = await replayed(t, 'hand-1', ben);
   expect(owners).toMatchObject({ mode: 'online', viewerParticipantId: t.player, hand: { handNumber: 1, viewerDealtIn: true } });
   expect(outline(owners.steps)).toEqual([['decision', 'preflop', t.bot], ['result', 'preflop', null]]);
@@ -153,7 +153,7 @@ test('every Participant reads the same steps of an Online Table\'s Hand, a late 
   expect(late.steps.some(step => step.viewerDecisionId)).toBe(false);
   // A User who never joined learns nothing, not even that the table exists.
   const cy = await guest('Cy');
-  for (const response of [await replayOf(t, 'hand-1', cy), await get('/api/table-sessions/' + randomUUID() + '/history/hand-1', cy)]) {
+  for (const response of [await replayOf(t, 'hand-1', cy), await get('/api/tables/' + randomUUID() + '/history/hand-1', cy)]) {
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ ok: false, rejection: { code: 'not-found' } });
   }
@@ -166,7 +166,7 @@ test('every Participant reads the same steps of an Online Table\'s Hand, a late 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ ok: false, rejection: { code: 'hand-not-found' } });
   }
-  expect((await get('/api/table-sessions/' + t.id + '/history/hand-1', '')).status).toBe(401);
+  expect((await get('/api/tables/' + t.id + '/history/hand-1', '')).status).toBe(401);
 });
 
 test('every Replay Step\'s actor, and everyone whose decision a step records, is among the replay\'s named participants, a Bot removed since included', async () => {

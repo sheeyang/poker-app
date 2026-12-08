@@ -1,9 +1,9 @@
-import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableSessionId } from './index.js';
+import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, Position, Stakes, StrategyDescriptor, Street, TableMode, TableId } from './index.js';
 import { decisionActionTypes, decisionStreets, positions, type HistoryFilter, type HistoryScoreSummary, type HistorySummaryProgress } from './history-filter.js';
 
 /**
  * Sittings (ADR-0042): a User's history on the Practice and Online pages, grouped by when and where they played. A
- * Sitting is their continuous run of completed Hands they were dealt into at one Table Session, split wherever
+ * Sitting is their continuous run of completed Hands they were dealt into at one table, split wherever
  * `sittingGapMs` or more passes between consecutive Hands. Leaving and rejoining does not split it; only the gap does.
  * The server works them out, so the browser never reads every Table History to group them.
  */
@@ -13,7 +13,7 @@ export const sittingGapMs = 30 * 60_000;
 
 /** One Sitting, as the ledger lists it. */
 export interface Sitting {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly mode: TableMode;
   readonly seatCount: number;
   readonly stakes: Stakes;
@@ -39,7 +39,7 @@ export interface Sitting {
 /**
  * `GET /api/sittings?mode=…`, optionally with the Sitting filters in the History filter's flat encoding
  * (`historyFilterParams`): `tables`, `windowFrom`/`windowTo` and `result`. They choose which Sittings are listed, before
- * paging; `total` and `hands` follow them, and `tableSessionIds` does not, so the Table filter always offers every table.
+ * paging; `total` and `hands` follow them, and `tableIds` does not, so the Table filter always offers every table.
  * The hand filters, in the same encoding (`street`, `position`, `action`, `potMin`/`potMax`, and the score ranges
  * `decisionScoreMin`/`decisionScoreMax` and `actionRankScoreMin`/`actionRankScoreMax`, once their `scoreAnalysis` is
  * complete), list no fewer Sittings:
@@ -59,7 +59,7 @@ export interface Sittings {
   readonly offset: number;
   readonly sittings: readonly Sitting[];
   /** Every table of the mode with at least one Sitting, whatever the page and the filters: the others have no Hands yet. */
-  readonly tableSessionIds: readonly TableSessionId[];
+  readonly tableIds: readonly TableId[];
   /**
    * Only with a score range: how far the analysis of the listed Sittings' decisions the other filters admit has got.
    * Until it is `complete` the counts follow the other filters alone.
@@ -106,7 +106,7 @@ export interface SittingHand {
 }
 
 /**
- * `GET /api/table-sessions/{id}/sittings/{number}/hands`, optionally with the hand filters in the History filter's flat
+ * `GET /api/tables/{id}/sittings/{number}/hands`, optionally with the hand filters in the History filter's flat
  * encoding (`street`, `position`, `action`, `potMin`/`potMax`, and the score ranges once their `scoreAnalysis` is
  * complete; the Sitting filters and mode are ignored), lists the Hands
  * they admit (`HandFilter`): a page (`limit`, 1–50, default `sittingHandsPageSize`; `offset`)
@@ -205,14 +205,14 @@ export interface SittingsSummaryRequest {
 }
 /** One decision a finished summary covers, with its scores under the summary's Strategy: the sheet shows it beside the decision. */
 export interface SummarizedDecision {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly decisionId: DecisionId;
   readonly decisionScore: number;
   readonly actionRankScore: number;
 }
 /**
  * A transient Sittings summary request, under the ordinary rules: the whole set's
- * summary and, with a breakdown, one per bucket the set has (a table's value is its Table Session ID). Each analysis it
+ * summary and, with a breakdown, one per bucket the set has (a table's value is its table ID). Each analysis it
  * needs runs as `history-analysis`; its count and its notices (resource `sittings-summary`) travel on the user channel.
  * `GET /api/sittings/summaries/{requestId}` reads it again and `POST …/retry` retries its failed analyses. Once the
  * whole set's summary is complete, `decisions` lists every decision it covers, with its scores.

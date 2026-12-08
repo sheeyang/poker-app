@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { FoundHands } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { practiceScripts } from './fixtures/practice-scripts.js';
 
@@ -16,7 +16,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controller: TableSessionControllerCommands;
+let controller: TableControllerCommands;
 beforeAll(async () => {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controller = commands; } });
@@ -35,7 +35,7 @@ async function foundOk(cookie: string, query: Record<string, string> = {}): Prom
   return response.json();
 }
 /** Each group as "<table>#<Sitting number>: <Hand numbers>", where `names` gives each table its letter. */
-const outline = (found: FoundHands, names: Record<string, string>) => found.groups.map(group => `${names[group.sitting.tableSessionId]}#${group.sitting.number}: ${group.hands.map(hand => hand.handNumber).join(',')}`);
+const outline = (found: FoundHands, names: Record<string, string>) => found.groups.map(group => `${names[group.sitting.tableId]}#${group.sitting.number}: ${group.hands.map(hand => hand.handNumber).join(',')}`);
 
 /**
  * Ann's practice tables, three Sittings in all: A's Sitting 1 (a three-bet pot, Hand 1, and a walk, Hand 2), then B's

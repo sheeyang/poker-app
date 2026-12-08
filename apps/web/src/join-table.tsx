@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, RequestFailure } from '@poker/client';
-import { onlineTableCapacity, type JoinLinkPreview, type ObservableTableSession, type OpenJoinLinkPreview } from '@poker/contracts';
+import { onlineTableCapacity, type JoinLinkPreview, type ObservableTable, type OpenJoinLinkPreview } from '@poker/contracts';
 import { Dialog } from './dialog.js';
 import { Icon } from './icons.js';
 import { FeltPreview, type SeatMark } from './felt.js';
@@ -22,7 +22,7 @@ import { PasswordField } from './password-input.js';
  * name, as one step. A wrong password keeps everything typed, explains itself under the password, and lets the User
  * try again. The password lives only in this form's memory.
  */
-export function JoinTable({ tableSessionId, preview, joined }: { tableSessionId: string; preview: JoinLinkPreview; joined: () => void }) {
+export function JoinTable({ tableId, preview, joined }: { tableId: string; preview: JoinLinkPreview; joined: () => void }) {
   const queryClient = useQueryClient();
   const { identity } = useShell();
   usePageTitle({ page: 'join', ownerName: preview.ownerName });
@@ -43,13 +43,13 @@ export function JoinTable({ tableSessionId, preview, joined }: { tableSessionId:
         const saved = await api.setDisplayName(value.trim());
         queryClient.setQueryData(['identity'], { ok: true, displayName: saved.displayName });
       }
-      return api.joinTable(tableSessionId, joinRequest(crypto.randomUUID(), { passwordRequired: locked, tablePassword }));
+      return api.joinTable(tableId, joinRequest(crypto.randomUUID(), { passwordRequired: locked, tablePassword }));
     },
     onSuccess: joined,
     onError: error => {
       if (!(error instanceof RequestFailure)) return;
       // The owner set a password since this link was opened, or the table closed: ask the link again, which shows the form or that it closed.
-      if ((error.code === 'table-password-required' && !locked) || error.code === 'table-closed') void queryClient.invalidateQueries({ queryKey: ['join-preview', tableSessionId] });
+      if ((error.code === 'table-password-required' && !locked) || error.code === 'table-closed') void queryClient.invalidateQueries({ queryKey: ['join-preview', tableId] });
       // Ready to retype: the wrong password is selected, the name is untouched.
       if (error.code === 'wrong-table-password') requestAnimationFrame(() => { passwordField.current?.focus(); passwordField.current?.select(); });
     },
@@ -59,7 +59,7 @@ export function JoinTable({ tableSessionId, preview, joined }: { tableSessionId:
   const fieldProblem = (field: JoinProblemField) => problem?.field === field ? problem.message : undefined;
   const nameProblem = fieldProblem('displayName'), passwordProblem = fieldProblem('tablePassword'), formProblem = fieldProblem('form');
   const edited = () => { if (join.error) join.reset(); };
-  const address = joinLink(window.location.host, tableSessionId);
+  const address = joinLink(window.location.host, tableId);
   return <main id="main-table" className="join-page">
     <div className="join-card">
       <section className="join-table" aria-labelledby="join-title">
@@ -136,8 +136,8 @@ export function JoinTableSkeleton() {
  * The table's Join Link, for any Participant to pass on: its own address, with a manual fallback where the
  * clipboard is unavailable.
  */
-export function JoinLinkDialog({ table, close }: { table: ObservableTableSession; close: () => void }) {
-  const link = joinLink(window.location.origin, table.tableSessionId);
+export function JoinLinkDialog({ table, close }: { table: ObservableTable; close: () => void }) {
+  const link = joinLink(window.location.origin, table.tableId);
   const field = useRef<HTMLInputElement>(null);
   const [copy, setCopy] = useState<'idle' | 'copied' | 'manual'>('idle');
   async function copyLink() {

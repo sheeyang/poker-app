@@ -16,7 +16,7 @@ export interface ScoreGated {
    * The scores to pass to Research's Sitting reads (`tableSittings`, `sittingHands`, `admittedHand`) at a table: given
    * only once every analysis has succeeded, so until then the score ranges are ignored and the other filters apply alone.
    */
-  scoresAt(tableSessionId: string): DecisionScores | undefined;
+  scoresAt(tableId: string): DecisionScores | undefined;
 }
 /** What a read reports of its gate: the score analysis its range waits on, when it has one. */
 export const scoreAnalysisOf = (gated: ScoreGated): { readonly scoreAnalysis?: SittingsScoreAnalysis } => gated.scoreAnalysis ? { scoreAnalysis: gated.scoreAnalysis } : {};
@@ -47,7 +47,7 @@ export function createScoreGate({ scoreRequests, trainerConfigurations }: { read
         }
       }
       const { state, scores } = scoreRequests.gate({ userId, referenceStrategy, members });
-      return { scoreAnalysis: state, scoresAt: tableSessionId => scores && (decisionId => scores(tableSessionId, decisionId)) };
+      return { scoreAnalysis: state, scoresAt: tableId => scores && (decisionId => scores(tableId, decisionId)) };
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, ObservableCashGameState, ObservableGameConfiguration, ParticipantId, Street, TableMode, TableSessionId } from './index.js';
+import type { Card, ChipAmount, ConcreteAction, DecisionId, HandId, ObservableCashGameState, ObservableGameConfiguration, ParticipantId, Street, TableMode, TableId } from './index.js';
 import type { Position } from './history-filter.js';
 import type { DealInputs, PayoutInputs, ShowdownInputs, StreetInputs } from './presentation.js';
 
@@ -41,7 +41,7 @@ export interface TableHistoryDecision {
   readonly street: Street;
   readonly action: ConcreteAction;
 }
-/** One completed Hand of a Table Session, as the reading Participant may see it (ADR-0040). */
+/** One completed Hand of a table, as the reading Participant may see it (ADR-0040). */
 export interface TableHistoryHand extends TableHistoryHandHead, TableHistoryOutcome {
   /** Everyone dealt into the Hand, in seat order, with the hole cards the viewer may see. */
   readonly dealtIn: readonly TableHistoryParticipant[];
@@ -71,12 +71,12 @@ export interface TableHistorySitting {
   readonly net: ChipAmount;
 }
 /**
- * The Table History list: every completed Hand of the Table Session, oldest first. Anyone who has ever been a
+ * The Table History list: every completed Hand of the table, oldest first. Anyone who has ever been a
  * Participant at the table reads it (ADR-0041), so it names the table itself: a former Participant cannot read the
  * live table view.
  */
 export interface TableHistory {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly viewerParticipantId: ParticipantId;
   readonly mode: TableMode;
   readonly seatCount: number;
@@ -146,7 +146,7 @@ export interface TableReplayStep extends ReplayStep {
  */
 export interface TableHandReplay extends Omit<ObservableHandReplay, 'steps'> {
   readonly steps: readonly TableReplayStep[];
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly mode: TableMode;
   readonly viewerParticipantId: ParticipantId;
   /** The Hand as the Table History list shows it, before its outcome: its number, completion time and who was dealt in. */

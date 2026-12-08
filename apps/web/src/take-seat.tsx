@@ -1,16 +1,16 @@
 import { useId, useState } from 'react';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { CommandFeedback } from './controls.js';
 import { Dialog } from './dialog.js';
 import { seatActions } from './participant-actions.js';
 import { useCommandDialog } from './command-dialog.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 import { chips } from './table-model.js';
 
 const bigBlinds = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 
 /** The clicked Seat is retained. A concurrently occupied Seat never silently changes the player's choice. */
-export function TakeSeatDialog({ table, seat, participantId = table.viewerParticipantId, command, handOpen, close, chooseAgain }: { table: ObservableTableSession; seat: number; participantId?: string; command: Command; handOpen: boolean; close: () => void; chooseAgain: () => void }) {
+export function TakeSeatDialog({ table, seat, participantId = table.viewerParticipantId, command, handOpen, close, chooseAgain }: { table: ObservableTable; seat: number; participantId?: string; command: Command; handOpen: boolean; close: () => void; chooseAgain: () => void }) {
   const { minimumBuyIn, maximumBuyIn, defaultBuyIn, bigBlind } = table.view.configuration;
   const [buyIn, setBuyIn] = useState(String(defaultBuyIn));
   const hint = useId(), submit = useCommandDialog(command, close);
@@ -25,7 +25,7 @@ export function TakeSeatDialog({ table, seat, participantId = table.viewerPartic
     <div className="dialog-stack"><CommandFeedback command={command} />
       <form className="seat-form" onSubmit={event => {
         event.preventDefault();
-        if (valid && allowed && !busy) submit({ tableId: table.tableSessionId, kind: 'seat', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId, seat, buyIn: amount } });
+        if (valid && allowed && !busy) submit({ tableId: table.tableId, kind: 'seat', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId, seat, buyIn: amount } });
       }}>
         {occupied && <p className="notice-error" role="status">Seat {seat} was just taken. Choose another open seat.</p>}
         {!allowed && !occupied && <p className="muted">{handOpen && table.mode === 'practice' ? 'Available between hands.' : 'This participant can no longer take this seat.'}</p>}

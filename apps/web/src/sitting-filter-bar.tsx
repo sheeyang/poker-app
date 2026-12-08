@@ -3,7 +3,7 @@ import { Icon } from './icons.js';
 import { countLine, filterLabels, playedDay, sittingFilterSize, toggledTable, withPlayedDay, withResult, type SittingFilter } from './sitting-filters.js';
 
 /** A table the Table filter offers: one with at least one Sitting. */
-export interface TableChoice { readonly tableSessionId: string; readonly label: string }
+export interface TableChoice { readonly tableId: string; readonly label: string }
 
 /** A filter's button and the menu it opens: closed by Escape (returning to its button) or by pressing outside it. Shared by the hand filters. */
 export function Popover({ label, active, children }: { label: string; active: boolean; children: ReactNode }) {
@@ -35,7 +35,7 @@ export function SittingFilterBar({ filter, onChange, tables, total, hands, match
   filter: SittingFilter; onChange: (filter: SittingFilter) => void; tables: readonly TableChoice[]; total: number; hands: number; matchingHands?: number; handChip?: ReactNode; trailing?: ReactNode;
 }) {
   const size = sittingFilterSize(filter), filtered = size > 0;
-  const labels = filterLabels(filter, id => tables.find(table => table.tableSessionId === id)?.label ?? 'Table · 1');
+  const labels = filterLabels(filter, id => tables.find(table => table.tableId === id)?.label ?? 'Table · 1');
   const count = countLine({ total, hands, ...(matchingHands !== undefined ? { matchingHands } : {}) }, filtered);
   const [first, ...rest] = count.text.split(' · ');
 
@@ -43,7 +43,7 @@ export function SittingFilterBar({ filter, onChange, tables, total, hands, match
     <div className="sitting-filters" role="group" aria-label="Filter Sessions">
       <Popover label={labels.table} active={!!filter.tables?.length}>
         {tables.length === 0 ? <p className="sitting-pop-note">No tables with Sessions yet.</p>
-          : <ul className="sitting-checks">{tables.map(table => <li key={table.tableSessionId}><label className="sitting-check"><input type="checkbox" checked={!!filter.tables?.includes(table.tableSessionId)} onChange={() => onChange(toggledTable(filter, table.tableSessionId))} /><span>{table.label}</span></label></li>)}</ul>}
+          : <ul className="sitting-checks">{tables.map(table => <li key={table.tableId}><label className="sitting-check"><input type="checkbox" checked={!!filter.tables?.includes(table.tableId)} onChange={() => onChange(toggledTable(filter, table.tableId))} /><span>{table.label}</span></label></li>)}</ul>}
       </Popover>
       <Popover label={labels.played} active={!!filter.window}>
         <fieldset className="sitting-group sitting-more">

@@ -23,7 +23,7 @@ function BucketRow({ label, summary }: { label: string; summary: HistoryScoreSum
   </tr>;
 }
 
-interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableSessionId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SittingsSummary | undefined) => void }
+interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SittingsSummary | undefined) => void }
 /**
  * One Strategy's Score Summary of the set: its means, "Analyzing n / total" while its analyses run (its count following
  * the user channel), its own Error and Retry, and its breakdown. The Reference Strategy's column tells the page its
@@ -68,7 +68,7 @@ function SummaryColumn({ mode, scope, filter, breakdown, strategy, reference, id
  */
 export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared, tableName, onBreakdown, onCompare, onClose, onReference }: {
   mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; compared: readonly StrategyDescriptor[];
-  tableName: (tableSessionId: string) => string | undefined;
+  tableName: (tableId: string) => string | undefined;
   onBreakdown: (next: SittingBreakdown | undefined) => void; onCompare: (next: readonly StrategyDescriptor[]) => void; onClose: () => void;
   onReference?: (summary: SittingsSummary | undefined) => void;
 }) {

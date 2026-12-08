@@ -1,6 +1,6 @@
 import { isSupportedStrategy } from '@poker/strategies';
 import { tablePasswordProblem } from './table-password.js';
-import { actionTimeLimits, defaultConfiguration, type ApplicationRejection, type CreateTableSessionRequest } from '@poker/contracts';
+import { actionTimeLimits, defaultConfiguration, type ApplicationRejection, type CreateTableRequest } from '@poker/contracts';
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 /** The key by which two Participant names at one table are the same name, ignoring case. */
 export const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
@@ -38,7 +38,7 @@ export function validateTableOptionChanges(value: unknown): ApplicationRejection
   if (value.actionTimeLimitSeconds !== undefined && !(actionTimeLimits as readonly unknown[]).includes(value.actionTimeLimitSeconds)) return reject('actionTimeLimitSeconds', 'Choose an Action Time Limit of 15, 30 or 60 seconds.');
   for (const name of ['allowLiveAnalysis', 'allowSeatChanges'] as const) if (value[name] !== undefined && typeof value[name] !== 'boolean') return reject(name, 'Choose on or off.');
 }
-export function validateCreationRequest(request: CreateTableSessionRequest, supportsStrategy: (descriptor: unknown) => boolean = isSupportedStrategy): ApplicationRejection | undefined {
+export function validateCreationRequest(request: CreateTableRequest, supportsStrategy: (descriptor: unknown) => boolean = isSupportedStrategy): ApplicationRejection | undefined {
   const reject = (field: string, message: string): ApplicationRejection => ({ ok: false, rejection: { code: 'invalid-creation-settings', field, message } });
   for (const key of Object.keys(request)) {
     if (!['requestId', 'mode', 'configuration', 'options', 'bots', 'tablePassword'].includes(key)) return reject(key, 'Creation accepts only a mode, observable configuration, table options, Bot controller intentions and a Table Password.');

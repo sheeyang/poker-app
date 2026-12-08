@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { ObservableHistoryEntry } from '@poker/contracts';
 import { CashGame } from '../src/index.js';
 
-// Observable Session History covers the whole Table Session (ADR-0040): every Participant sees the same public history
+// Observable Hand History covers the whole table (ADR-0040): every Participant sees the same public history
 // of every Hand, whenever they joined, plus their own hole cards in the Hands they were dealt.
 const configuration = { seatCount: 6, smallBlind: 10, bigBlind: 20, ante: 0, minimumBuyIn: 100, defaultBuyIn: 1000, maximumBuyIn: 2000, allowSeatChanges: true, seed: 'session-history-fixture' };
 function game() {

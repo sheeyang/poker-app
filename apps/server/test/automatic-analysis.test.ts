@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'vitest';
 import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Client, Pool } from 'pg';
-import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTableSession, type StrategyDescriptor, type TrainerConfiguration } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTable, type StrategyDescriptor, type TrainerConfiguration } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer, type ServerOptions } from '../src/server.js';
 import { InstantClock } from './fixtures/clock.js';
@@ -52,18 +52,18 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   const post = (cookie: string, path: string, body: unknown) => fetch(base + '/api' + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   async function table() {
     const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-    const response = await post(cookie, '/table-sessions', { requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
+    const response = await post(cookie, '/tables', { requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
     expect(response.status).toBe(201); const created = await response.json();
-    return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
   }
   type Table = Awaited<ReturnType<typeof table>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json();
-  const submit = (t: Table, kind: string, body: unknown) => post(t.cookie, '/table-sessions/' + t.id + '/' + kind, body);
+  const read = async (t: Table): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json();
+  const submit = (t: Table, kind: string, body: unknown) => post(t.cookie, '/tables/' + t.id + '/' + kind, body);
   const configure = (t: Table, trainerConfiguration: TrainerConfiguration) => fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration }) });
   async function command(t: Table, kind: string, body: object = {}) { const before = await read(t); const response = await submit(t, kind, { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, ...body }); expect(response.status).toBe(200); return response.json(); }
   async function decision() { const t = await table(); await command(t, 'seat-participant', { participantId: t.player, seat: 1 }); await command(t, 'seat-participant', { participantId: t.bot, seat: 2 }); await command(t, 'start-hand'); return t; }
   const request = async (t: Table, decisionId = 'hand-1/decision-1'): Promise<DecisionAnalysis> => (await submit(t, 'analysis', { decisionId })).json();
-  const result = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await fetch(base + '/api/table-sessions/' + t.id + '/analysis/' + requestId, { headers: { cookie: t.cookie } })).json();
+  const result = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await fetch(base + '/api/tables/' + t.id + '/analysis/' + requestId, { headers: { cookie: t.cookie } })).json();
   async function stop() { const closing = server.close(); await expect.poll(() => [...held].every(evaluation => evaluation.signal?.aborted)).toBe(true); for (const evaluation of held) evaluation.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await closing; }
   return { table, decision, read, submit, configure, command, request, result, evaluations, schema,
     hold(requestId: string) { heldId = requestId; },
@@ -82,7 +82,7 @@ test('accepted player play starts analysis with Live Analysis off and no browser
     expect((await f.configure(t, { ...before.trainerConfiguration, liveAnalysis: false })).status).toBe(200);
     expect(f.evaluations).toHaveLength(0);
     await f.command(t, 'act', { participantId: t.player, action: { type: 'fold' } });
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { status: 'completed-hand' } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { status: 'completed-hand' } } });
     await expect.poll(() => f.evaluations.length).toBe(1);
     const pending = await f.request(t);
     expect(pending).toMatchObject({ status: 'pending', scoredDecision: { acceptedAction: { type: 'fold' }, scoringMethodVersion: 'v1' } });
@@ -109,7 +109,7 @@ test('live recovery starts one accepted analysis after proving COMMIT without a 
     f.evaluations[0]!.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] });
     await expect.poll(async () => (await f.result(t, automatic.requestId)).status).toBe('complete');
     expect((await f.configure(t, { referenceStrategy: highestProbabilityPlayingStrategy, liveAnalysis: false })).status).toBe(200);
-    expect(await (await f.submit(t, 'act', body)).json()).toMatchObject({ ok: true, pokerRevision: 4, sessionRevision: 4 });
+    expect(await (await f.submit(t, 'act', body)).json()).toMatchObject({ ok: true, pokerRevision: 4, tableRevision: 4 });
     expect(f.evaluations).toHaveLength(1);
     expect(await f.result(t, automatic.requestId)).toMatchObject({ referenceStrategy: defaultPlayingStrategy, status: 'complete' });
   } finally { await f.close(); }
@@ -149,7 +149,7 @@ test('held or failed automatic analysis leaves accepted player play and admitted
     f.evaluations[1]!.result.resolve({ choices: [{ action: { type: 'call' }, probability: .2 }] });
     await expect.poll(async () => (await f.result(t, pending.requestId)).status).toBe('error');
     expect(await f.result(t, pending.requestId)).toMatchObject({ scoredDecision: { acceptedAction: { type: 'call' } }, error: { code: 'invalid-policy' } });
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, sessionRevision: 5, view: { state: { status: 'completed-hand' } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 5, tableRevision: 5, view: { state: { status: 'completed-hand' } } });
   } finally { await f.close(); }
 });
 
@@ -163,7 +163,7 @@ test('no automatic target exists before durable commit or for rejected submissio
     expect((await f.submit(t, 'act', { requestId: 'stale', expectedPokerRevision: 2, participantId: t.player, action: { type: 'fold' } })).status).toBe(409);
     const body = { requestId: 'held-player', expectedPokerRevision: 3, participantId: t.player, action: { type: 'fold' } };
     const response = f.submit(t, 'act', body); await entered.promise;
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 3, sessionRevision: 3 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 3, tableRevision: 3 });
     expect(f.evaluations).toHaveLength(0);
     release.resolve(); expect((await response).status).toBe(200);
     await expect.poll(() => f.evaluations.length).toBe(1);
@@ -180,7 +180,7 @@ test('confirmed noncommit discards the unaccepted target and permits analysis on
     f.hold(body.requestId); expect((await f.submit(t, 'act', body)).status).toBe(503);
     await f.resolve('ROLLBACK');
     expect(await (await f.submit(t, 'act', body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 3, sessionRevision: 3 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 3, tableRevision: 3 });
     expect(f.evaluations).toHaveLength(0);
     expect((await f.submit(t, 'act', { ...body, requestId: 'new-player-attempt' })).status).toBe(200);
     await expect.poll(() => f.evaluations.length).toBe(1);
@@ -195,7 +195,7 @@ test('restart restores an uncertain accepted action without creating a durable a
     f.hold(body.requestId); expect((await f.submit(t, 'act', body)).status).toBe(503);
     await f.restart(); await f.resolve('COMMIT');
     await expect.poll(async () => (await f.read(t)).runtimeStatus?.phase).toBe('idle');
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4 });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4 });
     expect(f.evaluations).toHaveLength(0);
     expect((await f.submit(t, 'act', body)).status).toBe(200);
     expect(f.evaluations).toHaveLength(0);
@@ -213,7 +213,7 @@ test('automatic capacity failure is readable rather than phantom pending and can
     const failure = await f.request(t);
     expect(failure).toMatchObject({ status: 'error', scoredDecision: { acceptedAction: { type: 'fold' } }, error: { code: 'capacity' } });
     expect(await f.result(t, failure.requestId)).toEqual(failure);
-    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, view: { state: { status: 'completed-hand' } } });
+    expect(await f.read(t)).toMatchObject({ pokerRevision: 4, tableRevision: 4, view: { state: { status: 'completed-hand' } } });
     expect(f.evaluations).toHaveLength(1);
   } finally { await f.close(); }
 });

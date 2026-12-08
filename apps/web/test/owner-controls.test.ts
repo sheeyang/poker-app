@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTable } from '@poker/contracts';
 import { botControls, hasDeparted, nextBotName, openSeats, optionChanges, optionControls, presentBindings, tablePasswordControl } from '../src/owner-controls.js';
 import { canRemove } from '../src/removal.js';
 
 const strategy = defaultTrainerConfiguration.referenceStrategy;
-function table(viewer: 'ann' | 'ben', extra: Partial<ObservableTableSession> = {}, mode: 'online' | 'practice' = 'online'): ObservableTableSession {
+function table(viewer: 'ann' | 'ben', extra: Partial<ObservableTable> = {}, mode: 'online' | 'practice' = 'online'): ObservableTable {
   return {
-    tableSessionId: 't', mode, options: { actionTimeLimitSeconds: mode === 'online' ? 30 : null, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: 'ann',
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't', mode, options: { actionTimeLimitSeconds: mode === 'online' ? 30 : null, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: 'ann',
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: null }, serverTime: 0, pendingChanges: [],
     bindings: [{ participantId: 'ann', name: 'Ann', controller: { kind: 'player' } }, { participantId: 'ben', name: 'Ben', controller: { kind: 'player' } },
       { participantId: 'rex', name: 'Bot 1', controller: { kind: 'bot', playingStrategy: strategy } }, { participantId: 'sol', name: 'Sol', controller: { kind: 'bot', playingStrategy: strategy } }],
@@ -78,7 +78,7 @@ describe('adding a Bot', () => {
 });
 
 describe('what the owner can ask of a Bot', () => {
-  const seatedRex = (handOpen: boolean, extra: Partial<ObservableTableSession> = {}) => botControls(table('ann', extra), 'rex', handOpen);
+  const seatedRex = (handOpen: boolean, extra: Partial<ObservableTable> = {}) => botControls(table('ann', extra), 'rex', handOpen);
   it('is immediate between Hands', () => {
     expect(seatedRex(false)).toEqual({ sitOut: 'now', resume: 'unavailable', topUp: 'now', standUp: 'now', remove: 'now' });
   });

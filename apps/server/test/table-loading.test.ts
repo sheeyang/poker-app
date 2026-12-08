@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ObservableTableSession, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ObservableTable, type ServerLiveMessage } from '@poker/contracts';
 import { createStrategy } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { presentedFor } from './fixtures/phases.js';
@@ -18,7 +18,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 /** While set, every Reference Strategy evaluation waits for it: analysis results arrive when a test releases them. */
 let analysisGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let evaluationsStarted = 0;
@@ -52,16 +52,16 @@ type Table = { id: string; cookie: string; player: string; bot: string };
 /** A heads-up Practice Table against one Bot. Creating it does not load it. */
 async function practiceTable(actionTimeLimitSeconds: ActionTimeLimitSeconds | null = null): Promise<Table> {
   const cookie = await guest();
-  const response = await post('/api/table-sessions', cookie, { requestId: randomUUID(), options: { actionTimeLimitSeconds }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
+  const response = await post('/api/tables', cookie, { requestId: randomUUID(), options: { actionTimeLimitSeconds }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
   expect(response.status).toBe(201);
   const created = await response.json();
-  return { id: created.tableSessionId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
+  return { id: created.tableId, cookie, player: created.bindings[0].participantId, bot: created.bindings[1].participantId };
 }
-const read = async (t: Table): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + t.id, t.cookie)).json();
+const read = async (t: Table): Promise<ObservableTable> => (await get('/api/tables/' + t.id, t.cookie)).json();
 /** The stored table, read without loading it. */
-const stored = async (t: Table) => (await controllers.readPersistedSession(t.id))!;
+const stored = async (t: Table) => (await controllers.readPersistedTable(t.id))!;
 async function command(t: Table, kind: string, fields: object = {}) {
-  const response = await post('/api/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await stored(t)).pokerRevision, ...fields });
+  const response = await post('/api/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await stored(t)).pokerRevision, ...fields });
   expect(response.status).toBe(200);
   return response.json();
 }
@@ -75,19 +75,19 @@ async function handInProgress(actionTimeLimitSeconds: ActionTimeLimitSeconds | n
 }
 
 /** Ends a live subscription and waits until the server confirms it has ended. */
-async function unsubscribe(live: LiveConnection, tableSessionId: string) {
+async function unsubscribe(live: LiveConnection, tableId: string) {
   const requestId = randomUUID();
-  live.socket.send(JSON.stringify({ type: 'unsubscribe-table', requestId, tableSessionId }));
+  live.socket.send(JSON.stringify({ type: 'unsubscribe-table', requestId, tableId }));
   await expect.poll(() => live.messages.find(message => message.type === 'table-subscription-result' && message.requestId === requestId)).toMatchObject({ status: 'unsubscribed' });
 }
 /** The server's answer to a live subscription request from `cookie`. The connection ends with the test. */
-async function subscription(cookie: string, tableSessionId: string) {
+async function subscription(cookie: string, tableId: string) {
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie } });
   onTestFinished(() => { socket.terminate(); });
   const messages: ServerLiveMessage[] = [];
   socket.on('message', data => messages.push(JSON.parse(data.toString())));
   await expect.poll(() => messages[0]).toEqual({ type: 'user-channel-ready' });
-  socket.send(JSON.stringify({ type: 'subscribe-table', requestId: 'attempt', tableSessionId }));
+  socket.send(JSON.stringify({ type: 'subscribe-table', requestId: 'attempt', tableId }));
   let result: ServerLiveMessage | undefined;
   await expect.poll(() => (result = messages.find(message => message.type === 'table-subscription-result'))).toBeDefined();
   return result;
@@ -101,27 +101,27 @@ function holdAnalysis() {
   return release;
 }
 /** The decision scores stored for the table's analysis, read without loading it. */
-const storedScores = async (t: Table) => Number((await administration.query('SELECT count(*) FROM "' + schema + '".analysis_scores WHERE table_session_id = $1', [t.id])).rows[0].count);
+const storedScores = async (t: Table) => Number((await administration.query('SELECT count(*) FROM "' + schema + '".analysis_scores WHERE table_id = $1', [t.id])).rows[0].count);
 /** Gives the server a full round trip to finish anything already under way, such as an unload that is due. */
 const roundTrip = async () => { await fetch(base + '/api/identity'); };
 
 test('an idle Practice Table is not in memory until its owner opens it', async () => {
   const t = await practiceTable();
   expect(loaded(t.id)).toBe(false);
-  expect((await read(t)).tableSessionId).toBe(t.id);
+  expect((await read(t)).tableId).toBe(t.id);
   expect(loaded(t.id)).toBe(true);
 });
 
 test('the saved-tables list is built from stored rows: it loads no table', async () => {
   const t = await practiceTable();
   const ann = await guest('Ann');
-  const online = (await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online' })).json()).tableSessionId as string;
+  const online = (await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online' })).json()).tableId as string;
   clock.advance(minute);
   await expect.poll(() => loaded(online)).toBe(false);
   expect(loaded(t.id)).toBe(false);
-  const listed = await (await get('/api/table-sessions', t.cookie)).json();
-  expect(listed.tables).toEqual([{ tableSessionId: t.id, mode: 'practice', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
-  expect((await (await get('/api/table-sessions', ann)).json()).tables).toEqual([{ tableSessionId: online, mode: 'online', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
+  const listed = await (await get('/api/tables', t.cookie)).json();
+  expect(listed.tables).toEqual([{ tableId: t.id, mode: 'practice', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
+  expect((await (await get('/api/tables', ann)).json()).tables).toEqual([{ tableId: online, mode: 'online', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
   expect(loaded(t.id)).toBe(false);
   expect(loaded(online)).toBe(false);
 });
@@ -153,7 +153,7 @@ test('a request within that minute keeps the table loaded for another minute fro
   const tab = await connectLive(base, t.cookie, t.id);
   await unsubscribe(tab, t.id);
   clock.advance(minute / 2);
-  expect((await read(t)).tableSessionId).toBe(t.id);
+  expect((await read(t)).tableId).toBe(t.id);
   // The minute after the subscriber left has passed, but not the minute after the read.
   clock.advance(minute / 2); await roundTrip();
   expect(loaded(t.id)).toBe(true);
@@ -165,7 +165,7 @@ test('a request within that minute keeps the table loaded for another minute fro
 
 test('a request that fails still releases the table, which unloads a minute later', async () => {
   const t = await practiceTable();
-  const refused = await post('/api/table-sessions/' + t.id + '/seat-participant', t.cookie, { requestId: randomUUID(), expectedPokerRevision: 7, participantId: t.player, seat: 1 });
+  const refused = await post('/api/tables/' + t.id + '/seat-participant', t.cookie, { requestId: randomUUID(), expectedPokerRevision: 7, participantId: t.player, seat: 1 });
   expect(refused.status).toBe(409);
   expect(loaded(t.id)).toBe(true);
   clock.advance(minute);
@@ -175,11 +175,11 @@ test('a request that fails still releases the table, which unloads a minute late
 test('a request from anyone not at a table never loads it; a join to an Online Table does', async () => {
   const t = await practiceTable();
   const stranger = await guest('Stranger');
-  const at = (path: string) => '/api/table-sessions/' + t.id + path;
+  const at = (path: string) => '/api/tables/' + t.id + path;
   expect((await get(at(''), stranger)).status).toBe(404);
   expect((await post(at('/seat-participant'), stranger, { requestId: randomUUID(), expectedPokerRevision: 0, participantId: t.player, seat: 1 })).status).toBe(404);
   expect((await post(at('/analysis'), stranger, { decisionId: 'hand-1/decision-1' })).status).toBe(404);
-  expect((await post(at('/session-summaries'), stranger, {})).status).toBe(404);
+  expect((await post(at('/table-summaries'), stranger, {})).status).toBe(404);
   expect(await subscription(stranger, t.id)).toMatchObject({ status: 'rejected', code: 'not-found' });
   expect(loaded(t.id)).toBe(false);
 
@@ -190,16 +190,16 @@ test('a request from anyone not at a table never loads it; a join to an Online T
 
   // A Join Link's preview is read without loading the table; joining loads it.
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online' })).json();
-  const online = created.tableSessionId as string;
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online' })).json();
+  const online = created.tableId as string;
   clock.advance(minute);
   await expect.poll(() => loaded(online)).toBe(false);
   const ben = await guest('Ben');
-  const preview = await get('/api/table-sessions/' + online + '/join-preview', ben);
+  const preview = await get('/api/tables/' + online + '/join-preview', ben);
   expect(await preview.json()).toMatchObject({ ok: true, ownerName: 'Ann', configuration: { seatCount: 6 }, placesTaken: 1, alreadyJoined: false });
-  expect((await get('/api/table-sessions/' + online, ben)).status).toBe(404);
+  expect((await get('/api/tables/' + online, ben)).status).toBe(404);
   expect(loaded(online)).toBe(false);
-  expect((await post('/api/table-sessions/' + online + '/join-table', ben, { requestId: randomUUID() })).status).toBe(200);
+  expect((await post('/api/tables/' + online + '/join-table', ben, { requestId: randomUUID() })).status).toBe(200);
   expect(loaded(online)).toBe(true);
 });
 
@@ -290,6 +290,6 @@ test('automatic analysis results that arrive after the table has unloaded are ke
   await roundTrip();
   expect(loaded(t.id)).toBe(false);
   // Opening the table again finds the analysis where it was kept.
-  const analysis = await (await post('/api/table-sessions/' + t.id + '/analysis', t.cookie, { decisionId: 'hand-1/decision-1' })).json();
+  const analysis = await (await post('/api/tables/' + t.id + '/analysis', t.cookie, { decisionId: 'hand-1/decision-1' })).json();
   expect(analysis).toMatchObject({ status: 'complete', scoredDecision: { acceptedAction: { type: 'fold' } } });
 });

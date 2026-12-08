@@ -61,7 +61,7 @@ describe('what a Sittings summary covers and shows', () => {
     expect(summaryBucketLabel('position', 'BTN/SB', tableName)).toBe('BTN/SB');
   });
 
-  const sitting = { tableSessionId: table, startedAt: 1_000, endedAt: 9_000 } as Sitting;
+  const sitting = { tableId: table, startedAt: 1_000, endedAt: 9_000 } as Sitting;
   it('asks Summarize all for the listed Sittings with the hand filters, and Summarize this Sitting for its table and span with the hand filters', () => {
     const filter = { tables: [table, other], window: { min: 0, max: 50_000 }, result: 'lost' as const, street: ['river' as const], action: ['call' as const], pot: { min: 10 } };
     expect(summaryFilter(filter)).toEqual(filter);
@@ -86,7 +86,7 @@ const hand: SittingHand = {
 describe("a decision's Decision Score in the sheet", () => {
   it('shows beside each decision a finished summary covers, out of 100, and nowhere else', () => {
     const scored = scoredDecisions([
-      summary('complete', [{ tableSessionId: table, decisionId: 'hand-12/decision-1', decisionScore: 0.916, actionRankScore: 1 }, { tableSessionId: other, decisionId: 'hand-12/decision-4', decisionScore: 0.2, actionRankScore: 0.2 }]),
+      summary('complete', [{ tableId: table, decisionId: 'hand-12/decision-1', decisionScore: 0.916, actionRankScore: 1 }, { tableId: other, decisionId: 'hand-12/decision-4', decisionScore: 0.2, actionRankScore: 0.2 }]),
       undefined,
     ]);
     const row = handRow(hand, 20, scored(table));
@@ -97,8 +97,8 @@ describe("a decision's Decision Score in the sheet", () => {
   it('shows nothing until a summary has finished, and a later summary adds the decisions it covers', () => {
     expect(handRow(hand, 20, scoredDecisions([summary('pending'), summary('error')])(table)).decisions.map(decision => decision.score)).toEqual([undefined, undefined]);
     const scored = scoredDecisions([
-      summary('complete', [{ tableSessionId: table, decisionId: 'hand-12/decision-1', decisionScore: 1, actionRankScore: 1 }]),
-      summary('complete', [{ tableSessionId: table, decisionId: 'hand-12/decision-4', decisionScore: 0, actionRankScore: 0 }]),
+      summary('complete', [{ tableId: table, decisionId: 'hand-12/decision-1', decisionScore: 1, actionRankScore: 1 }]),
+      summary('complete', [{ tableId: table, decisionId: 'hand-12/decision-4', decisionScore: 0, actionRankScore: 0 }]),
     ]);
     expect(handRow(hand, 20, scored(table)).decisions.map(decision => decision.score)).toEqual(['100', '0']);
     expect(handRow(hand, 20).decisions.map(decision => decision.score)).toEqual([undefined, undefined]);

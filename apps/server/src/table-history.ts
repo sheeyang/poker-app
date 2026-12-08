@@ -4,8 +4,8 @@ import { findBinding, isPlayer } from './aggregate.js';
 import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
 
 /**
- * The Table History list for one Participant: every completed Hand of the Table Session, oldest first (ADR-0040).
- * It is built only from that Participant's Observable Session History, so it shows public information for every Hand
+ * The Table History list for one Participant: every completed Hand of the table, oldest first (ADR-0040).
+ * It is built only from that Participant's Observable Hand History, so it shows public information for every Hand
  * plus their own hole cards, and any cards a showdown revealed in its own Hand's result. The Hand number is the
  * engine's table-wide sequence; the completion time is the server's, recorded beside the poker record. Research
  * builds the rows (`tableHistoryHands`) and the viewer's Sittings there (`tableSittings`), as the Sittings ledger counts them.
@@ -16,7 +16,7 @@ export function tableHistory(table: ReadableTable): TableHistory {
   const left = aggregate.closed || isPlayer(binding) && binding.membership !== 'joined';
   const hands = completedHands(table), viewer = historyViewer(table);
   return {
-    tableSessionId: aggregate.tableSessionId, viewerParticipantId: participantId,
+    tableId: aggregate.tableId, viewerParticipantId: participantId,
     mode: aggregate.mode, ...seatsAndStakes(aggregate),
     ...(left ? { left: true as const } : {}), ...(aggregate.closed ? { closed: true as const } : {}),
     hands: tableHistoryHands(hands, viewer),

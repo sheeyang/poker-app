@@ -6,7 +6,7 @@ import { phaseInputsReader } from '../src/phase-inputs.js';
 import { lengthOf } from './fixtures/phases.js';
 
 /**
- * The shared Settle lengths may each be set to 0. The table session API cannot change them, so this drives the pure
+ * The shared Settle lengths may each be set to 0. The table API cannot change them, so this drives the pure
  * scheduler, given lengths other than the shared ones, with the events of a real Hand.
  */
 const none: SettleLengths = { deal: 0, street: 0, showdown: 0, payout: { practice: 0, online: 0 } };

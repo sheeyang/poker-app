@@ -17,7 +17,7 @@ export interface FrozenScoreGate {
   readonly members: readonly FrozenEvaluationInput[];
 }
 /** A decided gate's scores, by table and Decision ID: every member's, once every analysis of the set has succeeded. */
-export type GateScores = (tableSessionId: string, decisionId: string) => ScoreAverages | undefined;
+export type GateScores = (tableId: string, decisionId: string) => ScoreAverages | undefined;
 interface GateRequest { readonly input: FrozenScoreGate; readonly requestId: string; entry: Entry; follow: () => void }
 
 /**
@@ -39,8 +39,8 @@ export function createScoreGateRequests({ reduce, forUser, retryEntry, analysisK
   /** A decided gate's scores; nothing while any analysis of its set is pending or has failed. */
   const gateScores = ({ entry }: GateRequest): GateScores | undefined => {
     if (entry.outcome.status === 'pending' || entry.outcome.status === 'error') return undefined;
-    const scores = new Map(entry.members.map(member => [member.input.identity.tableSessionId + '/' + member.input.identity.decisionId, scoresOfMember(member)]));
-    return (tableSessionId, decisionId) => scores.get(tableSessionId + '/' + decisionId);
+    const scores = new Map(entry.members.map(member => [member.input.identity.tableId + '/' + member.input.identity.decisionId, scoresOfMember(member)]));
+    return (tableId, decisionId) => scores.get(tableId + '/' + decisionId);
   };
   return {
 

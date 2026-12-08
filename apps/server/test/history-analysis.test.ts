@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type ConcreteAction, type DecisionAnalysis, type ObservableGameView, type ObservableTableSession, type ScoreSummary, type StrategyDescriptor, type TableHandReplay } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type ConcreteAction, type DecisionAnalysis, type ObservableGameView, type ObservableTable, type ScoreSummary, type StrategyDescriptor, type TableHandReplay } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 import { connectLive } from './fixtures/online.js';
@@ -35,7 +35,7 @@ async function fixture(concurrency = 2) {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   const evaluations: Evaluation[] = [];
   let holding = false, failing = 0;
-  let controller!: TableSessionControllerCommands;
+  let controller!: TableControllerCommands;
   const answer = (evaluation: Evaluation) => { evaluation.answered = true; evaluation.result.resolve(settle(evaluation.view)); };
   const server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, databaseUrl: databaseUrl!, schema, automaticBots: false, jobRunnerOptions: { concurrency, maximumQueued: 16 },
     onControllerCommandsReady: commands => { controller = commands; },
@@ -57,16 +57,16 @@ async function fixture(concurrency = 2) {
   /** A Practice Table with the player on the button and the Bot in the big blind. */
   async function practice() {
     const cookie = await guest();
-    const created = await (await post('/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
-    const t = { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    const created = await (await post('/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
+    const t = { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
     await command(t, 'seat-participant', { participantId: t.player, seat: 1 });
     await command(t, 'seat-participant', { participantId: t.bot, seat: 4 });
     return t;
   }
   type Table = Awaited<ReturnType<typeof practice>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await get('/table-sessions/' + t.id, t.cookie)).json();
+  const read = async (t: Table): Promise<ObservableTable> => (await get('/tables/' + t.id, t.cookie)).json();
   async function command(t: Table, kind: string, contents: object = {}) {
-    const response = await post('/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
+    const response = await post('/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
     expect(response.status).toBe(200);
   }
   const playerAct = (t: Table, action: ConcreteAction) => command(t, 'act', { participantId: t.player, action });
@@ -81,17 +81,17 @@ async function fixture(concurrency = 2) {
       await botAct(t, { type: (bot.wager ?? 0) < (player.wager ?? 0) ? 'call' : 'check' });
     }
   }
-  const replay = async (t: Table, handId = 'hand-1'): Promise<TableHandReplay> => (await get('/table-sessions/' + t.id + '/history/' + handId, t.cookie)).json();
+  const replay = async (t: Table, handId = 'hand-1'): Promise<TableHandReplay> => (await get('/tables/' + t.id + '/history/' + handId, t.cookie)).json();
   /** The player's own decisions in a replayed Hand, as its steps mark them. */
   const ownDecisions = async (t: Table, handId = 'hand-1') => (await replay(t, handId)).steps.flatMap(step => step.viewerDecisionId ? [step.viewerDecisionId] : []);
-  const submitAnalysis = (t: Table, decisionId: string, options: object) => post('/table-sessions/' + t.id + '/analysis', t.cookie, { decisionId, ...options });
-  const analyze = (t: Table, decisionId: string, cookie = t.cookie) => post('/table-sessions/' + t.id + '/analysis', cookie, { decisionId, history: true });
+  const submitAnalysis = (t: Table, decisionId: string, options: object) => post('/tables/' + t.id + '/analysis', t.cookie, { decisionId, ...options });
+  const analyze = (t: Table, decisionId: string, cookie = t.cookie) => post('/tables/' + t.id + '/analysis', cookie, { decisionId, history: true });
   /** Analysis of one of the viewer's own decisions under a chosen Strategy beside their Reference Strategy (Counterfactual Comparison). */
-  const analyzeUnder = (t: Table, decisionId: string, strategy: unknown, options: object = { history: true }, cookie = t.cookie) => post('/table-sessions/' + t.id + '/analysis', cookie, { decisionId, ...options, strategy });
+  const analyzeUnder = (t: Table, decisionId: string, strategy: unknown, options: object = { history: true }, cookie = t.cookie) => post('/tables/' + t.id + '/analysis', cookie, { decisionId, ...options, strategy });
   const comparedUnder = async (t: Table, decisionId: string, strategy: StrategyDescriptor): Promise<DecisionAnalysis> => { const response = await analyzeUnder(t, decisionId, strategy); expect(response.status).toBe(200); return response.json(); };
   const analyzed = async (t: Table, decisionId: string): Promise<DecisionAnalysis> => { const response = await analyze(t, decisionId); expect(response.status).toBe(200); return response.json(); };
-  const result = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await get('/table-sessions/' + t.id + '/analysis/' + requestId, t.cookie)).json();
-  const retry = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await post('/table-sessions/' + t.id + '/analysis/' + requestId + '/retry', t.cookie, {})).json();
+  const result = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await get('/tables/' + t.id + '/analysis/' + requestId, t.cookie)).json();
+  const retry = async (t: Table, requestId: string): Promise<DecisionAnalysis> => (await post('/tables/' + t.id + '/analysis/' + requestId + '/retry', t.cookie, {})).json();
   const configure = (t: Table, referenceStrategy: StrategyDescriptor) => fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { ...defaultTrainerConfiguration, referenceStrategy } }) });
   /** Every evaluation asked for so far has answered. */
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
@@ -121,7 +121,7 @@ test('the viewer\'s own decision in a replay shows its scored analysis under the
   const asked = f.evaluations.length;
   const state = await f.analyzed(t, decisions[1]!);
   await complete(f, t, state.requestId);
-  expect(await f.result(t, state.requestId)).toMatchObject({ tableSessionId: t.id, participantId: t.player, handId: 'hand-1', decisionId: decisions[1], referenceStrategy: defaultTrainerConfiguration.referenceStrategy, scoredDecision: { acceptedAction: { type: 'check' } }, status: 'complete', scores: { decisionScore: expect.any(Number), actionRankScore: expect.any(Number) }, evaluation: { selectedAction: expect.any(Object), actionProbabilities: expect.any(Array) } });
+  expect(await f.result(t, state.requestId)).toMatchObject({ tableId: t.id, participantId: t.player, handId: 'hand-1', decisionId: decisions[1], referenceStrategy: defaultTrainerConfiguration.referenceStrategy, scoredDecision: { acceptedAction: { type: 'check' } }, status: 'complete', scores: { decisionScore: expect.any(Number), actionRankScore: expect.any(Number) }, evaluation: { selectedAction: expect.any(Object), actionProbabilities: expect.any(Array) } });
   expect(f.evaluations).toHaveLength(asked);
 });
 
@@ -358,9 +358,9 @@ test('a Strategy can also be named at an accepted decision without asking from h
 });
 
 // Table History asks for its Score Summaries, compared Strategies' included, as `history-analysis` (story 71).
-const summarize = (g: Fixture, t: { id: string; cookie: string }, body: object) => post(g, '/table-sessions/' + t.id + '/session-summaries', t.cookie, body);
+const summarize = (g: Fixture, t: { id: string; cookie: string }, body: object) => post(g, '/tables/' + t.id + '/table-summaries', t.cookie, body);
 const post = (g: Fixture, path: string, cookie: string, body: unknown) => fetch(g.base + '/api' + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-const summary = async (g: Fixture, t: { id: string; cookie: string }, requestId: string): Promise<ScoreSummary> => (await fetch(g.base + '/api/table-sessions/' + t.id + '/summaries/' + requestId, { headers: { cookie: t.cookie } })).json();
+const summary = async (g: Fixture, t: { id: string; cookie: string }, requestId: string): Promise<ScoreSummary> => (await fetch(g.base + '/api/tables/' + t.id + '/summaries/' + requestId, { headers: { cookie: t.cookie } })).json();
 /** Every held evaluation the fake Strategy is waiting to answer, under any Strategy. */
 const outstanding = (g: Fixture) => g.evaluations.filter(evaluation => !evaluation.answered).length;
 

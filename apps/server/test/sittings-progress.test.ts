@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type SittingBreakdown, type Sittings, type SittingsScoreAnalysis, type SittingsSummary, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, supportedStrategies, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTable, type SittingBreakdown, type Sittings, type SittingsScoreAnalysis, type SittingsSummary, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
@@ -38,7 +38,7 @@ async function fixture() {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   const evaluations: Evaluation[] = [];
   let holding = false, failing = 0;
-  let controller!: TableSessionControllerCommands;
+  let controller!: TableControllerCommands;
   const answer = (evaluation: Evaluation) => { evaluation.answered = true; evaluation.result.resolve(settle(evaluation.view)); };
   const server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, databaseUrl: databaseUrl!, schema, automaticBots: false, jobRunnerOptions: { concurrency: 16, maximumQueued: 16 },
     onControllerCommandsReady: commands => { controller = commands; },
@@ -59,16 +59,16 @@ async function fixture() {
   }
   /** A heads-up Practice Table of the User's, the User on the button and the Bot in the big blind. */
   async function practice(cookie: string) {
-    const created = await (await post('/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
-    const t = { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    const created = await (await post('/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
+    const t = { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
     await command(t, 'seat-participant', { participantId: t.player, seat: 1 });
     await command(t, 'seat-participant', { participantId: t.bot, seat: 4 });
     return t;
   }
   type Table = Awaited<ReturnType<typeof practice>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await get('/table-sessions/' + t.id, t.cookie)).json();
+  const read = async (t: Table): Promise<ObservableTable> => (await get('/tables/' + t.id, t.cookie)).json();
   async function command(t: Table, kind: string, contents: object = {}) {
-    const response = await post('/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
+    const response = await post('/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
     expect(response.status).toBe(200);
   }
   const playerAct = (t: Table, action: ConcreteAction) => command(t, 'act', { participantId: t.player, action });

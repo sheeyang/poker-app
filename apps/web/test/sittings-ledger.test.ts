@@ -3,24 +3,24 @@ import type { SavedTable, Sitting, Sittings, TableMode } from '@poker/contracts'
 import { joinedPages, ledgerRows, playedLabel, resultLabel } from '../src/sittings-ledger.js';
 
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
-const saved = (tableSessionId: string, mode: TableMode, extra: Partial<SavedTable> = {}): SavedTable => ({ tableSessionId, mode, seatCount: 6, stakes, ...extra });
+const saved = (tableId: string, mode: TableMode, extra: Partial<SavedTable> = {}): SavedTable => ({ tableId, mode, seatCount: 6, stakes, ...extra });
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).getTime();
 const now = at(28, 22);
-const sitting = (tableSessionId: string, number: number, extra: Partial<Sitting> = {}): Sitting =>
-  ({ tableSessionId, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(28, 19, 5), endedAt: at(28, 21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
-const list = (mode: TableMode, sittings: Sitting[]): Sittings => ({ mode, total: sittings.length, hands: sittings.reduce((hands, s) => hands + s.handCount, 0), matchingHands: sittings.reduce((hands, s) => hands + s.handCount, 0), offset: 0, sittings, tableSessionIds: [...new Set(sittings.map(s => s.tableSessionId))] });
+const sitting = (tableId: string, number: number, extra: Partial<Sitting> = {}): Sitting =>
+  ({ tableId, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(28, 19, 5), endedAt: at(28, 21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
+const list = (mode: TableMode, sittings: Sitting[]): Sittings => ({ mode, total: sittings.length, hands: sittings.reduce((hands, s) => hands + s.handCount, 0), matchingHands: sittings.reduce((hands, s) => hands + s.handCount, 0), offset: 0, sittings, tableIds: [...new Set(sittings.map(s => s.tableId))] });
 
 describe('the ledger of Sittings', () => {
   it("gives a Practice Table's latest Sitting its status and Continue, always shown, and an earlier one only Continue, shown while its row is hovered or focused", () => {
     const rows = ledgerRows([saved('p', 'practice')], list('practice', [sitting('p', 2, { latest: true }), sitting('p', 1)]), 'practice', now);
     expect(rows).toEqual([
       {
-        row: 'sitting', key: 'p/2', number: 2, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 2', blinds: '10 / 20',
+        row: 'sitting', key: 'p/2', number: 2, kind: 'practice', tableId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 2', blinds: '10 / 20',
         latest: true, status: 'Practice', action: 'Continue', actionShows: 'always', label: 'Continue: 6-max Hold’em, Session 2, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
       {
-        row: 'sitting', key: 'p/1', number: 1, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 1', blinds: '10 / 20',
+        row: 'sitting', key: 'p/1', number: 1, kind: 'practice', tableId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 1', blinds: '10 / 20',
         latest: false, action: 'Continue', actionShows: 'on-hover-or-focus', label: 'Continue: 6-max Hold’em, Session 1, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
@@ -28,7 +28,7 @@ describe('the ledger of Sittings', () => {
   });
 
   it('opens the Current Table with Back to game, its live details only on its latest Sitting', () => {
-    const live = { tableSessionId: 'now', handInProgress: true, stack: 2140 };
+    const live = { tableId: 'now', handInProgress: true, stack: 2140 };
     const rows = ledgerRows([saved('now', 'online')], list('online', [sitting('now', 2, { mode: 'online', latest: true }), sitting('now', 1, { mode: 'online' })]), 'online', now, live);
     expect(rows[0]).toMatchObject({ kind: 'current', status: 'Current Table', action: 'Back to game', actionShows: 'always', live: { handInProgress: true, stack: 2140 } });
     expect(rows[1]).toMatchObject({ kind: 'current', action: 'Back to game', actionShows: 'on-hover-or-focus' });
@@ -52,7 +52,7 @@ describe('the ledger of Sittings', () => {
 
   it('lists tables with no Hands yet first, then saved tables that could not be read, then the Sittings in the order given', () => {
     const rows = ledgerRows(
-      [saved('played', 'practice', { openedAt: 300 }), saved('old', 'practice', { openedAt: 100 }), { tableSessionId: 'broken', mode: 'practice' }, saved('new', 'practice', { openedAt: 200 }), saved('online', 'online')],
+      [saved('played', 'practice', { openedAt: 300 }), saved('old', 'practice', { openedAt: 100 }), { tableId: 'broken', mode: 'practice' }, saved('new', 'practice', { openedAt: 200 }), saved('online', 'online')],
       list('practice', [sitting('played', 1, { latest: true })]),
       'practice', now,
     );
@@ -61,7 +61,7 @@ describe('the ledger of Sittings', () => {
   });
 
   it('knows a table has Hands from the whole list, even when its Sittings are on a later page, and leaves out a Closed Table with none', () => {
-    const later: Sittings = { ...list('practice', []), total: 11, tableSessionIds: ['far'] };
+    const later: Sittings = { ...list('practice', []), total: 11, tableIds: ['far'] };
     expect(ledgerRows([saved('far', 'practice'), saved('shut', 'practice', { left: true, closed: true })], later, 'practice', now)).toEqual([]);
   });
 
@@ -98,9 +98,9 @@ describe('the Result column', () => {
 
 describe('Show earlier Sittings', () => {
   it('joins the pages loaded so far into one list, the newest page saying how many there are', () => {
-    const page = (offset: number, numbers: number[], total = 12): Sittings => ({ mode: 'practice', total, offset, sittings: numbers.map(n => sitting('p', n)), tableSessionIds: ['p'] });
+    const page = (offset: number, numbers: number[], total = 12): Sittings => ({ mode: 'practice', total, offset, sittings: numbers.map(n => sitting('p', n)), tableIds: ['p'] });
     const joined = joinedPages([page(0, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]), page(10, [2, 1])]);
-    expect(joined).toMatchObject({ total: 12, offset: 0, tableSessionIds: ['p'] });
+    expect(joined).toMatchObject({ total: 12, offset: 0, tableIds: ['p'] });
     expect(joined.sittings.map(s => s.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
   });
 });

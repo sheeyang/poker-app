@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import type { DecisionAnalysis, ObservableTableSession } from '@poker/contracts';
+import type { DecisionAnalysis, ObservableTable } from '@poker/contracts';
 import { api, createAnalysisTarget, useAnalysisResource, type LiveConsumers } from '@poker/client';
 import { liveAnalysisOn } from './live-analysis.js';
 import { canonicalAnalysisKey } from './analysis-identity.js';
 
 /** The analysis tab kept in the table's address: `tab` is what the address names, `choose` replaces it. */
-export type AnalysisAddress = { tab: 'live' | 'hand' | 'session' | undefined; choose: (tab: 'live' | 'hand' | 'session') => void };
-export function useDecisionAnalysis(table: ObservableTableSession | undefined, address?: AnalysisAddress) {
+export type AnalysisAddress = { tab: 'live' | 'hand' | 'table' | undefined; choose: (tab: 'live' | 'hand' | 'table') => void };
+export function useDecisionAnalysis(table: ObservableTable | undefined, address?: AnalysisAddress) {
   const [selection, setSelection] = useState<{ tableId: string; decisionId: string; handId?: string; newestAccepted?: string; collapsed?: boolean }>();
   const [viewSelection, setViewSelection] = useState<{ tableId: string; view: 'live' | 'hand' }>();
   const viewer = table?.viewerParticipantId;
@@ -16,12 +16,12 @@ export function useDecisionAnalysis(table: ObservableTableSession | undefined, a
   const currentDecisionId = table?.view.state.legalActions.length ? table.view.state.decisionId : undefined;
   // Live Analysis runs only while the viewer has it on and the table allows it for their decision.
   const liveEnabled = table ? liveAnalysisOn(table) : false;
-  const chosenView = table && viewSelection?.tableId === table.tableSessionId ? viewSelection!.view : liveEnabled ? 'live' : 'hand';
+  const chosenView = table && viewSelection?.tableId === table.tableId ? viewSelection!.view : liveEnabled ? 'live' : 'hand';
   const view = address?.tab === 'live' || address?.tab === 'hand' ? address.tab : chosenView;
   useEffect(() => {
-    if (table && viewSelection?.tableId !== table.tableSessionId) setViewSelection({ tableId: table.tableSessionId, view: liveEnabled ? 'live' : 'hand' });
-  }, [table?.tableSessionId, viewSelection?.tableId, liveEnabled]);
-  const pinned = selection?.tableId === table?.tableSessionId && selection?.handId === table?.view.state.handId && selection?.newestAccepted === newestAccepted && acceptedDecisions.some(decision => decision.decisionId === selection?.decisionId);
+    if (table && viewSelection?.tableId !== table.tableId) setViewSelection({ tableId: table.tableId, view: liveEnabled ? 'live' : 'hand' });
+  }, [table?.tableId, viewSelection?.tableId, liveEnabled]);
+  const pinned = selection?.tableId === table?.tableId && selection?.handId === table?.view.state.handId && selection?.newestAccepted === newestAccepted && acceptedDecisions.some(decision => decision.decisionId === selection?.decisionId);
   const selectedDecisionId = pinned ? selection!.decisionId : newestAccepted ?? '';
   const expandedDecisionId = pinned && selection!.collapsed ? '' : selectedDecisionId;
   const accepted = view === 'hand' ? acceptedDecisions.find(decision => decision.decisionId === selectedDecisionId) : undefined;
@@ -29,14 +29,14 @@ export function useDecisionAnalysis(table: ObservableTableSession | undefined, a
   const rowGeneration = useRef<number | null>(null);
   const confirmedRows = useRef(new Map<string, DecisionAnalysis>());
   const reviewDecisions = acceptedDecisions.filter(decision => decision.handId === (accepted?.handId ?? table?.view.state.handId));
-  const rowKeys = reviewDecisions.map(decision => canonicalAnalysisKey([table!.tableSessionId, decision.decisionId, table!.trainerConfiguration.referenceStrategy, decision.action]));
+  const rowKeys = reviewDecisions.map(decision => canonicalAnalysisKey([table!.tableId, decision.decisionId, table!.trainerConfiguration.referenceStrategy, decision.action]));
   // A fresh generation also covers completion notifications that race an initial HTTP read.
   // Keep confirmed values under their full identity while that read is refreshed.
   const rowQueries = useQueries({ queries: reviewDecisions.map((decision, index) => {
     const rowKey = rowKeys[index]!;
     return { queryKey: ['decision-row-analysis', rowKey, rowRevision], staleTime: Infinity, placeholderData: confirmedRows.current.get(rowKey), queryFn: async () => {
-      const data = await api.getOrStartAnalysis(table!.tableSessionId, decision.decisionId);
-      if (canonicalAnalysisKey([data.tableSessionId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) !== rowKey) throw new Error('Analysis does not match this decision.');
+      const data = await api.getOrStartAnalysis(table!.tableId, decision.decisionId);
+      if (canonicalAnalysisKey([data.tableId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) !== rowKey) throw new Error('Analysis does not match this decision.');
       return data;
     } };
   }) });
@@ -49,32 +49,32 @@ export function useDecisionAnalysis(table: ObservableTableSession | undefined, a
   });
   const rowErrors = Object.fromEntries(reviewDecisions.map((decision, index) => [decision.decisionId, rowQueries[index]!.isError]));
   const decisionId = view === 'live' ? liveEnabled ? currentDecisionId : undefined : selectedDecisionId;
-  const key = table && decisionId ? canonicalAnalysisKey([table.tableSessionId, decisionId, table.trainerConfiguration.referenceStrategy, accepted?.action ?? null]) : '';
+  const key = table && decisionId ? canonicalAnalysisKey([table.tableId, decisionId, table.trainerConfiguration.referenceStrategy, accepted?.action ?? null]) : '';
   const target = useMemo(() => key && table && decisionId ? createAnalysisTarget<DecisionAnalysis>({
-    key, tableId: table.tableSessionId, resource: 'analysis', wanted: !!accepted || liveEnabled, recoverMissing: true,
-    create: () => api.getOrStartAnalysis(table.tableSessionId, decisionId, !accepted && liveEnabled),
-    read: requestId => api.readAnalysis(table.tableSessionId, requestId), retry: requestId => api.retryAnalysis(table.tableSessionId, requestId),
-    accepts: data => canonicalAnalysisKey([data.tableSessionId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === key,
+    key, tableId: table.tableId, resource: 'analysis', wanted: !!accepted || liveEnabled, recoverMissing: true,
+    create: () => api.getOrStartAnalysis(table.tableId, decisionId, !accepted && liveEnabled),
+    read: requestId => api.readAnalysis(table.tableId, requestId), retry: requestId => api.retryAnalysis(table.tableId, requestId),
+    accepts: data => canonicalAnalysisKey([data.tableId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === key,
   }) : null, [key, liveEnabled]);
   const resource = useAnalysisResource(target);
   // Reviewing an earlier decision must not stop evaluation of the latest action.
   const newest = acceptedDecisions.at(-1);
-  const backgroundKey = table && newest && (view === 'live' || selectedDecisionId !== newest.decisionId) ? canonicalAnalysisKey([table.tableSessionId, newest.decisionId, table.trainerConfiguration.referenceStrategy, newest.action]) : '';
+  const backgroundKey = table && newest && (view === 'live' || selectedDecisionId !== newest.decisionId) ? canonicalAnalysisKey([table.tableId, newest.decisionId, table.trainerConfiguration.referenceStrategy, newest.action]) : '';
   const backgroundTarget = useMemo(() => backgroundKey && table && newest ? createAnalysisTarget<DecisionAnalysis>({
-    key: backgroundKey, tableId: table.tableSessionId, resource: 'analysis', wanted: true, recoverMissing: true,
-    create: () => api.getOrStartAnalysis(table.tableSessionId, newest.decisionId),
-    read: id => api.readAnalysis(table.tableSessionId, id), retry: id => api.retryAnalysis(table.tableSessionId, id),
-    accepts: data => canonicalAnalysisKey([data.tableSessionId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === backgroundKey,
+    key: backgroundKey, tableId: table.tableId, resource: 'analysis', wanted: true, recoverMissing: true,
+    create: () => api.getOrStartAnalysis(table.tableId, newest.decisionId),
+    read: id => api.readAnalysis(table.tableId, id), retry: id => api.retryAnalysis(table.tableId, id),
+    accepts: data => canonicalAnalysisKey([data.tableId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === backgroundKey,
   }) : null, [backgroundKey]);
   const background = useAnalysisResource(backgroundTarget);
   const consumers: LiveConsumers = {
     onReady: lifecycle => { rowGeneration.current = lifecycle.generation; setRowRevision(value => value + 1); resource.consumers.onReady?.(lifecycle); background.consumers.onReady?.(lifecycle); },
-    onAnalysisUpdate: (update, lifecycle) => { if (update.resource === 'analysis' && update.tableSessionId === table?.tableSessionId && lifecycle.generation === rowGeneration.current) setRowRevision(value => value + 1); resource.consumers.onAnalysisUpdate?.(update, lifecycle); background.consumers.onAnalysisUpdate?.(update, lifecycle); },
+    onAnalysisUpdate: (update, lifecycle) => { if (update.resource === 'analysis' && update.tableId === table?.tableId && lifecycle.generation === rowGeneration.current) setRowRevision(value => value + 1); resource.consumers.onAnalysisUpdate?.(update, lifecycle); background.consumers.onAnalysisUpdate?.(update, lifecycle); },
   };
   const connectionChanged = useCallback((generation: number | null) => { resource.connectionChanged(generation); background.connectionChanged(generation); }, [resource.connectionChanged, background.connectionChanged]);
   return { ...resource, consumers, connectionChanged, acceptedDecisions, rowAnalyses, rowErrors, selectedDecisionId, expandedDecisionId, pinned, view,
-    selectView: (view: 'live' | 'hand') => { if (table) setViewSelection({ tableId: table.tableSessionId, view }); address?.choose(view); }, addressTab: address?.tab, chooseTab: address?.choose,
-    selectDecision: (id: string) => { if (table) { setViewSelection({ tableId: table.tableSessionId, view: 'hand' }); address?.choose('hand'); setSelection(id ? { tableId: table.tableSessionId, handId: table.view.state.handId, newestAccepted, decisionId: id } : undefined); } },
-    collapseDecision: () => { if (table && selectedDecisionId) setSelection({ tableId: table.tableSessionId, handId: table.view.state.handId, newestAccepted, decisionId: selectedDecisionId, collapsed: true }); },
+    selectView: (view: 'live' | 'hand') => { if (table) setViewSelection({ tableId: table.tableId, view }); address?.choose(view); }, addressTab: address?.tab, chooseTab: address?.choose,
+    selectDecision: (id: string) => { if (table) { setViewSelection({ tableId: table.tableId, view: 'hand' }); address?.choose('hand'); setSelection(id ? { tableId: table.tableId, handId: table.view.state.handId, newestAccepted, decisionId: id } : undefined); } },
+    collapseDecision: () => { if (table && selectedDecisionId) setSelection({ tableId: table.tableId, handId: table.view.state.handId, newestAccepted, decisionId: selectedDecisionId, collapsed: true }); },
     canEvaluate: !!target, evaluate: () => resource.request() };
 }

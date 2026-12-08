@@ -24,7 +24,7 @@ export interface FoundGroup {
   readonly key: string;
   /** The Sitting the header opens. */
   readonly ref: SittingRef;
-  readonly tableSessionId: string;
+  readonly tableId: string;
   readonly bigBlind: number;
   /** The table's name, "6-max Hold’em". */
   readonly name: string;
@@ -46,16 +46,16 @@ export interface FoundGroup {
  */
 export function foundGroups(
   pages: readonly FoundHands[], saved: readonly SavedTable[], mode: TableMode, now: number, live?: LiveDetails,
-  score: (tableSessionId: string) => (decisionId: string) => number | undefined = () => () => undefined,
+  score: (tableId: string) => (decisionId: string) => number | undefined = () => () => undefined,
 ): FoundGroup[] {
   const groups = new Map<string, FoundGroup>();
   for (const { groups: page } of pages) for (const { sitting, hands } of page) {
     const row = sheetRow(saved, sitting, mode, now, live);
     if (!row) continue;
-    const key = `${sitting.tableSessionId}/${sitting.number}`, rows = hands.map(hand => handRow(hand, sitting.stakes.bigBlind, score(sitting.tableSessionId)));
+    const key = `${sitting.tableId}/${sitting.number}`, rows = hands.map(hand => handRow(hand, sitting.stakes.bigBlind, score(sitting.tableId)));
     const earlier = groups.get(key);
     groups.set(key, earlier ? { ...earlier, rows: [...earlier.rows, ...rows] } : {
-      key, ref: { tableSessionId: sitting.tableSessionId, number: sitting.number }, tableSessionId: sitting.tableSessionId, bigBlind: sitting.stakes.bigBlind,
+      key, ref: { tableId: sitting.tableId, number: sitting.number }, tableId: sitting.tableId, bigBlind: sitting.stakes.bigBlind,
       name: row.name, sitting: row.sitting, played: row.played.day, span: row.played.span, found: matchCount(sitting.matchingHandCount, sitting.handCount),
       label: `${row.name}, ${row.sitting}`, rows,
     });

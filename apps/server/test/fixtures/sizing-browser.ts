@@ -1,16 +1,16 @@
 /** Local browser acceptance fixture; Bots Call or Check through trusted controller authority. */
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { createServer } from '../../src/server.js';
-import type { TableSessionControllerCommands } from '../../src/mutations.js';
+import type { TableControllerCommands } from '../../src/mutations.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error('Set TEST_DATABASE_URL to a real isolated PostgreSQL test database.');
 const schema = 'browser_sizing_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 await administration.query('CREATE SCHEMA "' + schema + '"');
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 const app = await createServer({ journalConnectionTimeoutMs: 10_000, automaticBots: false, databaseUrl, schema, onControllerCommandsReady: commands => { controllers = commands; } });
 const running = new Set<string>();
 const port = Number(process.env.PORT ?? 3006);
@@ -20,8 +20,8 @@ async function advance(id: string, cookie: string) {
   running.add(id);
   try {
     for (;;) {
-      const response = await fetch(base + '/api/table-sessions/' + id, { headers: { cookie } });
-      const table = await response.json() as ObservableTableSession;
+      const response = await fetch(base + '/api/tables/' + id, { headers: { cookie } });
+      const table = await response.json() as ObservableTable;
       const actor = table.bindings.find(binding => binding.participantId === table.view.state.actorId);
       if (actor?.controller.kind !== 'bot') return;
       // Bots act only once their Action Window opens (system clock).
@@ -34,7 +34,7 @@ async function advance(id: string, cookie: string) {
   } finally { running.delete(id); }
 }
 app.addHook('onResponse', async request => {
-  const match = /^\/api\/table-sessions\/([^/]+)\/(?:start-hand|act)$/.exec(request.url);
+  const match = /^\/api\/tables\/([^/]+)\/(?:start-hand|act)$/.exec(request.url);
   if (request.method === 'POST' && match) void advance(match[1]!, request.headers.cookie ?? '').catch(error => console.error(error));
 });
 await app.listen({ host: '127.0.0.1', port });

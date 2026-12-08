@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTableSession, type ObservableTableUpdate, type ScoreSummary, type SittingsSummary, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTable, type ObservableTableUpdate, type ScoreSummary, type SittingsSummary, type StrategyDescriptor } from '@poker/contracts';
 import { createStrategy, type Strategy } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
@@ -62,31 +62,31 @@ const stakes = { seatCount: 3, smallBlind: 10, bigBlind: 20, minimumBuyIn: 1000,
 /** A table of Ann's; at an Online Table Ben joins through its Join Link. */
 async function table(mode: 'practice' | 'online' = 'online') {
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode, configuration: stakes })).json();
-  const id = created.tableSessionId as string;
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode, configuration: stakes })).json();
+  const id = created.tableId as string;
   const annId = created.bindings[0].participantId as string;
-  const view = async (cookie = ann): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
+  const view = async (cookie = ann): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
   const t = {
     id, ann, annId, view,
     async join(name: string) {
       const cookie = await guest(name);
-      const joined = await (await post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() })).json();
+      const joined = await (await post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID() })).json();
       return { cookie, participantId: joined.participantId as string };
     },
     /** A poker mutation from a User, at the poker revision that User last saw. */
     async as(cookie: string, kind: string, fields: object = {}) {
-      return post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+      return post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
     },
-    /** The owner's table options change, at the session revision that User last saw. */
+    /** The owner's table options change, at the table revision that User last saw. */
     async options(options: object, cookie = ann, requestId: string = randomUUID()) {
-      return post('/api/table-sessions/' + id + '/set-table-options', cookie, { requestId, expectedSessionRevision: (await view(cookie)).sessionRevision, options });
+      return post('/api/tables/' + id + '/set-table-options', cookie, { requestId, expectedTableRevision: (await view(cookie)).tableRevision, options });
     },
     connect: (cookie = ann) => connectLive(base, cookie, id),
     /** Analysis of a decision for the requesting User's own Participant; `live` asks for it as Live Analysis. */
-    analyze: (cookie: string, decisionId: string, live?: true) => post('/api/table-sessions/' + id + '/analysis', cookie, { decisionId, ...(live ? { live } : {}) }),
-    result: async (cookie: string, requestId: string): Promise<DecisionAnalysis> => (await get('/api/table-sessions/' + id + '/analysis/' + requestId, cookie)).json(),
-    summary: async (cookie: string, path: 'hand-summaries' | 'session-summaries', body: object): Promise<ScoreSummary> => (await post('/api/table-sessions/' + id + '/' + path, cookie, body)).json(),
-    summaryResult: async (cookie: string, requestId: string): Promise<ScoreSummary> => (await get('/api/table-sessions/' + id + '/summaries/' + requestId, cookie)).json(),
+    analyze: (cookie: string, decisionId: string, live?: true) => post('/api/tables/' + id + '/analysis', cookie, { decisionId, ...(live ? { live } : {}) }),
+    result: async (cookie: string, requestId: string): Promise<DecisionAnalysis> => (await get('/api/tables/' + id + '/analysis/' + requestId, cookie)).json(),
+    summary: async (cookie: string, path: 'hand-summaries' | 'table-summaries', body: object): Promise<ScoreSummary> => (await post('/api/tables/' + id + '/' + path, cookie, body)).json(),
+    summaryResult: async (cookie: string, requestId: string): Promise<ScoreSummary> => (await get('/api/tables/' + id + '/summaries/' + requestId, cookie)).json(),
   };
   return t;
 }
@@ -128,21 +128,21 @@ test('Allow Live Analysis is an Online Table option, on by default and visible t
   expect(await refusal(await t.options({ allowLiveAnalysis: false }, ben.cookie))).toEqual({ status: 403, code: 'table-owner-required' });
   for (const options of [{}, { allowLiveAnalysis: 'no' }, { allowLiveAnalysis: null }, { liveAnalysis: false }, []])
     expect(await refusal(await t.options(options))).toEqual({ status: 400, code: 'invalid-table-options' });
-  const stale = await post('/api/table-sessions/' + t.id + '/set-table-options', t.ann, { requestId: randomUUID(), expectedSessionRevision: (await t.view()).sessionRevision - 1, options: { allowLiveAnalysis: false } });
-  expect(await refusal(stale)).toEqual({ status: 409, code: 'stale-session-revision' });
+  const stale = await post('/api/tables/' + t.id + '/set-table-options', t.ann, { requestId: randomUUID(), expectedTableRevision: (await t.view()).tableRevision - 1, options: { allowLiveAnalysis: false } });
+  expect(await refusal(stale)).toEqual({ status: 409, code: 'stale-table-revision' });
   expect((await t.view()).options.allowLiveAnalysis).toBe(true);
 
   const before = await t.view();
   const changed = await t.options({ allowLiveAnalysis: false }, t.ann, 'disallow');
   expect(changed.status).toBe(200);
-  expect(await changed.json()).toEqual({ ok: true, tableSessionId: t.id, pokerRevision: before.pokerRevision, sessionRevision: before.sessionRevision + 1 });
+  expect(await changed.json()).toEqual({ ok: true, tableId: t.id, pokerRevision: before.pokerRevision, tableRevision: before.tableRevision + 1 });
   // Everyone sees the table's setting, in their views and live.
   for (const cookie of [t.ann, ben.cookie]) expect((await t.view(cookie)).options).toEqual({ actionTimeLimitSeconds: 30, allowLiveAnalysis: false });
   await expect.poll(() => updates(benLive).at(-1)?.options).toEqual({ actionTimeLimitSeconds: 30, allowLiveAnalysis: false });
   // A retry returns the remembered outcome; setting the current value again changes nothing.
-  expect(await (await post('/api/table-sessions/' + t.id + '/set-table-options', t.ann, { requestId: 'disallow', expectedSessionRevision: before.sessionRevision, options: { allowLiveAnalysis: false } })).json()).toMatchObject({ ok: true, sessionRevision: before.sessionRevision + 1 });
+  expect(await (await post('/api/tables/' + t.id + '/set-table-options', t.ann, { requestId: 'disallow', expectedTableRevision: before.tableRevision, options: { allowLiveAnalysis: false } })).json()).toMatchObject({ ok: true, tableRevision: before.tableRevision + 1 });
   const unchanged = await t.view();
-  expect(await (await t.options({ allowLiveAnalysis: false })).json()).toEqual({ ok: true, tableSessionId: t.id, pokerRevision: unchanged.pokerRevision, sessionRevision: unchanged.sessionRevision });
+  expect(await (await t.options({ allowLiveAnalysis: false })).json()).toEqual({ ok: true, tableId: t.id, pokerRevision: unchanged.pokerRevision, tableRevision: unchanged.tableRevision });
   expect(await t.view()).toEqual(unchanged);
 
   // Not during a Hand, until the Settle after its payout ends.
@@ -207,7 +207,7 @@ test('Live Analysis of a decision whose Action Window opened while the table dis
   expect((await t.analyze(cookieOf(hand.view.state.actorId!), hand.view.state.decisionId!, true)).status).toBe(200);
 });
 
-test('an Online Timeout Action is scored as the player’s own decision, in Decision Scores and in Hand and Session summaries', async () => {
+test('an Online Timeout Action is scored as the player’s own decision, in Decision Scores and in Hand and Table summaries', async () => {
   const { t, cookieOf } = await headsUp();
   const hand = await dealt(t, 'hand-1');
   const { participantId: actor, decisionId, deadlineAt } = hand.schedule.actionWindow!;
@@ -220,12 +220,12 @@ test('an Online Timeout Action is scored as the player’s own decision, in Deci
   await expect.poll(async () => (await t.result(cookieOf(actor), scored.requestId)).status).toBe('complete');
   expect(await t.result(cookieOf(actor), scored.requestId)).toMatchObject({ scores: { decisionScore: expect.any(Number), actionRankScore: expect.any(Number) } });
   clock.advance(presentedFor('payout', 'online'));
-  for (const [path, body] of [['hand-summaries', { handId: 'hand-1' }], ['session-summaries', {}]] as const) {
+  for (const [path, body] of [['hand-summaries', { handId: 'hand-1' }], ['table-summaries', {}]] as const) {
     const summary = await t.summary(cookieOf(actor), path, body);
     expect(summary).toMatchObject({ decisionIds: [decisionId], decisionCount: 1 });
     await expect.poll(async () => (await t.summaryResult(cookieOf(actor), summary.requestId)).status).toBe('complete');
   }
-  // The Online page's Sittings agree with the Session summary: the Timeout Action is the User's own decision, and
+  // The Online page's Sittings agree with the Table summary: the Timeout Action is the User's own decision, and
   // counted in a Sittings Score Summary (ADR-0042, ADR-0041 story 65).
   const sittingsSummary = (cookie: string) => post('/api/sittings/summaries', cookie, { mode: 'online' }).then(response => response.json() as Promise<SittingsSummary>);
   const history = await sittingsSummary(cookieOf(actor));
@@ -311,7 +311,7 @@ test('two players in one Hand study privately, from what each observed at the de
     expect(analysis).toMatchObject({ participantId, decisionId, referenceStrategy: reference[participantId] });
     requested.push({ cookie, requestId: analysis.requestId });
     for (const path of ['/analysis/' + analysis.requestId, '/analysis/' + analysis.requestId + '/retry'])
-      expect((await (path.endsWith('retry') ? post('/api/table-sessions/' + t.id + path, other, {}) : get('/api/table-sessions/' + t.id + path, other))).status).toBe(404);
+      expect((await (path.endsWith('retry') ? post('/api/tables/' + t.id + path, other, {}) : get('/api/tables/' + t.id + path, other))).status).toBe(404);
   }
   for (const { cookie, requestId } of requested) await expect.poll(async () => (await t.result(cookie, requestId)).status).toBe('complete');
   // Each evaluation saw exactly what its player observed at that decision: no later street, no opponent's cards.

@@ -37,7 +37,7 @@ export interface Owner {
 /** An owner whose summary runs as a named User's `history-analysis`. */
 export type UserOwner = Owner & { readonly userId: string };
 /**
- * One ordinary Score Summary over a frozen set: a table's Hand or Session summary, or one set of a history request.
+ * One ordinary Score Summary over a frozen set: a table's Hand or Table summary, or one set of a history request.
  * The score analysis a Sittings read waits on is one too, taking no mean (`list`), so it shares every rule of a summary's state.
  */
 export interface Entry {
@@ -147,12 +147,12 @@ export function createSharedAnalyses(analysis: ReturnType<typeof createAnalysis>
   }
   function watch(dependency: Dependency, state: DecisionAnalysis) {
     dependency.observedAttempt = state.attemptId; dependency.state = state;
-    dependency.settlements.set(state.attemptId, analysis.waitForSettlement(state.tableSessionId, state.requestId, dependency.input.identity.participantId, state.attemptId).then(() => { dependency.settledAttempts.add(state.attemptId); }));
+    dependency.settlements.set(state.attemptId, analysis.waitForSettlement(state.tableId, state.requestId, dependency.input.identity.participantId, state.attemptId).then(() => { dependency.settledAttempts.add(state.attemptId); }));
     changed(dependency); void observe(dependency, state);
   }
   async function observe(dependency: Dependency, initial: DecisionAnalysis) {
     try {
-      const result = initial.status === 'pending' ? await analysis.waitForResult(initial.tableSessionId, initial.requestId, dependency.input.identity.participantId) : initial;
+      const result = initial.status === 'pending' ? await analysis.waitForResult(initial.tableId, initial.requestId, dependency.input.identity.participantId) : initial;
       if (stopped || !result || dependency.observedAttempt !== initial.attemptId) return;
       if (result.attemptId !== initial.attemptId) { watch(dependency, result); return; }
       if (result.status === 'complete' && dependency.input.acceptedAction && !result.scores) {
@@ -173,7 +173,7 @@ export function createSharedAnalyses(analysis: ReturnType<typeof createAnalysis>
     dependency.retryRequested = false;
     const schedule: AnalysisSchedule = dependency.userId ? { purpose: 'history-analysis', userId: dependency.userId } : 'summary-analysis';
     try {
-      if (retry && previous?.status === 'error') await analysis.retry(previous.tableSessionId, previous.requestId, dependency.input.identity.participantId);
+      if (retry && previous?.status === 'error') await analysis.retry(previous.tableId, previous.requestId, dependency.input.identity.participantId);
       const state = await analysis.getOrStart(dependency.input, schedule);
       dependency.failure = undefined; dependency.starting = false; watch(dependency, state);
     }

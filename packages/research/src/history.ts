@@ -1,16 +1,16 @@
-import { decisionStep, hasDecisionFilter, hasHandFilter, hasScoreFilter, sittingBreakdownValues, sittingGapMs, type SittingBreakdown, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableSessionHistory, type HistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableSessionId } from '@poker/contracts';
+import { decisionStep, hasDecisionFilter, hasHandFilter, hasScoreFilter, sittingBreakdownValues, sittingGapMs, type SittingBreakdown, type Sitting, type SittingHand, type ChipAmount, type DecisionFacts, type DecisionId, type HistoryFilter, type NumberRange, type ObservableHandReplay, type ObservableHistoryEntry, type ObservableHandHistory, type HistoryDecision, type ParticipantId, type ScoreAverages, type ScoreSummaryScope, type Stakes, type TableHandReplay, type TableHistoryHand, type TableHistoryHandHead, type TableHistoryResult, type TableReplayStep, type TableMode, type TableId } from '@poker/contracts';
 import { decisionSituation } from './decision-facts.js';
 import { handPositions } from './position.js';
 
 /**
  * The history computations of Table History and the Sittings (ADR-0041, ADR-0042), as plain functions over participant-safe
- * inputs: one Participant's Observable Session History, the engine's Replay Steps for them, and the table's public facts.
+ * inputs: one Participant's Observable Hand History, the engine's Replay Steps for them, and the table's public facts.
  * None of them sees an unrevealed hole card, a burn card, the deck or the master seed. The server authorizes the read,
  * reads the table, chooses each request's Strategy and caches and schedules the analyses; Research decides what the
  * history says.
  */
 
-/** One completed Hand of a Participant's Observable Session History. */
+/** One completed Hand of a Participant's Observable Hand History. */
 export interface CompletedHand {
   readonly entry: ObservableHistoryEntry & { readonly result: NonNullable<ObservableHistoryEntry['result']> };
   /** The engine's table-wide Hand sequence. */
@@ -21,7 +21,7 @@ export interface CompletedHand {
 
 /** A table as one Participant reads its history: its public facts, and the Participant every read is built for. */
 export interface HistoryViewer {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly mode: TableMode;
   /** The viewer's Participant. */
   readonly participantId: ParticipantId;
@@ -78,7 +78,7 @@ export function viewerNet(entry: CompletedHand['entry'], participantId: Particip
 }
 
 /** One of the viewer's Sittings at a table, as `tableSittings` works it out. */
-export type TableSitting = Omit<Sitting, 'tableSessionId' | 'mode' | 'seatCount' | 'stakes'>;
+export type TableSitting = Omit<Sitting, 'tableId' | 'mode' | 'seatCount' | 'stakes'>;
 /**
  * The analysed scores of the viewer's decisions at one table, by Decision ID, once every analysis a score range waits on
  * has succeeded. A decision without scores passes no score range.
@@ -169,16 +169,16 @@ function runHands(run: ReturnType<typeof sittingRuns>[number], viewer: HistoryVi
  * Whether a Sitting passes the Sitting filters of `filter` (ADR-0042): at one of its tables, any part of it inside its
  * time window (edges included), and its net result the one asked for. Even Sittings pass only with no result filter.
  */
-export function sittingAdmitted(sitting: Pick<Sitting, 'tableSessionId' | 'startedAt' | 'endedAt' | 'net'>, filter: HistoryFilter): boolean {
+export function sittingAdmitted(sitting: Pick<Sitting, 'tableId' | 'startedAt' | 'endedAt' | 'net'>, filter: HistoryFilter): boolean {
   const { tables, window, result } = filter;
-  if (tables && !tables.includes(sitting.tableSessionId)) return false;
+  if (tables && !tables.includes(sitting.tableId)) return false;
   if (window?.min !== undefined && sitting.endedAt < window.min) return false;
   if (window?.max !== undefined && sitting.startedAt > window.max) return false;
   return result === undefined || (result === 'won' ? sitting.net > 0 : sitting.net < 0);
 }
 /** Sittings in the ledger's order: the latest `endedAt` first; at the same time, by table, and the later Sitting first. */
-export const newestSittingsFirst = <T extends Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>>(sittings: readonly T[]): T[] =>
-  [...sittings].sort((a, b) => b.endedAt - a.endedAt || (a.tableSessionId < b.tableSessionId ? -1 : a.tableSessionId > b.tableSessionId ? 1 : 0) || b.number - a.number);
+export const newestSittingsFirst = <T extends Pick<Sitting, 'tableId' | 'number' | 'endedAt'>>(sittings: readonly T[]): T[] =>
+  [...sittings].sort((a, b) => b.endedAt - a.endedAt || (a.tableId < b.tableId ? -1 : a.tableId > b.tableId ? 1 : 0) || b.number - a.number);
 
 /**
  * One completed Hand replayed for the viewer: the engine's Replay Steps as they may see them, with the Hand's number,
@@ -202,7 +202,7 @@ export function tableHandReplay(replay: ObservableHandReplay, hand: TableHistory
     dealtIn: hand.dealtIn.map(({ participantId, name }) => ({ participantId, name })), viewerDealtIn: hand.viewerDealtIn,
   };
   const steps = replay.steps.map((step): TableReplayStep => step.kind === 'result' ? { ...step, result } : step);
-  return { ...replay, steps, tableSessionId: viewer.tableSessionId, mode: viewer.mode, viewerParticipantId: viewer.participantId, hand: head, participants };
+  return { ...replay, steps, tableId: viewer.tableId, mode: viewer.mode, viewerParticipantId: viewer.participantId, hand: head, participants };
 }
 
 /**
@@ -218,7 +218,7 @@ export function ownDecisions(hands: readonly CompletedHand[], viewer: HistoryVie
       if (decision.action.participantId !== participantId) continue;
       const seen = decision.state.participants.find(participant => participant.participantId === participantId);
       decisions.push({
-        tableSessionId: viewer.tableSessionId, seatCount, stakes,
+        tableId: viewer.tableId, seatCount, stakes,
         handId: entry.handId, handNumber, completedAt,
         decisionId: decision.decisionId, action: decision.action.action,
         holeCards: [...seen?.holeCards ?? []], board: [...decision.state.board],
@@ -230,17 +230,17 @@ export function ownDecisions(hands: readonly CompletedHand[], viewer: HistoryVie
 }
 
 /**
- * The viewer's own decisions a table-scoped Score Summary covers: in one Hand, or in every completed Hand of the Table
- * Session, in decision order.
+ * The viewer's own decisions a table-scoped Score Summary covers: in one Hand, or in every completed Hand of the
+ * table, in decision order.
  */
-export function ownDecisionIds(history: ObservableSessionHistory, participantId: ParticipantId, scope: ScoreSummaryScope): DecisionId[] {
-  return history.filter(hand => scope.scope === 'table-session' ? hand.result !== undefined : hand.handId === scope.handId)
+export function ownDecisionIds(history: ObservableHandHistory, participantId: ParticipantId, scope: ScoreSummaryScope): DecisionId[] {
+  return history.filter(hand => scope.scope === 'table' ? hand.result !== undefined : hand.handId === scope.handId)
     .flatMap(hand => hand.decisions.filter(decision => decision.action.participantId === participantId).map(decision => decision.decisionId));
 }
 
 const listOrder = (a: { readonly decision: HistoryDecision; readonly index: number }, b: { readonly decision: HistoryDecision; readonly index: number }) =>
   b.decision.completedAt - a.decision.completedAt
-  || (a.decision.tableSessionId < b.decision.tableSessionId ? -1 : a.decision.tableSessionId > b.decision.tableSessionId ? 1 : 0)
+  || (a.decision.tableId < b.decision.tableId ? -1 : a.decision.tableId > b.decision.tableId ? 1 : 0)
   || b.decision.handNumber - a.decision.handNumber
   || a.index - b.index;
 /** Decisions, each with what was frozen for it, in the list's order: the most recently completed Hand first, and decisions in the order they were made within a
@@ -274,11 +274,11 @@ export const scoreAdmission = (filter: HistoryFilter): ((scores: ScoreAverages) 
 /** A breakdown of the Sittings summaries (ADR-0042). */
 export type SummaryBreakdown = SittingBreakdown;
 /** The bucket a decision falls in under a breakdown: its street, Position, action type or table. */
-export const historyBreakdownValue = (breakdown: SummaryBreakdown, facts: DecisionFacts & { readonly tableSessionId?: TableSessionId }): string =>
-  breakdown === 'action' ? facts.action.type : breakdown === 'table' ? facts.tableSessionId ?? '' : facts[breakdown];
+export const historyBreakdownValue = (breakdown: SummaryBreakdown, facts: DecisionFacts & { readonly tableId?: TableId }): string =>
+  breakdown === 'action' ? facts.action.type : breakdown === 'table' ? facts.tableId ?? '' : facts[breakdown];
 /** The values a breakdown has buckets for, in order: declared order, or for Table the order the decisions name their tables in. */
 const breakdownValues = (breakdown: SummaryBreakdown, decisions: readonly HistoryDecision[]): readonly string[] =>
-  breakdown === 'table' ? [...new Set(decisions.map(decision => decision.tableSessionId))] : sittingBreakdownValues[breakdown];
+  breakdown === 'table' ? [...new Set(decisions.map(decision => decision.tableId))] : sittingBreakdownValues[breakdown];
 /** The frozen sets of a summary, as `summarySets` returns them. */
 export interface SummarySets<T> {
   readonly members: T[];

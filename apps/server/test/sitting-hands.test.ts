@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { SittingHands, TableHandReplay, TableHistory } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { practiceScripts } from './fixtures/practice-scripts.js';
 
@@ -16,7 +16,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controller: TableSessionControllerCommands;
+let controller: TableControllerCommands;
 beforeAll(async () => {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controller = commands; } });
@@ -24,10 +24,10 @@ beforeAll(async () => {
 });
 afterAll(async () => { await server?.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); await administration.end(); });
 
-const tableHistory = async (id: string, cookie: string): Promise<TableHistory> => (await get('/api/table-sessions/' + id + '/history', cookie)).json();
+const tableHistory = async (id: string, cookie: string): Promise<TableHistory> => (await get('/api/tables/' + id + '/history', cookie)).json();
 /** One page of a Sitting's Hands, as the response came. */
 const sittingHands = (id: string, number: number, cookie: string, page: { limit?: number; offset?: number } = {}) =>
-  get(`/api/table-sessions/${id}/sittings/${number}/hands?` + new URLSearchParams({ ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), cookie);
+  get(`/api/tables/${id}/sittings/${number}/hands?` + new URLSearchParams({ ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), cookie);
 const sittingHandsOk = async (...args: Parameters<typeof sittingHands>): Promise<SittingHands> => { const response = await sittingHands(...args); expect(response.status).toBe(200); return response.json(); };
 
 const { guest, get, practice, threeBet, walk, smallBlindFold, steal } = practiceScripts({ base: () => base, clock, controller: () => controller });
@@ -45,7 +45,7 @@ test("a Sitting's Hands come newest first, each with its Position, the User's ho
   const own = (handNumber: number) => handOf(handNumber).dealtIn.find(dealt => dealt.participantId === history.viewerParticipantId)!.holeCards;
 
   const { sitting, total, offset, hands } = await sittingHandsOk(t.id, 1, t.owner);
-  expect(sitting).toMatchObject({ tableSessionId: t.id, mode: 'practice', number: 1, handCount: 4, net: 190 + 10 - 10 + 30, latest: true });
+  expect(sitting).toMatchObject({ tableId: t.id, mode: 'practice', number: 1, handCount: 4, net: 190 + 10 - 10 + 30, latest: true });
   expect([total, offset]).toEqual([4, 0]);
   expect(hands.map(hand => hand.handNumber)).toEqual([4, 3, 2, 1]);
   expect(hands.map(hand => hand.completedAt)).toEqual(history.hands.map(hand => hand.completedAt).reverse());
@@ -68,7 +68,7 @@ test("a Sitting's Hands come newest first, each with its Position, the User's ho
 
   // A decision opens the Replay of its Hand at its step: that Hand's Replay has the step.
   const decision = hands[3]!.decisions[1]!;
-  const replay: TableHandReplay = await (await get(`/api/table-sessions/${t.id}/history/${hands[3]!.handId}`, t.owner)).json();
+  const replay: TableHandReplay = await (await get(`/api/tables/${t.id}/history/${hands[3]!.handId}`, t.owner)).json();
   expect(replay.steps.map(step => step.state.decisionId)).toContain(decision.decisionId);
   expect(decision.decisionId.endsWith('/' + decision.step)).toBe(true);
 });
@@ -110,7 +110,7 @@ test("a User cannot read another User's Sitting, nor one that is not there, nor 
   }
   expect((await sittingHands(randomUUID(), 1, t.owner)).status).toBe(404);
   expect((await sittingHands('not-a-table', 1, t.owner)).status).toBe(404);
-  expect((await fetch(`${base}/api/table-sessions/${t.id}/sittings/1/hands`)).status).toBe(401);
+  expect((await fetch(`${base}/api/tables/${t.id}/sittings/1/hands`)).status).toBe(401);
   // Hers still reads.
   expect((await sittingHands(t.id, 1, t.owner)).status).toBe(200);
 });

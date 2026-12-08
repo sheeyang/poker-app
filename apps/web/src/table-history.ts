@@ -1,4 +1,4 @@
-import type { Card, ObservableTableSession, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome, TableHistorySitting } from '@poker/contracts';
+import type { Card, ObservableTable, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome, TableHistorySitting } from '@poker/contracts';
 import { actionWindowOpen, deadlineCountdown } from './presentation.js';
 import { chips } from './table-model.js';
 import { tablePath } from './table-address.js';
@@ -166,15 +166,15 @@ export function historyStanding(history: TableHistory): { readonly kind: 'left' 
  * opens, names the way back to the table, and carries the seconds left to their Action Deadline, which never pauses.
  * Undefined while it is not their turn.
  */
-export function returnBar(table: ObservableTableSession, serverNow: number): { readonly href: string; readonly countdown?: number } | undefined {
+export function returnBar(table: ObservableTable, serverNow: number): { readonly href: string; readonly countdown?: number } | undefined {
   const seated = table.view.state.participants.some(participant => participant.participantId === table.viewerParticipantId && participant.seat !== null);
   if (!seated || !actionWindowOpen(table, table.viewerParticipantId, serverNow)) return undefined;
   const countdown = deadlineCountdown(table, serverNow);
-  return { href: tablePath(table.mode, table.tableSessionId), ...(countdown !== undefined ? { countdown } : {}) };
+  return { href: tablePath(table.mode, table.tableId), ...(countdown !== undefined ? { countdown } : {}) };
 }
 
 /**
- * A table's Score Summary (a Hand's, the Session's, or Table History's) as the Trainer follows it on the user channel:
+ * A table's Score Summary (a Hand's, the table's, or Table History's) as the Trainer follows it on the user channel:
  * Analyzing with its count until it is complete, empty or in Error, which only a Retry moves on from.
  */
 export const followedTableSummary: Followed<ScoreSummary> = {

@@ -1,13 +1,13 @@
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type ActionWindow, type ObservableTableSession, type TableMode } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type ActionWindow, type ObservableTable, type TableMode } from '@poker/contracts';
 import { liveAnalysisAllowed, liveAnalysisOn, tableLiveAnalysisNote } from '../src/live-analysis.js';
 import { AnalysisPanel } from '../src/analysis-panel.js';
 
-function table({ mode = 'online', allowLiveAnalysis = true, liveAnalysis = true, actionWindow = null }: { mode?: TableMode; allowLiveAnalysis?: boolean; liveAnalysis?: boolean; actionWindow?: ActionWindow | null } = {}): ObservableTableSession {
+function table({ mode = 'online', allowLiveAnalysis = true, liveAnalysis = true, actionWindow = null }: { mode?: TableMode; allowLiveAnalysis?: boolean; liveAnalysis?: boolean; actionWindow?: ActionWindow | null } = {}): ObservableTable {
   return {
-    tableSessionId: 'table', mode, options: { actionTimeLimitSeconds: 30, allowLiveAnalysis }, viewerParticipantId: 'you', ownerParticipantId: 'owner', pokerRevision: 3, sessionRevision: 5,
+    tableId: 'table', mode, options: { actionTimeLimitSeconds: 30, allowLiveAnalysis }, viewerParticipantId: 'you', ownerParticipantId: 'owner', pokerRevision: 3, tableRevision: 5,
     bindings: [{ participantId: 'you', name: 'You', controller: { kind: 'player' } }, { participantId: 'owner', name: 'Ann', controller: { kind: 'player' } }],
     trainerConfiguration: { ...defaultTrainerConfiguration, liveAnalysis }, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow }, serverTime: 0, pendingChanges: [],
@@ -42,7 +42,7 @@ test('everyone at an Online Table is told the table’s setting; a Practice Tabl
 
 test('when the table disallows it, the analysis panel shows that and disables the Live Analysis switch', () => {
   type Props = ComponentProps<typeof AnalysisPanel>;
-  const render = (current: ObservableTableSession) => renderToStaticMarkup(createElement(AnalysisPanel, { table: current, analysis: { view: 'live', acceptedDecisions: [], selectedDecisionId: '' } as unknown as Props['analysis'], summary: { handId: 'hand-2' } as Props['summary'], sessionSummary: {} as Props['sessionSummary'], command: { busy: false } as Props['command'], close: () => {} }));
+  const render = (current: ObservableTable) => renderToStaticMarkup(createElement(AnalysisPanel, { table: current, analysis: { view: 'live', acceptedDecisions: [], selectedDecisionId: '' } as unknown as Props['analysis'], summary: { handId: 'hand-2' } as Props['summary'], tableSummary: {} as Props['tableSummary'], command: { busy: false } as Props['command'], close: () => {} }));
   const disallowed = render(table({ actionWindow: viewersWindow({ liveAnalysisDisallowed: true }) }));
   expect(disallowed).toContain('Live Analysis isn’t allowed at this table.');
   expect(disallowed).toContain('The Table Owner has turned off Live Analysis at this table.');

@@ -3,7 +3,7 @@ import { tablePasswordLength, type ApplicationRejection } from '@poker/contracts
 
 /**
  * Table Passwords (ADR-0033). A table keeps only a salted, slow hash of its password, server-only on the Persisted
- * Table Session: never in its Table Session Record, a projection, a response or a request fingerprint. People reuse
+ * table: never in its Table Record, a projection, a response or a request fingerprint. People reuse
  * passwords, so a leak of the server's data must not expose them.
  */
 const cost: ScryptOptions = { N: 16384, r: 8, p: 1 };

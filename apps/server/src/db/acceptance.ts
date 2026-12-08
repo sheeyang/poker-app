@@ -5,8 +5,8 @@ import type { openDatabase } from './database.js';
 
 export class CommitOutcomeUnknown extends Error {}
 export interface AttemptScope { readonly kind: 'creation' | 'table'; readonly id: string; readonly requestId: string }
-export interface Attempt extends AttemptScope { readonly fingerprint: string; readonly transactionId: string; readonly state: 'pending' | 'noncommit'; readonly tableSessionId?: string }
-export interface TransactionContext { readonly requestId: string; readonly tableSessionId?: string }
+export interface Attempt extends AttemptScope { readonly fingerprint: string; readonly transactionId: string; readonly state: 'pending' | 'noncommit'; readonly tableId?: string }
+export interface TransactionContext { readonly requestId: string; readonly tableId?: string }
 /** Trusted real-SQL fault tooling. A detached client remains owned and cleaned up by its fixture. */
 export interface AcceptanceFaults {
   readonly openClient?: (context: TransactionContext) => Promise<{ client: Client | PoolClient; release: (destroy?: boolean) => void } | undefined>;
@@ -27,9 +27,9 @@ export class AcceptanceTransactions {
   stop() { if (!this.stopped) { this.stopped = true; this.closing.reject(new Error('Server is closing.')); } }
   async close() { await this.journal.end(); }
   private active() { if (this.stopped) throw new Error('Server is closing.'); }
-  async run<T>(scope: AttemptScope, fingerprint: string, callback: (tx: Database) => Promise<T>, options: AcceptanceFaults & { beforeCommit?: () => Promise<void>; afterCommit?: () => Promise<void>; tableSessionId?: (result: T) => string | undefined } = {}): Promise<T> {
+  async run<T>(scope: AttemptScope, fingerprint: string, callback: (tx: Database) => Promise<T>, options: AcceptanceFaults & { beforeCommit?: () => Promise<void>; afterCommit?: () => Promise<void>; tableId?: (result: T) => string | undefined } = {}): Promise<T> {
     this.active();
-    const context = { requestId: scope.requestId, ...(scope.kind === 'table' ? { tableSessionId: scope.id } : {}) };
+    const context = { requestId: scope.requestId, ...(scope.kind === 'table' ? { tableId: scope.id } : {}) };
     const supplied = await options.openClient?.(context);
     const client = supplied?.client ?? await this.targets.connect();
     const release = supplied?.release ?? ((destroy?: boolean) => (client as PoolClient).release(destroy));
@@ -42,7 +42,7 @@ export class AcceptanceTransactions {
       const result = await callback(drizzle({ client, schema }));
       await Promise.race([options.beforeCommit?.() ?? Promise.resolve(), this.closing.promise]);
       this.active();
-      await this.journal.query('INSERT INTO acceptance_attempts(scope_kind, scope_id, request_id, fingerprint, transaction_id, state, table_session_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [scope.kind, scope.id, scope.requestId, fingerprint, xid.rows[0]!.xid, 'pending', scope.kind === 'table' ? scope.id : options.tableSessionId?.(result) ?? null]);
+      await this.journal.query('INSERT INTO acceptance_attempts(scope_kind, scope_id, request_id, fingerprint, transaction_id, state, table_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [scope.kind, scope.id, scope.requestId, fingerprint, xid.rows[0]!.xid, 'pending', scope.kind === 'table' ? scope.id : options.tableId?.(result) ?? null]);
       journaled = true;
       this.active();
       terminal = true;
@@ -66,8 +66,8 @@ export class AcceptanceTransactions {
     }
   }
   async attempts(): Promise<Attempt[]> {
-    const result = await this.journal.query('SELECT scope_kind, scope_id, request_id, fingerprint, transaction_id, state, table_session_id FROM acceptance_attempts');
-    return result.rows.map(row => ({ kind: row.scope_kind, id: row.scope_id, requestId: row.request_id, fingerprint: row.fingerprint, transactionId: row.transaction_id, state: row.state, ...(row.table_session_id ? { tableSessionId: row.table_session_id } : {}) }));
+    const result = await this.journal.query('SELECT scope_kind, scope_id, request_id, fingerprint, transaction_id, state, table_id FROM acceptance_attempts');
+    return result.rows.map(row => ({ kind: row.scope_kind, id: row.scope_id, requestId: row.request_id, fingerprint: row.fingerprint, transactionId: row.transaction_id, state: row.state, ...(row.table_id ? { tableId: row.table_id } : {}) }));
   }
   async find(scope: AttemptScope) { return (await this.attempts()).find(entry => entry.kind === scope.kind && entry.id === scope.id && entry.requestId === scope.requestId); }
   async status(attempt: Attempt): Promise<'committed' | 'noncommit' | 'pending'> {

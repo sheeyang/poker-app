@@ -11,17 +11,17 @@ import type { HandRow as ReviewHand } from './sitting-sheet.js';
  * what the address keeps as the viewer moves around Table History; `fromHere`, on the Practice and Online pages, makes this
  * page, with its sheet and filters, the one Table History's back link returns to.
  */
-export function HistoryLink({ mode, tableSessionId, handId, step, context, fromHere, className, label, children }: { mode: TableMode; tableSessionId: string; handId?: string; step?: string; context?: HistoryContext; fromHere?: boolean; className?: string; label?: string; children: ReactNode }) {
+export function HistoryLink({ mode, tableId, handId, step, context, fromHere, className, label, children }: { mode: TableMode; tableId: string; handId?: string; step?: string; context?: HistoryContext; fromHere?: boolean; className?: string; label?: string; children: ReactNode }) {
   const here = useRouterState({ select: state => state.location.pathname + state.location.searchStr });
   const from = fromHere ? here : context?.from;
   const search = { ...(handId ? { hand: handId, ...(step ? { step } : {}) } : {}), ...(context?.hands ? { hands: context.hands } : {}), ...(from ? { from } : {}) };
   return mode === 'online'
-    ? <Link className={className} aria-label={label} to="/online/$tableSessionId/history" params={{ tableSessionId }} search={search}>{children}</Link>
-    : <Link className={className} aria-label={label} to="/practice/$tableSessionId/history" params={{ tableSessionId }} search={search}>{children}</Link>;
+    ? <Link className={className} aria-label={label} to="/online/$tableId/history" params={{ tableId }} search={search}>{children}</Link>
+    : <Link className={className} aria-label={label} to="/practice/$tableId/history" params={{ tableId }} search={search}>{children}</Link>;
 }
 
 /** Where a list's links into Table History lead back to: the page they are on, or the context Table History already keeps. */
-export interface RowLinks { readonly mode: TableMode; readonly tableSessionId: string; readonly fromHere?: boolean; readonly context?: HistoryContext }
+export interface RowLinks { readonly mode: TableMode; readonly tableId: string; readonly fromHere?: boolean; readonly context?: HistoryContext }
 
 /**
  * One Hand of the User's review, in a Sitting's sheet and Find hands: its number, time and their Position; their cards

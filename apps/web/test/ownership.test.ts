@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession, type OwnerSuccession } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTable, type OwnerSuccession } from '@poker/contracts';
 import { leaveWarning, ownershipChange } from '../src/ownership.js';
 
 /** An Online Table owned by Ann, viewed by `viewer`, with Ben watching and a Bot. */
-function table(viewer: 'ann' | 'ben', ownerSuccession?: OwnerSuccession, owner: 'ann' | 'ben' = 'ann'): ObservableTableSession {
+function table(viewer: 'ann' | 'ben', ownerSuccession?: OwnerSuccession, owner: 'ann' | 'ben' = 'ann'): ObservableTable {
   return {
-    tableSessionId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: owner,
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: owner,
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: null }, serverTime: 0, pendingChanges: [],
     bindings: [{ participantId: 'ann', name: 'Ann', controller: { kind: 'player' } }, { participantId: 'ben', name: 'Ben', controller: { kind: 'player' } }, { participantId: 'rex', name: 'Rex', controller: { kind: 'bot', playingStrategy: { policy: { id: 'p', version: 'v1', configuration: {} }, selector: { id: 's', version: 'v1', configuration: {} } } } }],
     ...(ownerSuccession ? { ownerSuccession } : {}),

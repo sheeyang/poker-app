@@ -67,7 +67,7 @@ export const summaryBreakdowns = (scope: SummaryScope): { value: SittingBreakdow
 export const breakdownName = (breakdown: SittingBreakdown): string => breakdownNames[breakdown];
 const actionNames: Readonly<Record<DecisionActionType, string>> = { fold: 'Fold', check: 'Check', call: 'Call', bet: 'Bet', raise: 'Raise' };
 /** A bucket's name, as the filters name its value; a table bucket by its table's name (`tableName`), or "Table" when it is not known. */
-export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, tableName: (tableSessionId: string) => string | undefined): string =>
+export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, tableName: (tableId: string) => string | undefined): string =>
   breakdown === 'table' ? tableName(value) ?? 'Table' : breakdown === 'street' ? streetName(value as Street) : breakdown === 'action' ? actionNames[value as DecisionActionType] ?? value : value;
 
 /**
@@ -75,20 +75,20 @@ export const summaryBucketLabel = (breakdown: SittingBreakdown, value: string, t
  * lists and the hand filters narrowing their decisions. Summarize this Sitting: the hand filters, with the Sitting's
  * table and its span in place of the Sitting filters, which admit that one Sitting.
  */
-export function summaryFilter(filter: HistoryFilter, sitting?: Pick<Sitting, 'tableSessionId' | 'startedAt' | 'endedAt'>): HistoryFilter {
+export function summaryFilter(filter: HistoryFilter, sitting?: Pick<Sitting, 'tableId' | 'startedAt' | 'endedAt'>): HistoryFilter {
   if (!sitting) return filter;
   const { tables: _tables, window: _window, result: _result, ...hand } = filter;
-  return { ...hand, tables: [sitting.tableSessionId], window: { min: sitting.startedAt, max: sitting.endedAt } };
+  return { ...hand, tables: [sitting.tableId], window: { min: sitting.startedAt, max: sitting.endedAt } };
 }
 
 /**
  * Each decision's Decision Score that a finished summary covers, across the summaries given (those still Analyzing, in
  * Error, or not asked add nothing): for one table, the score of a decision there by its ID, as the sheet's Hand rows take it.
  */
-export function scoredDecisions(summaries: readonly (SittingsSummary | undefined)[]): (tableSessionId: string) => (decisionId: string) => number | undefined {
+export function scoredDecisions(summaries: readonly (SittingsSummary | undefined)[]): (tableId: string) => (decisionId: string) => number | undefined {
   const scores = new Map<string, number>();
-  for (const summary of summaries) for (const decision of summary?.summary.status === 'complete' ? summary.decisions ?? [] : []) scores.set(`${decision.tableSessionId}/${decision.decisionId}`, decision.decisionScore);
-  return tableSessionId => decisionId => scores.get(`${tableSessionId}/${decisionId}`);
+  for (const summary of summaries) for (const decision of summary?.summary.status === 'complete' ? summary.decisions ?? [] : []) scores.set(`${decision.tableId}/${decision.decisionId}`, decision.decisionScore);
+  return tableId => decisionId => scores.get(`${tableId}/${decisionId}`);
 }
 
 /**

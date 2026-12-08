@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { hashKey } from '@tanstack/react-query';
-import type { ScoreSummary, ObservableTableSession } from '@poker/contracts';
+import type { ScoreSummary, ObservableTable } from '@poker/contracts';
 import { api, createAnalysisTarget, useAnalysisResource } from '@poker/client';
 import { followedTableSummary } from './table-history.js';
 import { useFollowedCount } from './use-followed-request.js';
@@ -14,17 +14,17 @@ function useSummaryProgress<R extends { display?: { data?: ScoreSummary } }>(res
   return resource.display ? { ...resource, display: { ...resource.display, data } } : resource;
 }
 
-export function useHandSummary(table: ObservableTableSession | undefined) {
+export function useHandSummary(table: ObservableTable | undefined) {
   const handId = table?.view.state.handId;
-  const scope = hashKey([table?.tableSessionId, handId]);
+  const scope = hashKey([table?.tableId, handId]);
   const viewer = table?.viewerParticipantId;
   const decisionIds = table?.view.history.find(hand => hand.handId === handId)?.decisions.filter(decision => decision.action.participantId === viewer).map(decision => decision.decisionId) ?? [];
   // Settings alone retain the recorded snapshot. The next accepted action captures the then-current reference.
   const key = hashKey([scope, decisionIds]);
   const target = useMemo(() => table && handId && decisionIds.length ? createAnalysisTarget<ScoreSummary>({
-    key, tableId: table.tableSessionId, resource: 'summary', wanted: true, recoverMissing: false,
-    create: () => api.createHandSummary(table.tableSessionId, handId), read: requestId => api.readSummary(table.tableSessionId, requestId), retry: requestId => api.retrySummary(table.tableSessionId, requestId),
-    accepts: data => data.tableSessionId === table.tableSessionId && data.scope === 'hand' && data.handId === handId && hashKey([data.decisionIds]) === hashKey([decisionIds]),
+    key, tableId: table.tableId, resource: 'summary', wanted: true, recoverMissing: false,
+    create: () => api.createHandSummary(table.tableId, handId), read: requestId => api.readSummary(table.tableId, requestId), retry: requestId => api.retrySummary(table.tableId, requestId),
+    accepts: data => data.tableId === table.tableId && data.scope === 'hand' && data.handId === handId && hashKey([data.decisionIds]) === hashKey([decisionIds]),
   }) : null, [key]);
   const resource = useSummaryProgress(useAnalysisResource(target));
   const [settled, setSettled] = useState<{ scope: string; data: Extract<ScoreSummary, { status: 'complete' }> }>();
@@ -34,12 +34,12 @@ export function useHandSummary(table: ObservableTableSession | undefined) {
   // A read failure keeps its immutable request; only a missing/unknown identity needs a new snapshot.
   return { ...resource, handId, complete, canRequest: !!target, request: () => resource.request(!target?.data || resource.display?.errorCode === 'not-found') };
 }
-export function useTableSessionSummary(table: ObservableTableSession | undefined) {
-  const key = table?.tableSessionId ?? '';
+export function useTableSummary(table: ObservableTable | undefined) {
+  const key = table?.tableId ?? '';
   const target = useMemo(() => table ? createAnalysisTarget<ScoreSummary>({
-    key, tableId: table.tableSessionId, resource: 'summary', wanted: false, recoverMissing: false,
-    create: () => api.createSessionSummary(table.tableSessionId), read: requestId => api.readSummary(table.tableSessionId, requestId), retry: requestId => api.retrySummary(table.tableSessionId, requestId),
-    accepts: data => data.tableSessionId === table.tableSessionId && data.scope === 'table-session',
+    key, tableId: table.tableId, resource: 'summary', wanted: false, recoverMissing: false,
+    create: () => api.createTableSummary(table.tableId), read: requestId => api.readSummary(table.tableId, requestId), retry: requestId => api.retrySummary(table.tableId, requestId),
+    accepts: data => data.tableId === table.tableId && data.scope === 'table',
   }) : null, [key]);
   const resource = useSummaryProgress(useAnalysisResource(target));
   return { ...resource, canRequest: !!target, request: () => resource.request(true) };

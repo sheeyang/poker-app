@@ -27,7 +27,7 @@ export function createSittings(sources: SittingsSources) {
     for await (const table of readableTablesOf(sources, userId, mode)) tables.push(table);
     return tables;
   };
-  const factsOf = (table: ReadableTable) => ({ tableSessionId: historyViewer(table).tableSessionId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) });
+  const factsOf = (table: ReadableTable) => ({ tableId: historyViewer(table).tableId, mode: table.aggregate.mode, ...seatsAndStakes(table.aggregate) });
   return {
     async readSittings(userId: string, mode: TableMode, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<Sittings> {
       const tables = await readableTables(userId, mode);
@@ -37,13 +37,13 @@ export function createSittings(sources: SittingsSources) {
       })));
       const sittings: Sitting[] = newestSittingsFirst(tables.flatMap(table => {
         const facts = factsOf(table);
-        return tableSittings(completedHands(table), historyViewer(table), filter, gated.scoresAt(facts.tableSessionId)).map(sitting => ({ ...facts, ...sitting }));
+        return tableSittings(completedHands(table), historyViewer(table), filter, gated.scoresAt(facts.tableId)).map(sitting => ({ ...facts, ...sitting }));
       }));
       // The Sitting filters choose what is listed; the tables on offer are every table with a Sitting. The hand filters only count.
       const listed = sittings.filter(sitting => sittingAdmitted(sitting, filter));
       return {
         mode, total: listed.length, hands: listed.reduce((hands, sitting) => hands + sitting.handCount, 0), matchingHands: listed.reduce((hands, sitting) => hands + sitting.matchingHandCount, 0),
-        offset, sittings: listed.slice(offset, offset + limit), tableSessionIds: [...new Set(sittings.map(sitting => sitting.tableSessionId))],
+        offset, sittings: listed.slice(offset, offset + limit), tableIds: [...new Set(sittings.map(sitting => sitting.tableId))],
         ...scoreAnalysisOf(gated),
       };
     },
@@ -52,14 +52,14 @@ export function createSittings(sources: SittingsSources) {
      * someone who has been a Participant there reads it, and only their own Hands; undefined when the table or the
      * Sitting is not the User's to read.
      */
-    async readSittingHands(userId: string, tableSessionId: string, number: number, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<SittingHands | undefined> {
-      const table = await readableTable(tableSessionId, userId);
+    async readSittingHands(userId: string, tableId: string, number: number, { limit, offset }: SittingsPage, filter: HistoryFilter = {}): Promise<SittingHands | undefined> {
+      const table = await readableTable(tableId, userId);
       if (!table) return undefined;
       const hands = completedHands(table), viewer = historyViewer(table);
       if (!sittingHands(hands, viewer, number)) return undefined;
       // A score range waits on this Sitting's decisions the other hand filters admit.
       const gated = await scoreGate.gate(userId, filter, [{ table, sittings: () => [number] }]);
-      const scores = gated.scoresAt(tableSessionId);
+      const scores = gated.scoresAt(tableId);
       const sitting = tableSittings(hands, viewer, filter, scores).find(candidate => candidate.number === number)!;
       const listed = sittingHands(hands, viewer, number, filter, scores)!;
       return {
@@ -76,15 +76,15 @@ export function createSittings(sources: SittingsSources) {
       const tables = await readableTables(userId, mode);
       // The Sittings the Sitting filters list; a score range waits on the decisions of those, the other hand filters admit.
       const gated = await scoreGate.gate(userId, filter, tables.map(table => ({ table, sittings: () => admittedSittings(table, filter).map(sitting => sitting.number) })));
-      const found: (FoundSittingHands & Pick<Sitting, 'tableSessionId' | 'number' | 'endedAt'>)[] = [];
+      const found: (FoundSittingHands & Pick<Sitting, 'tableId' | 'number' | 'endedAt'>)[] = [];
       let listedSittings = 0;
       for (const table of tables) {
-        const hands = completedHands(table), viewer = historyViewer(table), facts = factsOf(table), scores = gated.scoresAt(facts.tableSessionId);
+        const hands = completedHands(table), viewer = historyViewer(table), facts = factsOf(table), scores = gated.scoresAt(facts.tableId);
         for (const sitting of tableSittings(hands, viewer, filter, scores)) {
-          if (!sittingAdmitted({ tableSessionId: facts.tableSessionId, ...sitting }, filter)) continue;
+          if (!sittingAdmitted({ tableId: facts.tableId, ...sitting }, filter)) continue;
           listedSittings++;
           const listed = sittingHands(hands, viewer, sitting.number, filter, scores) ?? [];
-          if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableSessionId: facts.tableSessionId, number: sitting.number, endedAt: sitting.endedAt });
+          if (listed.length) found.push({ sitting: { ...facts, ...sitting }, hands: listed, tableId: facts.tableId, number: sitting.number, endedAt: sitting.endedAt });
         }
       }
       const ordered = newestSittingsFirst(found);

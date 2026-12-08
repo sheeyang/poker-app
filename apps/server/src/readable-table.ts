@@ -1,17 +1,17 @@
 import type { Stakes } from '@poker/contracts';
 import type { CashGame } from '@poker/engine';
 import type { CompletedHand, HistoryViewer } from '@poker/research';
-import { isBot, type PersistedTableSession } from './aggregate.js';
+import { isBot, type PersistedTable } from './aggregate.js';
 import { recordedConfiguration } from './projection.js';
 
 /**
  * A table as one Participant reads its history (ADR-0041): its committed record and game, and the Participant whose
- * Observable Session History every read of it is built from.
+ * Observable Hand History every read of it is built from.
  */
-export interface ReadableTable { readonly participantId: string; readonly aggregate: PersistedTableSession; readonly game: CashGame }
+export interface ReadableTable { readonly participantId: string; readonly aggregate: PersistedTable; readonly game: CashGame }
 
 /** The table's seat count and stakes, as recorded: what its history and saved-tables list show of its size and blinds. */
-export function seatsAndStakes(aggregate: PersistedTableSession): { readonly seatCount: number; readonly stakes: Stakes } {
+export function seatsAndStakes(aggregate: PersistedTable): { readonly seatCount: number; readonly stakes: Stakes } {
   const { seatCount, smallBlind, bigBlind, ante } = recordedConfiguration(aggregate.pokerRecord);
   return { seatCount, stakes: { smallBlind, bigBlind, ante } };
 }
@@ -26,10 +26,10 @@ export function historyViewer({ aggregate, participantId }: ReadableTable): Hist
     if (!names.has(binding.participantId)) names.set(binding.participantId, binding.name);
     if (isBot(binding)) bots.add(binding.participantId);
   }
-  return { tableSessionId: aggregate.tableSessionId, mode: aggregate.mode, participantId, ...seatsAndStakes(aggregate), names, bots };
+  return { tableId: aggregate.tableId, mode: aggregate.mode, participantId, ...seatsAndStakes(aggregate), names, bots };
 }
 
-/** Every completed Hand of the table in the Participant's Observable Session History, oldest first. */
+/** Every completed Hand of the table in the Participant's Observable Hand History, oldest first. */
 export function completedHands({ aggregate, game, participantId }: ReadableTable): CompletedHand[] {
   const numbers = new Map(game.getCompletedHands().map(hand => [hand.handId, hand.sequence]));
   const hands: CompletedHand[] = [];

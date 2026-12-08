@@ -28,7 +28,7 @@ afterAll(async () => {
 const identity = async () => (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!;
 const json = { 'content-type': 'application/json' };
 const setName = (cookie: string, displayName: unknown) => fetch(base + '/api/display-name', { method: 'PUT', headers: { ...json, cookie }, body: JSON.stringify({ displayName }) });
-const create = (cookie: string) => fetch(base + '/api/table-sessions', { method: 'POST', headers: { ...json, cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: {} }) });
+const create = (cookie: string) => fetch(base + '/api/tables', { method: 'POST', headers: { ...json, cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: {} }) });
 const identityBody = async (cookie: string) => (await fetch(base + '/api/identity', { headers: { cookie } })).json();
 
 test('a new Guest has no name and creation is rejected until one is set', async () => {
@@ -74,7 +74,7 @@ test('the Practice player keeps the creation-time name after the Guest edits the
   const created = await (await create(cookie)).json();
   expect(created.bindings).toEqual([{ participantId: expect.any(String), name: 'First', controller: { kind: 'player' } }]);
   await setName(cookie, 'Second');
-  const read = await (await fetch(base + '/api/table-sessions/' + created.tableSessionId, { headers: { cookie } })).json();
+  const read = await (await fetch(base + '/api/tables/' + created.tableId, { headers: { cookie } })).json();
   expect(read.bindings[0].name).toBe('First');
   const next = await (await create(cookie)).json();
   expect(next.bindings[0].name).toBe('Second');

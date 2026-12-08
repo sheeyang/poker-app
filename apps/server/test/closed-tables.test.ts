@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, type ObservableTableSession, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, type ObservableTable, type ServerLiveMessage } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { idleTableCloseMs, idleTableSweepMs } from '../src/closing.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -18,7 +18,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -41,25 +41,25 @@ async function guest(name: string) {
 const get = (path: string, cookie: string) => fetch(base + path, { headers: { cookie } });
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 const create = async (cookie: string, body: object = {}) => {
-  const response = await post('/api/table-sessions', cookie, { requestId: randomUUID(), ...body });
+  const response = await post('/api/tables', cookie, { requestId: randomUUID(), ...body });
   expect(response.status).toBe(201);
   return response.json();
 };
-const createOnline = async (cookie: string) => (await create(cookie, { mode: 'online' })).tableSessionId as string;
-const join = (cookie: string, id: string) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() });
-const preview = (cookie: string, id: string) => get('/api/table-sessions/' + id + '/join-preview', cookie);
-const view = async (cookie: string, id: string): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
-const saved = async (cookie: string) => (await (await get('/api/table-sessions', cookie)).json()).tables;
+const createOnline = async (cookie: string) => (await create(cookie, { mode: 'online' })).tableId as string;
+const join = (cookie: string, id: string) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID() });
+const preview = (cookie: string, id: string) => get('/api/tables/' + id + '/join-preview', cookie);
+const view = async (cookie: string, id: string): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
+const saved = async (cookie: string) => (await (await get('/api/tables', cookie)).json()).tables;
 const outcome = async (response: Response) => ({ status: response.status, body: await response.json() });
 const closedAnswer = { status: 410, body: { ok: false, rejection: { code: 'table-closed', message: expect.stringContaining('closed') } } };
 /** The server's answer to a new live subscription request from `cookie`. */
-async function subscription(cookie: string, tableSessionId: string) {
+async function subscription(cookie: string, tableId: string) {
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie } });
   const messages: ServerLiveMessage[] = [];
   socket.on('message', data => messages.push(JSON.parse(data.toString())));
   try {
     await expect.poll(() => messages[0]).toEqual({ type: 'user-channel-ready' });
-    socket.send(JSON.stringify({ type: 'subscribe-table', requestId: 'attempt', tableSessionId }));
+    socket.send(JSON.stringify({ type: 'subscribe-table', requestId: 'attempt', tableId }));
     let result: ServerLiveMessage | undefined;
     await expect.poll(() => (result = messages.find(message => message.type === 'table-subscription-result'))).toBeDefined();
     return result;
@@ -87,12 +87,12 @@ test('an Online Table with no committed change for 24 hours closes: nobody can o
   }
   // Its memberships have ended: to the people who were at it, it is as unavailable as to anyone.
   for (const cookie of [ann, ben]) {
-    expect((await get('/api/table-sessions/' + id, cookie)).status).toBe(404);
+    expect((await get('/api/tables/' + id, cookie)).status).toBe(404);
     expect(await subscription(cookie, id)).toMatchObject({ status: 'rejected', code: 'not-found' });
   }
   expect(loaded(id)).toBe(false);
   // It stays in their lists, marked closed, until replay arrives.
-  for (const cookie of [ann, ben]) expect(await saved(cookie)).toEqual([{ tableSessionId: id, mode: 'online', left: true, closed: true, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
+  for (const cookie of [ann, ben]) expect(await saved(cookie)).toEqual([{ tableId: id, mode: 'online', left: true, closed: true, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } }]);
 
   // It was their Current Table; it no longer holds them.
   const anns = await createOnline(ann);
@@ -107,12 +107,12 @@ test('a loaded Online Table closes through its own turn: everyone following it i
   const anns = await connectLive(base, ann, id), bens = await connectLive(base, ben, id);
   clock.advance(idleTableCloseMs - minute);
   expect(loaded(id)).toBe(true);
-  expect((await view(ann, id)).tableSessionId).toBe(id);
+  expect((await view(ann, id)).tableId).toBe(id);
 
   clock.advance(minute + idleTableSweepMs);
-  for (const live of [anns, bens]) await expect.poll(() => live.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableSessionId: id, closed: true });
+  for (const live of [anns, bens]) await expect.poll(() => live.messages.at(-1)).toEqual({ type: 'table-membership-ended', tableId: id, closed: true });
   await expect.poll(() => loaded(id)).toBe(false);
-  expect((await get('/api/table-sessions/' + id, ann)).status).toBe(404);
+  expect((await get('/api/tables/' + id, ann)).status).toBe(404);
   expect(await outcome(await join(ann, id))).toEqual(closedAnswer);
   expect(loaded(id)).toBe(false);
   // Closed for good: a restart does not reopen or load it.
@@ -125,7 +125,7 @@ test('every committed change starts the 24 hours again', async () => {
   const ann = await guest('Ann'), ben = await guest('Ben');
   const id = await createOnline(ann);
   clock.advance(idleTableCloseMs - hour);
-  expect((await post('/api/table-sessions/' + id + '/set-table-password', ann, { requestId: randomUUID(), tablePassword: 'secret' })).status).toBe(200);
+  expect((await post('/api/tables/' + id + '/set-table-password', ann, { requestId: randomUUID(), tablePassword: 'secret' })).status).toBe(200);
   clock.advance(2 * hour + idleTableSweepMs);
   await fetch(base + '/api/identity');
   expect(await outcome(await preview(ben, id))).toEqual({ status: 200, body: expect.objectContaining({ ok: true, passwordRequired: true }) });
@@ -135,21 +135,21 @@ test('every committed change starts the 24 hours again', async () => {
 
 test('a Practice Table never closes, however long it sits idle', async () => {
   const sam = await guest('Sam');
-  const { tableSessionId: id } = await create(sam);
+  const { tableId: id } = await create(sam);
   pastIdleLimit(); pastIdleLimit();
   await fetch(base + '/api/identity');
-  expect((await view(sam, id)).tableSessionId).toBe(id);
+  expect((await view(sam, id)).tableId).toBe(id);
   expect(await saved(sam)).toEqual([expect.not.objectContaining({ closed: true })]);
   pastIdleLimit();
-  expect((await view(sam, id)).tableSessionId).toBe(id);
+  expect((await view(sam, id)).tableId).toBe(id);
 });
 
 test('closing clears load at startup: an Online Table left waiting on its Bot no longer loads after a restart', async () => {
   const ann = await guest('Ann');
   const created = await create(ann, { mode: 'online', bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
-  const id = created.tableSessionId as string, player = created.bindings[0].participantId as string, bot = created.bindings[1].participantId as string;
-  const stored = async () => (await controllers.readPersistedSession(id))!;
-  const command = async (kind: string, fields: object) => expect((await post('/api/table-sessions/' + id + '/' + kind, ann, { requestId: randomUUID(), expectedPokerRevision: (await stored()).pokerRevision, ...fields })).status).toBe(200);
+  const id = created.tableId as string, player = created.bindings[0].participantId as string, bot = created.bindings[1].participantId as string;
+  const stored = async () => (await controllers.readPersistedTable(id))!;
+  const command = async (kind: string, fields: object) => expect((await post('/api/tables/' + id + '/' + kind, ann, { requestId: randomUUID(), expectedPokerRevision: (await stored()).pokerRevision, ...fields })).status).toBe(200);
   const live = await connectLive(base, ann, id);
   await command('seat-participant', { participantId: player, seat: 1 });
   await command('seat-participant', { participantId: bot, seat: 2 });

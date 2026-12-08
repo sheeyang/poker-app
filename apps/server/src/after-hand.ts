@@ -1,13 +1,13 @@
 import { afterHandRequestStrength, type AfterHandRequest, type AfterHandRequestKind, type ApplicationRejection, type ObservableCashGameState, type ParticipantId, type PokerMutationRequest, type RemoveParticipantRequest, type ServerTime, type SetSittingOutRequest, type TableSchedule } from '@poker/contracts';
 import type { CashGame, CashGameEvent, CashGameResult } from '@poker/engine';
-import { isBot, isPlayer, type PersistedBinding, type PersistedTableSession } from './aggregate.js';
+import { isBot, isPlayer, type PersistedBinding, type PersistedTable } from './aggregate.js';
 import type { PokerMutationKind } from './permissions.js';
 import { reject } from './rejections.js';
 import { beforeHandEnd } from './schedule.js';
 
 /**
  * After-Hand Requests. A change to a Participant that the table cannot make while a Hand is in progress is
- * recorded in the Persisted Table Session instead (`pendingChanges`), shown to everyone in the table view, and
+ * recorded in the Persisted Table instead (`pendingChanges`), shown to everyone in the table view, and
  * applied together, in one committed transition, once the Hand ends (the Settle after its payout). That
  * transition runs before Deal is accepted (Practice) and before the Next-Hand Countdown is announced (Online).
  *
@@ -55,7 +55,7 @@ const managementKinds: ReadonlySet<PokerMutationKind> = new Set(['stand-up-parti
  * owner's sit-out and removal of a seated Bot. A Participant without a Seat has nothing at stake and leaves at once,
  * and so does a Bot without one. Removal waits whether or not the player has a Seat, and outranks any weaker request.
  */
-export function duringHand(state: ObservableCashGameState, aggregate: PersistedTableSession, kind: PokerMutationKind, target: PersistedBinding | undefined, request: PokerMutationRequest, now: ServerTime): { rejection: ApplicationRejection } | { pending: readonly AfterHandRequest[] } | undefined {
+export function duringHand(state: ObservableCashGameState, aggregate: PersistedTable, kind: PokerMutationKind, target: PersistedBinding | undefined, request: PokerMutationRequest, now: ServerTime): { rejection: ApplicationRejection } | { pending: readonly AfterHandRequest[] } | undefined {
   if (!managementKinds.has(kind) || !handInProgress(state.status, aggregate.schedule, now)) return undefined;
   const mine = target ? state.participants.find(participant => participant.participantId === target.participantId) : undefined;
   if (kind === 'remove-participant') return { pending: recordAfterHandRequest(aggregate.pendingChanges, (request as RemoveParticipantRequest).participantId, 'remove') };

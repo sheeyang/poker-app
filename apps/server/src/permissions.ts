@@ -1,5 +1,5 @@
 import type { MutationOutcome, PokerMutationRequest, Refill, StartHandRequest } from '@poker/contracts';
-import { findBinding, isBot, isPlayer, type PersistedPlayerBinding, type PersistedTableSession } from './aggregate.js';
+import { findBinding, isBot, isPlayer, type PersistedPlayerBinding, type PersistedTable } from './aggregate.js';
 import { ownerRequired, reject, unavailableOnline } from './rejections.js';
 
 /** The poker mutations a table accepts: each is one accepted transition of its CashGame (`mutations.ts` `accept`). */
@@ -13,7 +13,7 @@ const notYours = () => reject('not-your-participant', "Only the player's User ca
  * the table's Bots and options and removes players, and never names another player's Participant otherwise. Unknown
  * Participants and acting as a Bot stay definitive rejections, judged with the request.
  */
-export function playerMutationDenial(aggregate: PersistedTableSession, requester: PersistedPlayerBinding, kind: PokerMutationKind, request: PokerMutationRequest): MutationOutcome | undefined {
+export function playerMutationDenial(aggregate: PersistedTable, requester: PersistedPlayerBinding, kind: PokerMutationKind, request: PokerMutationRequest): MutationOutcome | undefined {
   const owner = aggregate.ownerUserId === requester.userId;
   const target = findBinding(aggregate, (request as { participantId?: unknown }).participantId);
   if (kind === 'remove-participant') {

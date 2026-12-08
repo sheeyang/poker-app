@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { SittingHands, Sittings } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { practiceScripts } from './fixtures/practice-scripts.js';
 
@@ -16,7 +16,7 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controller: TableSessionControllerCommands;
+let controller: TableControllerCommands;
 beforeAll(async () => {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controller = commands; } });
@@ -34,7 +34,7 @@ async function sittingsOk(cookie: string, filter: Record<string, string> = {}): 
   expect(response.status).toBe(200);
   return response.json();
 }
-const filtered = (id: string, number: number, cookie: string, filter: Record<string, string>) => get(`/api/table-sessions/${id}/sittings/${number}/hands?` + new URLSearchParams(filter), cookie);
+const filtered = (id: string, number: number, cookie: string, filter: Record<string, string>) => get(`/api/tables/${id}/sittings/${number}/hands?` + new URLSearchParams(filter), cookie);
 const filteredOk = async (...args: Parameters<typeof filtered>): Promise<SittingHands> => { const response = await filtered(...args); expect(response.status).toBe(200); return response.json(); };
 /** Each listed Hand's number, with which of its decisions matched. */
 const matched = (hands: SittingHands) => hands.hands.map(hand => [hand.handNumber, hand.decisions.map(decision => decision.matches)]);

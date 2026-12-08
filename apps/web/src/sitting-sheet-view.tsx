@@ -24,7 +24,7 @@ export interface SheetSummary extends SummaryOptions {
   readonly compared: readonly StrategyDescriptor[];
   readonly filter: HistoryFilter;
   readonly scored: SittingsSummary | undefined;
-  readonly tableName: (tableSessionId: string) => string | undefined;
+  readonly tableName: (tableId: string) => string | undefined;
   readonly onOpen: (open: boolean) => void;
   readonly onBreakdown: (next: SittingBreakdown | undefined) => void;
   readonly onCompare: (next: readonly StrategyDescriptor[]) => void;
@@ -49,10 +49,10 @@ function SheetStatus({ row }: { row: SittingLedgerRow }) {
 /** The latest Sitting's way back to play, in the ledger's own words. A Closed Table has none: its Table History is the way in. */
 function TableAction({ row }: { row: SittingLedgerRow }) {
   if (row.kind === 'closed') return null;
-  const { tableSessionId } = row, className = row.kind === 'current' ? 'primary small-button' : 'quiet-button small-button';
+  const { tableId } = row, className = row.kind === 'current' ? 'primary small-button' : 'quiet-button small-button';
   return row.kind === 'practice'
-    ? <Link className={`button-link ${className}`} to="/practice/$tableSessionId" params={{ tableSessionId }}>{row.action}<Icon name="arrow" size={15} /></Link>
-    : <Link className={`button-link ${className}`} to="/online/$tableSessionId" params={{ tableSessionId }}>{row.action}<Icon name="arrow" size={15} /></Link>;
+    ? <Link className={`button-link ${className}`} to="/practice/$tableId" params={{ tableId }}>{row.action}<Icon name="arrow" size={15} /></Link>
+    : <Link className={`button-link ${className}`} to="/online/$tableId" params={{ tableId }}>{row.action}<Icon name="arrow" size={15} /></Link>;
 }
 
 /**
@@ -81,11 +81,11 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   /** Only a Sitting opened from Find hands: the "Found hands" link back to it. */
   onFoundHands?: () => void; summary: SheetSummary;
 }) {
-  const { tableSessionId, number } = sitting;
+  const { tableId, number } = sitting;
   const params = historyFilterParams(handFilter), filtered = handFilterSize(handFilter) > 0;
   const hands = useInfiniteQuery({
-    queryKey: sittingHandsKey(tableSessionId, number, params), initialPageParam: 0, placeholderData: keepPreviousData,
-    queryFn: ({ pageParam, signal }) => api.readSittingHands(tableSessionId, number, { offset: pageParam, filter: params }, signal),
+    queryKey: sittingHandsKey(tableId, number, params), initialPageParam: 0, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam, signal }) => api.readSittingHands(tableId, number, { offset: pageParam, filter: params }, signal),
     getNextPageParam: last => last.offset + last.hands.length < last.total ? last.offset + last.hands.length : undefined,
   });
   const first = hands.data?.pages[0], loaded = hands.data?.pages.flatMap(page => page.hands) ?? [];
@@ -94,7 +94,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   const row = first && saved ? sheetRow(saved, first.sitting, mode, now, live) : undefined;
   // Summarize this Sitting's Reference Strategy summary; with Summarize all's, its finished scores show beside each decision.
   const [own, setOwn] = useState<SittingsSummary>();
-  const score = scoredDecisions([summary.scored, summary.open ? own : undefined])(tableSessionId);
+  const score = scoredDecisions([summary.scored, summary.open ? own : undefined])(tableId);
   const rows = first ? loaded.map(hand => handRow(hand, first.sitting.stakes.bigBlind, score)) : [];
   const more = first ? moreHands(first.total, loaded.length) : undefined;
   const missing = hands.error instanceof RequestFailure && hands.error.code === 'not-found';
@@ -117,7 +117,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
         </dl>
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
-          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Full Table History</HistoryLink>
+          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableId={tableId}><Icon name="cards" size={15} />Full Table History</HistoryLink>
           {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Session</button>}
         </div>
       </>}
@@ -136,7 +136,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
     {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Session match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
-      <tbody>{rows.map(hand => <ReviewRow key={hand.key} row={hand} links={{ mode, tableSessionId, fromHere: true }} />)}</tbody>
+      <tbody>{rows.map(hand => <ReviewRow key={hand.key} row={hand} links={{ mode, tableId, fromHere: true }} />)}</tbody>
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={hands.isFetchingNextPage} onClick={() => void hands.fetchNextPage()}>{hands.isFetchingNextPage ? 'Loading…' : more}</button></div>}
     {hands.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more Hands.</p><button type="button" onClick={() => void hands.fetchNextPage()}>Retry</button></div>}

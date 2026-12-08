@@ -6,7 +6,7 @@ import {
 } from '../src/index.js';
 
 /*
- * A hand-built three-seat Practice Table, as the Participant `viewer` reads its Observable Session History: `viewer` at seat 1,
+ * A hand-built three-seat Practice Table, as the Participant `viewer` reads its Observable Hand History: `viewer` at seat 1,
  * `opp` at seat 2, a Bot `bot` at seat 3; blinds 5/10. Only `viewer`'s own hole cards appear, except where a showdown
  * revealed `opp`'s in its own Hand's result.
  */
@@ -48,7 +48,7 @@ const hand2: CompletedHand = {
   },
 };
 const viewer: HistoryViewer = {
-  tableSessionId: 'table-a', mode: 'practice', participantId: 'viewer', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
+  tableId: 'table-a', mode: 'practice', participantId: 'viewer', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
   names: new Map([['viewer', 'Mia'], ['opp', 'Olu'], ['bot', 'Bot 1']]), bots: new Set(['bot']),
 };
 
@@ -107,7 +107,7 @@ test("a Hand's replay carries the engine's steps unchanged, the list row, and ev
   const [hand] = tableHistoryHands([hand1], viewer);
   const replayed = tableHandReplay(replay, hand!, viewer);
   expect(replayed).toEqual({
-    ...replay, tableSessionId: 'table-a', mode: 'practice', viewerParticipantId: 'viewer',
+    ...replay, tableId: 'table-a', mode: 'practice', viewerParticipantId: 'viewer',
     // The row it carries says who was dealt in, and nothing of how the Hand ended.
     hand: { handId: 'hand-1', handNumber: 1, completedAt: 1_000, viewerDealtIn: true, dealtIn: [{ participantId: 'viewer', name: 'Mia' }, { participantId: 'opp', name: 'Olu' }, { participantId: 'bot', name: 'Bot 1' }] },
     participants: [{ participantId: 'viewer', name: 'Mia', bot: false }, { participantId: 'opp', name: 'Olu', bot: false }, { participantId: 'bot', name: 'Bot 1', bot: true }],
@@ -136,7 +136,7 @@ test("the viewer's own decisions are theirs alone, in decision order, with the f
   const decisions = ownDecisions([hand1, hand2], viewer);
   expect(decisions.map(listed => listed.decisionId)).toEqual(['hand-1/decision-1', 'hand-1/decision-5', 'hand-2/decision-3']);
   expect(decisions[0]).toEqual({
-    tableSessionId: 'table-a', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
+    tableId: 'table-a', seatCount: 3, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 },
     handId: 'hand-1', handNumber: 1, completedAt: 1_000, decisionId: 'hand-1/decision-1', action: { type: 'raise', raiseTo: 30 },
     holeCards: ['As', 'Kd'], board: [], street: 'preflop', position: 'BTN', pot: 15, potBigBlinds: 1.5,
   });
@@ -148,10 +148,10 @@ test("the viewer's own decisions are theirs alone, in decision order, with the f
   expect(ownDecisions([hand1, hand2], { ...viewer, participantId: 'opp' }).map(listed => listed.decisionId)).toEqual(['hand-1/decision-2', 'hand-2/decision-1']);
 });
 
-test("a table-scoped Score Summary covers the viewer's own decisions in one Hand, or in every completed Hand of the Table Session", () => {
+test("a table-scoped Score Summary covers the viewer's own decisions in one Hand, or in every completed Hand of the table", () => {
   const inProgress: ObservableHistoryEntry = { handId: 'hand-3', description: 'Hand 3', decisions: [decision('hand-3/decision-1', 'viewer', { type: 'fold' }, state({ handId: 'hand-3', street: 'preflop' }))] };
   const history = [hand1.entry, hand2.entry, inProgress];
-  expect(ownDecisionIds(history, 'viewer', { scope: 'table-session' })).toEqual(['hand-1/decision-1', 'hand-1/decision-5', 'hand-2/decision-3']);
+  expect(ownDecisionIds(history, 'viewer', { scope: 'table' })).toEqual(['hand-1/decision-1', 'hand-1/decision-5', 'hand-2/decision-3']);
   expect(ownDecisionIds(history, 'viewer', { scope: 'hand', handId: 'hand-1' })).toEqual(['hand-1/decision-1', 'hand-1/decision-5']);
   // A Hand scope covers that Hand whether or not it has completed.
   expect(ownDecisionIds(history, 'viewer', { scope: 'hand', handId: 'hand-3' })).toEqual(['hand-3/decision-1']);
@@ -161,7 +161,7 @@ test("a table-scoped Score Summary covers the viewer's own decisions in one Hand
 
 /** A listed decision with only what ordering, filtering and bucketing read. */
 const listed = (decisionId: string, extra: Partial<HistoryDecision>): HistoryDecision => ({
-  tableSessionId: 'table-a', seatCount: 6, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 }, handId: 'hand-1', handNumber: 1, completedAt: 100,
+  tableId: 'table-a', seatCount: 6, stakes: { smallBlind: 5, bigBlind: 10, ante: 0 }, handId: 'hand-1', handNumber: 1, completedAt: 100,
   decisionId, action: { type: 'check' }, holeCards: [], board: [], street: 'preflop', position: 'BTN', pot: 15, potBigBlinds: 1.5, ...extra,
 });
 
@@ -169,7 +169,7 @@ test('decisions are listed with the most recently completed Hand first, then by 
   const decisions = [
     listed('a-1', { handNumber: 1, completedAt: 100 }), listed('a-2', { handNumber: 1, completedAt: 100 }),
     listed('a-3', { handNumber: 2, completedAt: 200 }), listed('a-4', { handNumber: 3, completedAt: 300 }),
-    listed('b-1', { tableSessionId: 'table-b', handNumber: 7, completedAt: 100 }), listed('b-2', { tableSessionId: 'table-b', handNumber: 8, completedAt: 300 }),
+    listed('b-1', { tableId: 'table-b', handNumber: 7, completedAt: 100 }), listed('b-2', { tableId: 'table-b', handNumber: 8, completedAt: 300 }),
   ];
   const expected = ['a-4', 'b-2', 'a-3', 'a-1', 'a-2', 'b-1'];
   // Each decision, with what was frozen for it, is placed in that order.

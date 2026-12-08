@@ -23,7 +23,7 @@ export interface SeatScene {
 
 /** The presented table, reduced to what motion compares. */
 export interface TableScene {
-  readonly tableSessionId: string;
+  readonly tableId: string;
   readonly handId?: string;
   /** The Hand is complete: its result is in the view. */
   readonly complete: boolean;
@@ -87,7 +87,7 @@ export function sceneOf(felt: FeltView): TableScene {
   const { state } = felt, over = bettingOver(felt);
   const viewerSeat = state.participants.find(p => p.participantId === felt.viewerParticipantId)?.seat ?? null;
   return {
-    tableSessionId: felt.tableSessionId,
+    tableId: felt.tableId,
     ...(state.handId ? { handId: state.handId } : {}),
     complete: state.status === 'completed-hand',
     board: state.board,
@@ -191,7 +191,7 @@ function payoutCue(prev: TableScene | undefined, next: TableScene, felt: FeltVie
  */
 export function planMotion(prev: TableScene | undefined, felt: FeltView): Cue[] {
   const next = sceneOf(felt);
-  if (!prev || prev.tableSessionId !== next.tableSessionId) return [dealCue(undefined, next, felt), ...(next.handId ? revealCues(undefined, next, felt) : []), payoutCue(undefined, next, felt)].filter(cue => cue !== undefined);
+  if (!prev || prev.tableId !== next.tableId) return [dealCue(undefined, next, felt), ...(next.handId ? revealCues(undefined, next, felt) : []), payoutCue(undefined, next, felt)].filter(cue => cue !== undefined);
   const viewAt = felt.serverTime, cues: Cue[] = [];
   if (prev.viewerSeat !== next.viewerSeat) return prev.viewerSeat !== null && next.viewerSeat !== null ? [{ kind: 'turn', seat: next.viewerSeat, at: viewAt }] : [];
   const before = new Map(prev.seats.map(s => [s.participantId, s]));

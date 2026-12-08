@@ -8,7 +8,7 @@ import { pendingRequest } from './pending-request.js';
 import { progressOf, scoresOfMember, type Entry, type SharedAnalysisCoordinator } from './shared-analyses.js';
 /** `participantId` keys the summary: only that player's User reads or retries it. */
 interface FrozenSummaryMetadata {
-  readonly participantId: string; readonly tableSessionId: string;
+  readonly participantId: string; readonly tableId: string;
   readonly capturedPokerRevision: number; readonly referenceStrategy: StrategyDescriptor; readonly decisionIds: readonly string[];
   readonly members: readonly FrozenEvaluationInput[];
   /**
@@ -31,7 +31,7 @@ function scoredDecisions(entry: Entry): { decisions?: TableSummaryDecision[] } {
 }
 interface TableRequest { readonly input: FrozenScoreSummary; identity: Omit<ScoreSummary, 'status' | 'progress'>; readonly entry: Entry; readonly userId: string; readonly follow: () => void }
 /**
- * A table's Score Summaries: a Hand's or the Table Session's, read and retried by the Participant they are for. Its
+ * A table's Score Summaries: a Hand's or the table's, read and retried by the Participant they are for. Its
  * results are accepted while that Participant may still be told of them; its analyses are the shared ones. Each is the
  * requesting User's own: while it is pending its count travels on that User's progress channel (resource `summary`),
  * its completion or failure is a notice to that User's connections, and nobody else hears of either (ADR-0026).
@@ -47,8 +47,8 @@ export function createTableSummaries(analysis: ReturnType<typeof createAnalysis>
       const requestId = randomUUID();
       const { owner, follow } = pendingRequest({
         userId, requestId, resource: 'summary', progress, runAs: historyUserId,
-        accept: change => acceptJobResult(input.tableSessionId, input.participantId, change),
-        publish: entry => publish(input.participantId, { type: 'analysis-update', resource: 'summary', tableSessionId: input.tableSessionId, requestId, attemptId: entry.attempt, status: entry.outcome.status as 'complete' | 'error' }, userId),
+        accept: change => acceptJobResult(input.tableId, input.participantId, change),
+        publish: entry => publish(input.participantId, { type: 'analysis-update', resource: 'summary', tableId: input.tableId, requestId, attemptId: entry.attempt, status: entry.outcome.status as 'complete' | 'error' }, userId),
       });
       const members = dependenciesOf(input.members, historyUserId);
       const entry = entryOf(owner, members);
@@ -69,17 +69,17 @@ export function createTableSummaries(analysis: ReturnType<typeof createAnalysis>
       request.follow();
       return tableSummary(request);
     },
-    async retry(tableSessionId: string, requestId: string, participantId: string): Promise<ScoreSummary | undefined> {
+    async retry(tableId: string, requestId: string, participantId: string): Promise<ScoreSummary | undefined> {
       const request = requests.get(requestId);
-      if (!request || request.input.participantId !== participantId || request.input.tableSessionId !== tableSessionId) return undefined;
+      if (!request || request.input.participantId !== participantId || request.input.tableId !== tableId) return undefined;
       if (!retryEntry(request.entry)) return tableSummary(request);
       await reduce(request.entry); await pump(); await reduce(request.entry);
       request.follow();
       return tableSummary(request);
     },
-    read(tableSessionId: string, requestId: string, participantId: string) {
+    read(tableId: string, requestId: string, participantId: string) {
       const request = requests.get(requestId);
-      return request?.input.participantId === participantId && request.input.tableSessionId === tableSessionId ? tableSummary(request) : undefined;
+      return request?.input.participantId === participantId && request.input.tableId === tableId ? tableSummary(request) : undefined;
     },
   };
 }

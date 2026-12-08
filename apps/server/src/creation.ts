@@ -2,13 +2,13 @@ import { isSupportedStrategy } from '@poker/strategies';
 import { nameKey, participantName, validateCreationRequest } from './validation.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { defaultConfiguration, defaultOnlineActionTimeLimitSeconds, type CreateTableSessionRequest, type CreationOutcome, type TableOptions } from '@poker/contracts';
+import { defaultConfiguration, defaultOnlineActionTimeLimitSeconds, type CreateTableRequest, type CreationOutcome, type TableOptions } from '@poker/contracts';
 import { CashGame } from '@poker/engine';
-import type { PersistedTableSession } from './aggregate.js';
+import type { PersistedTable } from './aggregate.js';
 import { creationRequests, localUsers } from './db/schema.js';
 import type { openDatabase } from './db/database.js';
 import { projectBindings } from './projection.js';
-import { currentTable, writeTableSession } from './membership.js';
+import { currentTable, writeTable } from './membership.js';
 import { createUserQueue, type UserQueue } from './user-queue.js';
 import { currentTableElsewhere } from './rejections.js';
 import { emptySchedule } from './schedule.js';
@@ -24,8 +24,8 @@ export interface CreationTransactionFaults extends AcceptanceFaults { readonly b
  * Creates tables, each in its owner's turn (`userQueue`), which joining shares: an Online Table becomes its owner's Current
  * Table, so creating one is refused while they are at another.
  */
-export function createTableSessionCreator(db: Database, acceptance: AcceptanceTransactions, faults?: CreationTransactionFaults, supportsStrategy: (descriptor: unknown) => boolean = isSupportedStrategy, userQueue: UserQueue = createUserQueue(), clock: ServerClock = systemClock) {
-  return (ownerUserId: string, request: CreateTableSessionRequest): Promise<CreationOutcome> => userQueue.run(ownerUserId, async (): Promise<CreationOutcome> => {
+export function createTableCreator(db: Database, acceptance: AcceptanceTransactions, faults?: CreationTransactionFaults, supportsStrategy: (descriptor: unknown) => boolean = isSupportedStrategy, userQueue: UserQueue = createUserQueue(), clock: ServerClock = systemClock) {
+  return (ownerUserId: string, request: CreateTableRequest): Promise<CreationOutcome> => userQueue.run(ownerUserId, async (): Promise<CreationOutcome> => {
     // The Table Password never reaches the fingerprint: retrying with another password is the same creation.
     const { requestId, tablePassword, ...contents } = request;
     const fingerprint = createHash('sha256').update('create-table-v1:' + canonical(contents)).digest('hex');
@@ -77,9 +77,9 @@ export function createTableSessionCreator(db: Database, acceptance: AcceptanceTr
         // leave their Current Table, the same request creates the table.
         const elsewhere = mode === 'online' ? await currentTable(tx, ownerUserId) : undefined;
         if (elsewhere) throw new CurrentTableElsewhere(elsewhere);
-        const tableSessionId = randomUUID();
+        const tableId = randomUUID();
         const ownerParticipantId = randomUUID();
-        const bindings: PersistedTableSession['bindings'] = [
+        const bindings: PersistedTable['bindings'] = [
           { participantId: ownerParticipantId, name: displayName!, controller: { kind: 'player' }, userId: ownerUserId, membership: 'joined' },
           ...(request.bots ?? []).map(b => ({ participantId: randomUUID(), name: participantName(b.name)!, controller: { kind: 'bot' as const, playingStrategy: b.playingStrategy }, assignmentId: randomUUID() })),
         ];
@@ -90,18 +90,18 @@ export function createTableSessionCreator(db: Database, acceptance: AcceptanceTr
           actionTimeLimitSeconds: request.options?.actionTimeLimitSeconds !== undefined ? request.options.actionTimeLimitSeconds : mode === 'online' ? defaultOnlineActionTimeLimitSeconds : null,
           allowLiveAnalysis: request.options?.allowLiveAnalysis ?? true,
         };
-        const aggregate: PersistedTableSession = {
-          schemaVersion: 4, tableSessionId, ownerUserId, mode, options,
+        const aggregate: PersistedTable = {
+          schemaVersion: 5, tableId, ownerUserId, mode, options,
           pokerRecord: created.game.toRecord(), bindings,
-          pokerRevision: joined ? 1 : 0, sessionRevision: 0, adminMode: true, botProvenance: [], schedule: emptySchedule, pendingChanges: [], handCompletedAt: {},
+          pokerRevision: joined ? 1 : 0, tableRevision: 0, adminMode: true, botProvenance: [], schedule: emptySchedule, pendingChanges: [], handCompletedAt: {},
           ...(tablePasswordHash ? { tablePasswordHash } : {}),
         };
-        await writeTableSession(tx, undefined, aggregate, clock.now());
-        outcome = { ok: true, tableSessionId, bindings: projectBindings(bindings) };
+        await writeTable(tx, undefined, aggregate, clock.now());
+        outcome = { ok: true, tableId, bindings: projectBindings(bindings) };
       }
       await tx.insert(creationRequests).values({ userId: ownerUserId, requestId, fingerprint, outcome });
       return outcome;
-    }, { ...faults, tableSessionId: result => result.ok ? result.tableSessionId : undefined }); }
+    }, { ...faults, tableId: result => result.ok ? result.tableId : undefined }); }
     catch (error) { if (error instanceof CurrentTableElsewhere) return currentTableElsewhere(error.currentTableId); throw error; }
   });
 }

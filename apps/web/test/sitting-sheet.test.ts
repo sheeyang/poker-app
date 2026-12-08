@@ -7,7 +7,7 @@ const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const table = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10';
 const at = (hour: number, minute: number) => new Date(2026, 10, 28, hour, minute).getTime();
 const sitting = (number: number, extra: Partial<Sitting> = {}): Sitting =>
-  ({ tableSessionId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
+  ({ tableId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: at(19, 5), endedAt: at(21, 20), handCount: 14, matchingHandCount: 14, net: 190, latest: false, ...extra });
 const hand = (extra: Partial<SittingHand> = {}): SittingHand => ({
   handId: 'hand-12', handNumber: 12, completedAt: at(19, 7), position: 'BTN', holeCards: ['As', 'Kd'], board: ['2c', '7h', 'Td', 'Qs', '3d'], net: 190,
   decisions: [
@@ -20,9 +20,9 @@ const hand = (extra: Partial<SittingHand> = {}): SittingHand => ({
 
 describe("the open Sitting in the page's address", () => {
   it('round-trips: a Sitting is its table and its number there, written as one parameter', () => {
-    expect(sittingParam({ tableSessionId: table, number: 3 })).toBe(`${table}:3`);
-    expect(openedSitting(sheetOfSearch({ sitting: `${table}:3` }))).toEqual({ tableSessionId: table, number: 3 });
-    expect(openedSitting(sheetOfSearch({ sitting: sittingParam({ tableSessionId: table, number: 12 }) }))).toEqual({ tableSessionId: table, number: 12 });
+    expect(sittingParam({ tableId: table, number: 3 })).toBe(`${table}:3`);
+    expect(openedSitting(sheetOfSearch({ sitting: `${table}:3` }))).toEqual({ tableId: table, number: 3 });
+    expect(openedSitting(sheetOfSearch({ sitting: sittingParam({ tableId: table, number: 12 }) }))).toEqual({ tableId: table, number: 12 });
   });
 
   it('keeps nothing of an address that does not name a Sitting', () => {
@@ -30,23 +30,23 @@ describe("the open Sitting in the page's address", () => {
   });
 
   it('is written into, and cleared from, the search the page already holds', () => {
-    expect(withSitting({}, { tableSessionId: table, number: 2 })).toEqual({ sitting: `${table}:2` });
-    expect(withSitting({ sitting: `${table}:2` }, { tableSessionId: table, number: 5 })).toEqual({ sitting: `${table}:5` });
+    expect(withSitting({}, { tableId: table, number: 2 })).toEqual({ sitting: `${table}:2` });
+    expect(withSitting({ sitting: `${table}:2` }, { tableId: table, number: 5 })).toEqual({ sitting: `${table}:5` });
     expect(withSitting({ sitting: `${table}:2` }, undefined)).toEqual({});
     // Summarize this Sitting is one Sitting's: another Sitting (or none) starts without it and its breakdown, while Summarize all stays.
     const summarized = { sitting: `${table}:2`, summarize: 'all,sitting', breakdown: 'table', sittingBreakdown: 'street' } as const;
-    expect(withSitting(summarized, { tableSessionId: table, number: 5 })).toEqual({ sitting: `${table}:5`, summarize: 'all', breakdown: 'table' });
+    expect(withSitting(summarized, { tableId: table, number: 5 })).toEqual({ sitting: `${table}:5`, summarize: 'all', breakdown: 'table' });
     expect(withSitting(summarized, undefined)).toEqual({ summarize: 'all', breakdown: 'table' });
   });
 
   it('writes the address of a mode’s page with a Sitting open, commas and colons left readable', () => {
     expect(ledgerPath('practice')).toBe('/practice');
-    expect(ledgerPath('online', { tableSessionId: table, number: 4 })).toBe(`/online?sitting=${table}:4`);
+    expect(ledgerPath('online', { tableId: table, number: 4 })).toBe(`/online?sitting=${table}:4`);
   });
 });
 
 describe('the sheet of a Sitting', () => {
-  const saved: SavedTable[] = [{ tableSessionId: table, mode: 'practice', seatCount: 6, stakes }];
+  const saved: SavedTable[] = [{ tableId: table, mode: 'practice', seatCount: 6, stakes }];
   const now = at(22, 0);
 
   it('describes the latest Sitting by its row of the ledger: table, number, when, blinds, status, result and the table action', () => {
@@ -119,10 +119,10 @@ describe('the mode page address (#138 with the Sitting filters of #139)', () => 
     const address = { tables: 't2,t1', result: 'lost', windowFrom: '5', sitting: `${table}:3`, junk: '4' };
     const validated = modePageSearch(address);
     expect(validated).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5, sitting: `${table}:3` });
-    expect(openedSitting(validated)).toEqual({ tableSessionId: table, number: 3 });
+    expect(openedSitting(validated)).toEqual({ tableId: table, number: 3 });
     // Changing a filter keeps the Sitting; opening another Sitting keeps the filters.
     expect(modePageSearch(withSittingFilter(validated, { result: 'won' }))).toEqual({ result: 'won', sitting: `${table}:3` });
-    expect(modePageSearch(withSitting(validated, { tableSessionId: table, number: 4 }))).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5, sitting: `${table}:4` });
+    expect(modePageSearch(withSitting(validated, { tableId: table, number: 4 }))).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5, sitting: `${table}:4` });
     expect(modePageSearch(withSitting(validated, undefined))).toEqual({ tables: 't2,t1', result: 'lost', windowFrom: 5 });
   });
 });

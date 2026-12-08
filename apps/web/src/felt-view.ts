@@ -1,4 +1,4 @@
-import type { ActionWindow, AfterHandRequestKind, ConcreteAction, ObservableCashGameState, ObservableTableSession, PresentationPhase, TableMode } from '@poker/contracts';
+import type { ActionWindow, AfterHandRequestKind, ConcreteAction, ObservableCashGameState, ObservableTable, PresentationPhase, TableMode } from '@poker/contracts';
 import { connectionOf } from './online-status.js';
 import { decisionWindow } from './presentation.js';
 import { afterHandRequestOf } from './self-service.js';
@@ -10,7 +10,7 @@ import { afterHandRequestOf } from './self-service.js';
  * or changes it. Pure.
  */
 export interface FeltView {
-  readonly tableSessionId: string;
+  readonly tableId: string;
   readonly mode: TableMode;
   /** The Participant the felt is drawn for: their seat is at the bottom, and only their own cards are face up. */
   readonly viewerParticipantId: string;
@@ -40,10 +40,10 @@ export interface FeltParticipant {
 }
 
 /** The live table's felt: its view, schedule and bindings, with who is connected and what waits for the Hand to end. */
-export function liveFelt(table: ObservableTableSession): FeltView {
+export function liveFelt(table: ObservableTable): FeltView {
   const state = table.view.state;
   return {
-    tableSessionId: table.tableSessionId, mode: table.mode, viewerParticipantId: table.viewerParticipantId,
+    tableId: table.tableId, mode: table.mode, viewerParticipantId: table.viewerParticipantId,
     seatCount: table.view.configuration.seatCount, state,
     participants: table.bindings.map(binding => {
       const pending = afterHandRequestOf(table, binding.participantId);

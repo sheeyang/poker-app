@@ -1,4 +1,4 @@
-import { defaultPlayingStrategy, tablePasswordLength, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type StrategyDescriptor } from '@poker/contracts';
+import { defaultPlayingStrategy, tablePasswordLength, type ActionTimeLimitSeconds, type CreateTableRequest, type StrategyDescriptor } from '@poker/contracts';
 
 /** What the Online creation form edits: blinds in chips, stacks and buy-in limits in big blinds. */
 export interface OnlineSetup {
@@ -42,7 +42,7 @@ export function tablePasswordProblem(password: string): string | undefined {
   if (length > 0 && (length < tablePasswordLength.minimum || length > tablePasswordLength.maximum)) return `A Table Password is ${tablePasswordLength.minimum} to ${tablePasswordLength.maximum} characters, or leave it empty.`;
 }
 
-export function onlineCreationRequest(setup: OnlineSetup, requestId: string): CreateTableSessionRequest | undefined {
+export function onlineCreationRequest(setup: OnlineSetup, requestId: string): CreateTableRequest | undefined {
   if (onlineSetupProblem(setup)) return undefined;
   return {
     requestId, mode: 'online',

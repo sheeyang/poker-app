@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HandCompletedUpdate } from '@poker/contracts';
 import { foundHandsKey, readAgainAfterHandCompleted, readAgainAfterReconnect, sittingHandsKey, sittingsKey, summaryAskedAgainAfterHandCompleted } from '../src/live-sittings.js';
 
-const completed = (tableSessionId: string, mode: HandCompletedUpdate['mode']): HandCompletedUpdate => ({ type: 'hand-completed', tableSessionId, mode });
+const completed = (tableId: string, mode: HandCompletedUpdate['mode']): HandCompletedUpdate => ({ type: 'hand-completed', tableId, mode });
 
 describe('live updates at the Current Table', () => {
   it("a Hand completing at a Practice Table reads that mode's ledger again, whatever its filters and pages", () => {
@@ -30,12 +30,12 @@ describe('live updates at the Current Table', () => {
 
   it('reads nothing else again: not the saved tables, a table, or its Table History', () => {
     const readAgain = readAgainAfterHandCompleted(completed('p', 'practice'));
-    for (const key of [['table-sessions'], ['table-session', 'p'], ['table-history', 'p'], ['identity']]) expect(readAgain(key)).toBe(false);
+    for (const key of [['tables'], ['table', 'p'], ['table-history', 'p'], ['identity']]) expect(readAgain(key)).toBe(false);
   });
 
   it('after the user channel reconnects, every Sitting read is read again, since a Hand may have completed meanwhile', () => {
     for (const key of [sittingsKey('practice', {}), sittingsKey('online', {}), sittingHandsKey('p', 2, {}), foundHandsKey('online', {})]) expect(readAgainAfterReconnect(key)).toBe(true);
-    expect(readAgainAfterReconnect(['table-sessions'])).toBe(false);
+    expect(readAgainAfterReconnect(['tables'])).toBe(false);
   });
 
   it('asks an open Summarize all of that mode again, and an open Summarize this Sitting of that table', () => {

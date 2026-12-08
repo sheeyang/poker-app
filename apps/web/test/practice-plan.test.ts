@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, baselinePlayingStrategy, type ObservableTableSession } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, baselinePlayingStrategy, type ObservableTable } from '@poker/contracts';
 import { practiceStep } from '../src/practice-plan.js';
 
-function table(): ObservableTableSession {
-  return { tableSessionId: 't', mode: 'practice', options: { actionTimeLimitSeconds: null, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'you', pokerRevision: 7, sessionRevision: 9, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] }, bindings: [{ participantId: 'you', name: 'You', controller: { kind: 'player' } }, { participantId: 'bot', name: 'Bot 1', controller: { kind: 'bot', playingStrategy: baselinePlayingStrategy } }], view: { configuration: { ...defaultConfiguration, seatCount: 2, defaultBuyIn: 2000 }, history: [], state: { status: 'between-hands', buttonSeat: 1, participants: [], board: [], pots: [], actorId: null, legalActions: [] } } };
+function table(): ObservableTable {
+  return { tableId: 't', mode: 'practice', options: { actionTimeLimitSeconds: null, allowLiveAnalysis: true }, viewerParticipantId: 'you', ownerParticipantId: 'you', pokerRevision: 7, tableRevision: 9, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] }, bindings: [{ participantId: 'you', name: 'You', controller: { kind: 'player' } }, { participantId: 'bot', name: 'Bot 1', controller: { kind: 'bot', playingStrategy: baselinePlayingStrategy } }], view: { configuration: { ...defaultConfiguration, seatCount: 2, defaultBuyIn: 2000 }, history: [], state: { status: 'between-hands', buttonSeat: 1, participants: [], board: [], pots: [], actorId: null, legalActions: [] } } };
 }
 
 describe('practice preparation from confirmed state', () => {

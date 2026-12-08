@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { createStrategy, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../../src/server.js';
 const databaseUrl = process.env.TEST_DATABASE_URL!;
-const schema = 'browser_session_summary_' + randomUUID().replaceAll('-', '');
+const schema = 'browser_table_summary_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 await administration.query('CREATE SCHEMA "' + schema + '"');
 let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;

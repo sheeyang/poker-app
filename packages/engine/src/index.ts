@@ -46,7 +46,7 @@ export interface AuthoritativeHandFacts {
   readonly returns: readonly { readonly participantId: ParticipantId; readonly amount: number }[];
   readonly payouts: readonly { readonly participantId: ParticipantId; readonly amount: number }[];
 }
-export interface TableSessionRecord {
+export interface TableRecord {
   readonly schemaVersion: 2;
   readonly engineVersion: 'v1';
   readonly configuration: GameConfiguration;
@@ -225,8 +225,8 @@ export class ParticipantCashGame {
   getView(options?: ParticipantViewOptions): ObservableGameView { return this.read(options); }
   projectEvents(events: readonly CashGameEvent[]): readonly ObservablePresentationEvent[] { return this.project(events); }
   /**
-   * A completed Hand's Replay Steps, as this Participant may see them (ADR-0041). Every completed Hand of the Table
-   * Session has them, for any Participant. Throws RangeError for a Hand that is not complete or not in this session.
+   * A completed Hand's Replay Steps, as this Participant may see them (ADR-0041). Every completed Hand of the
+   * table has them, for any Participant. Throws RangeError for a Hand that is not complete or not at this table.
    */
   getReplay(handId: string): ObservableHandReplay { return this.replay(handId); }
 }
@@ -249,7 +249,7 @@ export class CashGame {
     const invalid = (): CashGameConstructionResult => ({ ok: false, rejection: { code: 'invalid-record', message: 'The complete record must use supported versions and valid accepted commands.' } });
     try {
       if (!plainFields(record, ['schemaVersion', 'engineVersion', 'configuration', 'commands'])) return invalid();
-      const r = record as Omit<TableSessionRecord, 'schemaVersion'> & { readonly schemaVersion: unknown };
+      const r = record as Omit<TableRecord, 'schemaVersion'> & { readonly schemaVersion: unknown };
       if ((r.schemaVersion !== 1 && r.schemaVersion !== 2) || r.engineVersion !== 'v1' || !plainCommandArray(r.commands)) return invalid();
       if (!plainFields(r.configuration, ['seatCount', 'smallBlind', 'bigBlind', 'ante', 'minimumBuyIn', 'defaultBuyIn', 'maximumBuyIn', 'allowSeatChanges', 'seed'])) return invalid();
       const commands = r.schemaVersion === 1 ? upgradeLegacyCommands(r.commands) : r.commands;
@@ -270,7 +270,7 @@ export class CashGame {
     fork.#state = structuredClone(this.#state);
     return fork;
   }
-  toRecord(): TableSessionRecord {
+  toRecord(): TableRecord {
     return immutable({ schemaVersion: 2, engineVersion: 'v1', configuration: structuredClone(this.#configuration), commands: structuredClone(this.#state.commands) });
   }
   /** Trusted application metadata; Participant histories remain separately scoped. */
@@ -415,7 +415,7 @@ export class CashGame {
       return [{ type: 'participant-seated', participantId, seat, buyIn }];
     });
   }
-  /** Join the table unseated. A joined Participant observes the live table; every Participant sees the whole Table Session's history. */
+  /** Join the table unseated. A joined Participant observes the live table; every Participant sees the whole table's history. */
   joinTable(participantId: ParticipantId): CashGameResult {
     if (typeof participantId !== 'string' || participantId.trim().length === 0) return { ok: false, rejection: { code: 'invalid-participant', message: 'Supply a nonempty ParticipantId.', field: 'participantId' } };
     if (this.#state.participants.some(p => p.participantId === participantId && p.joined)) return { ok: false, rejection: { code: 'participant-already-joined', message: 'This Participant has already joined the table.' } };
@@ -466,7 +466,7 @@ export class CashGame {
   moveParticipant(participantId: ParticipantId, seat: number): CashGameResult {
     const rejected = this.#managementRejection(participantId);
     if (rejected) return rejected;
-    if (!this.#state.allowSeatChanges) return { ok: false, rejection: { code: 'seat-changes-disabled', message: 'Seat changes are disabled for this Table Session.' } };
+    if (!this.#state.allowSeatChanges) return { ok: false, rejection: { code: 'seat-changes-disabled', message: 'Seat changes are disabled for this table.' } };
     if (!Number.isInteger(seat) || seat < 1 || seat > this.#configuration.seatCount) return { ok: false, rejection: { code: 'invalid-seat', message: 'Choose a valid seat in this table.', field: 'seat' } };
     if (this.#state.participants.some(p => p.seat === seat)) return { ok: false, rejection: { code: 'seat-occupied', message: 'Choose an empty seat.', field: 'seat' } };
     return this.#mutate({ type: 'move-participant', participantId, seat }, draft => {
@@ -559,7 +559,7 @@ export class CashGame {
     })), handId => this.#readReplay(participantId, handId));
   }
   /**
-   * Observable Session History covers the whole Table Session (ADR-0040): public information for every Hand, whenever
+   * Observable Hand History covers the whole table (ADR-0040): public information for every Hand, whenever
    * the viewer joined, plus their own hole cards in the Hands they were dealt. Each historical view is projected as of
    * its own point in the Hand, so a later showdown never exposes earlier hidden facts.
    *
@@ -591,7 +591,7 @@ export class CashGame {
       }
     }
     const hand = replay.#state.hands.at(-1);
-    if (options && (!hand?.decisionId || hand.decisionId !== options.at.decisionId || hand.handId === withheldHandId)) throw new RangeError('This DecisionId is not in this Participant\'s Observable Session History.');
+    if (options && (!hand?.decisionId || hand.decisionId !== options.at.decisionId || hand.handId === withheldHandId)) throw new RangeError('This DecisionId is not in this Participant\'s Observable Hand History.');
     return replay.#snapshot(participantId, history, !!options || joined && (!hand?.completed || joinedAtLatestCompletion));
   }
   #joined(participantId: ParticipantId): boolean {
@@ -605,7 +605,7 @@ export class CashGame {
    */
   #readReplay(participantId: ParticipantId, handId: string): ObservableHandReplay {
     const target = this.#state.hands.find(hand => hand.handId === handId);
-    if (!target?.completed) throw new RangeError('This Hand is not a completed Hand of this Table Session.');
+    if (!target?.completed) throw new RangeError('This Hand is not a completed Hand of this table.');
     const replay = new CashGame(this.#configuration);
     const steps: ReplayStep[] = [];
     let configuration: ObservableGameConfiguration | undefined;

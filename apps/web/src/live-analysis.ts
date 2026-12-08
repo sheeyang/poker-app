@@ -1,6 +1,6 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 
-type LiveAnalysisTable = Pick<ObservableTableSession, 'mode' | 'options' | 'schedule' | 'viewerParticipantId' | 'trainerConfiguration'>;
+type LiveAnalysisTable = Pick<ObservableTable, 'mode' | 'options' | 'schedule' | 'viewerParticipantId' | 'trainerConfiguration'>;
 
 /**
  * Whether the table lets the viewer use Live Analysis. For the viewer's own decision this is what its Action Window

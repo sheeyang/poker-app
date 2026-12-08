@@ -9,11 +9,11 @@ import { handRow, modePageSearch, openedSitting, sheetOfSearch, withSitting } fr
 const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
 const table = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10';
 const now = new Date(2026, 10, 28, 22).getTime();
-const saved = (tableSessionId: string): SavedTable => ({ tableSessionId, mode: 'practice', seatCount: 6, stakes });
+const saved = (tableId: string): SavedTable => ({ tableId, mode: 'practice', seatCount: 6, stakes });
 const sitting = (number: number, handCount: number, matchingHandCount: number): Sitting =>
-  ({ tableSessionId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: now - 3_600_000, endedAt: now - 60_000, handCount, matchingHandCount, net: 0, latest: number === 2 });
+  ({ tableId: table, mode: 'practice', seatCount: 6, stakes, number, startedAt: now - 3_600_000, endedAt: now - 60_000, handCount, matchingHandCount, net: 0, latest: number === 2 });
 const list = (sittings: Sitting[]): Sittings => ({
-  mode: 'practice', total: sittings.length, offset: 0, sittings, tableSessionIds: [table],
+  mode: 'practice', total: sittings.length, offset: 0, sittings, tableIds: [table],
   hands: sittings.reduce((hands, s) => hands + s.handCount, 0), matchingHands: sittings.reduce((hands, s) => hands + s.matchingHandCount, 0),
 });
 
@@ -32,7 +32,7 @@ describe('the hand filters in the address', () => {
     expect(address).toEqual({ tables: `${table},t2`, result: 'won', windowFrom: 5, street: 'flop,river', position: 'BTN', action: 'call', potMin: 2, sitting: `${table}:3` });
     expect(sittingFilterOfSearch(address)).toEqual({ tables: [table, 't2'], window: { min: 5 }, result: 'won' });
     expect(handFilterOfSearch(address)).toEqual({ street: ['flop', 'river'], position: ['BTN'], action: ['call'], pot: { min: 2 } });
-    expect(openedSitting(sheetOfSearch(address))).toEqual({ tableSessionId: table, number: 3 });
+    expect(openedSitting(sheetOfSearch(address))).toEqual({ tableId: table, number: 3 });
     expect(modePageSearch(address)).toEqual(address);
   });
 
@@ -42,7 +42,7 @@ describe('the hand filters in the address', () => {
     expect(withHandFilter(address, {})).toEqual({ tables: table, result: 'lost', sitting: `${table}:2` });
     expect(withSittingFilter(address, {})).toEqual({ sitting: `${table}:2`, street: 'flop' });
     // Opening another Sitting keeps them: they carry between Sittings.
-    expect(withSitting(address, { tableSessionId: table, number: 1 })).toEqual({ ...address, sitting: `${table}:1` });
+    expect(withSitting(address, { tableId: table, number: 1 })).toEqual({ ...address, sitting: `${table}:1` });
   });
 
   it('write one readable path with both filter sets', () => {

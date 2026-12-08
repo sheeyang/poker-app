@@ -36,9 +36,9 @@ export function sittingsPath(mode: TableMode, filter: SittingFilter & HandFilter
 }
 
 /** `filter` with a table chosen, or unchosen when it already was; no table left drops the dimension. */
-export function toggledTable(filter: SittingFilter, tableSessionId: string): SittingFilter {
+export function toggledTable(filter: SittingFilter, tableId: string): SittingFilter {
   const chosen = filter.tables ?? [];
-  const tables = chosen.includes(tableSessionId) ? chosen.filter(id => id !== tableSessionId) : [...chosen, tableSessionId];
+  const tables = chosen.includes(tableId) ? chosen.filter(id => id !== tableId) : [...chosen, tableId];
   const { tables: _replaced, ...rest } = filter;
   return tables.length ? { ...rest, tables } : rest;
 }
@@ -67,7 +67,7 @@ export const playedDay = (filter: SittingFilter, edge: 'min' | 'max'): string =>
 export const sittingFilterSize = (filter: SittingFilter): number => (filter.tables?.length ? 1 : 0) + (filter.window ? 1 : 0) + (filter.result ? 1 : 0);
 
 /** What each filter's button says: its name, or what it holds. `tableName` names a table in full, for the one chosen. */
-export function filterLabels(filter: SittingFilter, tableName: (tableSessionId: string) => string): { table: string; played: string; result: string } {
+export function filterLabels(filter: SittingFilter, tableName: (tableId: string) => string): { table: string; played: string; result: string } {
   const tables = filter.tables ?? [];
   return {
     table: tables.length === 0 ? 'Table' : tables.length === 1 ? tableName(tables[0]!) : `Table · ${tables.length}`,

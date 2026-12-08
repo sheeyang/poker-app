@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableTableSession, type ObservableTableUpdate } from '@poker/contracts';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableTable, type ObservableTableUpdate } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { handEndsAt, lengthOf, presentedFor, settleOf, windowOpensAt } from './fixtures/phases.js';
@@ -16,8 +16,8 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
-type Context = { tableSessionId?: string; requestId: string };
+let controllers: TableControllerCommands;
+type Context = { tableId?: string; requestId: string };
 let beforeCommit: (context: Context) => Promise<void> = async () => {};
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; },
@@ -40,20 +40,20 @@ const stakes = { seatCount: 4, smallBlind: 10, bigBlind: 20, minimumBuyIn: 1000,
 /** An Online Table of Ann (its owner) with Bots, by default one named Rex. Other Users join through its Join Link. */
 async function onlineTable(bots: string[] = ['Rex']) {
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online', configuration: stakes, bots: bots.map(name => ({ name, playingStrategy: baselinePlayingStrategy })) })).json();
-  const id = created.tableSessionId as string;
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online', configuration: stakes, bots: bots.map(name => ({ name, playingStrategy: baselinePlayingStrategy })) })).json();
+  const id = created.tableId as string;
   const [annId, ...botIds] = created.bindings.map((binding: { participantId: string }) => binding.participantId) as string[];
-  const view = async (cookie = ann): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
+  const view = async (cookie = ann): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
   const t = {
     id, ann, annId: annId!, botIds, view,
     async join(name: string) {
       const cookie = await guest(name);
-      const joined = await (await post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() })).json();
+      const joined = await (await post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID() })).json();
       return { cookie, participantId: joined.participantId as string };
     },
     /** A request from a User, at the poker revision that User last saw. */
     async as(cookie: string, kind: string, fields: object = {}) {
-      return post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+      return post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
     },
     async seat(cookie: string, participantId: string, seat: number) {
       expect((await t.as(cookie, 'seat-participant', { participantId, seat })).status).toBe(200);
@@ -64,9 +64,9 @@ async function onlineTable(bots: string[] = ['Rex']) {
   return t;
 }
 type Table = Awaited<ReturnType<typeof onlineTable>>;
-const participant = (table: ObservableTableSession, participantId: string) => table.view.state.participants.find(p => p.participantId === participantId)!;
+const participant = (table: ObservableTable, participantId: string) => table.view.state.participants.find(p => p.participantId === participantId)!;
 /** Stacks, plus what is in the pot while a Hand is played; once it completes, the pot has been paid into the stacks. */
-const chipsAtTable = (table: ObservableTableSession) => table.view.state.participants.reduce((sum, p) => sum + p.stack + (table.view.state.status === 'active-hand' ? p.contribution ?? 0 : 0), 0);
+const chipsAtTable = (table: ObservableTable) => table.view.state.participants.reduce((sum, p) => sum + p.stack + (table.view.state.status === 'active-hand' ? p.contribution ?? 0 : 0), 0);
 const updates = (connection: LiveConnection) => connection.messages.filter((message): message is ObservableTableUpdate => message.type === 'table-update');
 /** The acting player acts through HTTP; a Bot through the trusted controller commands. */
 async function act(t: Table, cookieOf: (participantId: string) => string | undefined, action: ConcreteAction) {
@@ -190,7 +190,7 @@ test('when a countdown expires, players still disconnected are sat out first, an
   const cancelled = await t.view();
   expect(cancelled.schedule.nextHandCountdown).toBeUndefined();
   expect(cancelled.view.state).toMatchObject({ status: 'completed-hand', handId: 'hand-1' });
-  expect(cancelled.sessionRevision).toBeGreaterThan(before.sessionRevision);
+  expect(cancelled.tableRevision).toBeGreaterThan(before.tableRevision);
   // Reconnecting does not resume her: resuming is always explicit, and only that commit announces a fresh countdown.
   await t.connect();
   await expect.poll(async () => (await t.view()).connectedParticipantIds).toEqual([t.annId]);
@@ -210,15 +210,15 @@ test('connection status is public and transient: it counts any of a User’s con
   const presence = () => benLive.messages.filter(message => message.type === 'table-presence');
   await expect.poll(async () => (await t.view(ben.cookie)).connectedParticipantIds).toEqual([t.annId, ben.participantId]);
   const before = await t.view();
-  expect(presence().at(-1)).toEqual({ type: 'table-presence', tableSessionId: t.id, connectedParticipantIds: [t.annId, ben.participantId] });
+  expect(presence().at(-1)).toEqual({ type: 'table-presence', tableId: t.id, connectedParticipantIds: [t.annId, ben.participantId] });
   // Closing one of Ann's devices changes nothing: she is connected until her last connection ends.
   const published = presence().length;
   await annPhone.close();
   expect((await t.view(ben.cookie)).connectedParticipantIds).toEqual([t.annId, ben.participantId]);
   await annLaptop.close();
-  await expect.poll(() => presence().at(-1)).toEqual({ type: 'table-presence', tableSessionId: t.id, connectedParticipantIds: [ben.participantId] });
+  await expect.poll(() => presence().at(-1)).toEqual({ type: 'table-presence', tableId: t.id, connectedParticipantIds: [ben.participantId] });
   expect(presence()).toHaveLength(published + 1);
-  expect(await t.view()).toMatchObject({ connectedParticipantIds: [ben.participantId], pokerRevision: before.pokerRevision, sessionRevision: before.sessionRevision });
+  expect(await t.view()).toMatchObject({ connectedParticipantIds: [ben.participantId], pokerRevision: before.pokerRevision, tableRevision: before.tableRevision });
   // A restart drops every connection; nobody counts as connected until they reconnect.
   await server.close(); await startServer();
   expect((await t.view(ben.cookie)).connectedParticipantIds).toEqual([]);
@@ -229,11 +229,11 @@ test('connection status is public and transient: it counts any of a User’s con
 test('a User looking at another table stays connected to their Current Table and dealt in: one connection follows both, and dropping the other changes nothing', async () => {
   const t = await onlineTable();
   const live = await t.connect();
-  const practice = await (await post('/api/table-sessions', t.ann, { requestId: randomUUID(), configuration: stakes, bots: [{ name: 'Bot 1', playingStrategy: baselinePlayingStrategy }] })).json();
+  const practice = await (await post('/api/tables', t.ann, { requestId: randomUUID(), configuration: stakes, bots: [{ name: 'Bot 1', playingStrategy: baselinePlayingStrategy }] })).json();
   /** The same connection subscribes to, or drops, another table, as the app does when its User opens another page. */
   async function control(type: 'subscribe-table' | 'unsubscribe-table') {
     const requestId = randomUUID();
-    live.socket.send(JSON.stringify({ type, requestId, tableSessionId: practice.tableSessionId }));
+    live.socket.send(JSON.stringify({ type, requestId, tableId: practice.tableId }));
     await expect.poll(() => live.messages.find(message => message.type === 'table-subscription-result' && message.requestId === requestId)).toMatchObject({ status: type === 'subscribe-table' ? 'subscribed' : 'unsubscribed' });
   }
   await control('subscribe-table');
@@ -242,7 +242,7 @@ test('a User looking at another table stays connected to their Current Table and
   await dealt(t);
   expect(participant(await t.view(), t.annId)).toMatchObject({ inHand: true, sittingOut: false });
   // Both tables' updates reach the one connection.
-  await expect.poll(() => updates(live).some(update => update.tableSessionId === practice.tableSessionId)).toBe(true);
+  await expect.poll(() => updates(live).some(update => update.tableId === practice.tableId)).toBe(true);
   await expect.poll(() => updates(live).at(-1)?.view.state.handId).toBe('hand-1');
   await control('unsubscribe-table');
   expect((await t.view()).connectedParticipantIds).toEqual([t.annId]);
@@ -268,7 +268,7 @@ test('every Online Table enforces its Action Time Limit: a missed deadline plays
   expect(timedOut.view.history[0]!.decisions.map(decision => decision.action)).toEqual([{ participantId: t.annId, action: { type: 'call' } }, { participantId: ben.participantId, action: { type: 'check' } }]);
   expect(participant(timedOut, ben.participantId)).toMatchObject({ inHand: true, sittingOut: false });
   // A late action is refused and explained.
-  const late = await post('/api/table-sessions/' + t.id + '/act', ben.cookie, { requestId: randomUUID(), expectedPokerRevision: waiting.pokerRevision, participantId: ben.participantId, action: { type: 'check' } });
+  const late = await post('/api/tables/' + t.id + '/act', ben.cookie, { requestId: randomUUID(), expectedPokerRevision: waiting.pokerRevision, participantId: ben.participantId, action: { type: 'check' } });
   expect({ status: late.status, code: (await late.json()).rejection?.code }).toEqual({ status: 409, code: 'action-deadline-passed' });
   // On every later street Ben acts first and times out again, and Ann checks behind.
   for (const street of ['flop', 'turn', 'river']) {
@@ -368,8 +368,8 @@ test('a countdown survives a restart, and one that expired during the outage run
   expect(chipsAtTable(recovered)).toBe(3000);
   await server.close(); await startServer();
   clock.advance(60_000);
-  expect(await t.view()).toMatchObject({ pokerRevision: recovered.pokerRevision, sessionRevision: recovered.sessionRevision });
-  expect((await controllers.readPersistedSession(t.id))!.pokerRecord.commands.filter(command => command.type === 'start-hand')).toHaveLength(1);
+  expect(await t.view()).toMatchObject({ pokerRevision: recovered.pokerRevision, tableRevision: recovered.tableRevision });
+  expect((await controllers.readPersistedTable(t.id))!.pokerRecord.commands.filter(command => command.type === 'start-hand')).toHaveLength(1);
 });
 
 test('an Action Deadline that expired during an outage plays one Timeout Action at startup, whose sit-out applies after the Hand, without duplicating it, the payout or a Hand start', async () => {
@@ -392,8 +392,8 @@ test('an Action Deadline that expired during an outage plays one Timeout Action 
   expect(settled.schedule.nextHandCountdown).toBeUndefined();
   expect(chipsAtTable(settled)).toBe(2000);
   for (let restart = 0; restart < 2; restart++) { await server.close(); clock.advance(30_000); await startServer(); }
-  expect(await t.view()).toMatchObject({ pokerRevision: settled.pokerRevision, sessionRevision: settled.sessionRevision });
-  const commands = (await controllers.readPersistedSession(t.id))!.pokerRecord.commands;
+  expect(await t.view()).toMatchObject({ pokerRevision: settled.pokerRevision, tableRevision: settled.tableRevision });
+  const commands = (await controllers.readPersistedTable(t.id))!.pokerRecord.commands;
   expect(commands.filter(command => command.type === 'act')).toHaveLength(1);
   expect(commands.filter(command => command.type === 'start-hand')).toHaveLength(1);
 });
@@ -402,7 +402,7 @@ test('a deal that could not be saved is tried again shortly and starts exactly o
   const t = await onlineTable();
   await t.connect();
   let failures = 0;
-  beforeCommit = async ({ tableSessionId, requestId }) => { if (tableSessionId === t.id && requestId.startsWith('deal:') && failures++ === 0) throw new Error('controlled deal rollback'); };
+  beforeCommit = async ({ tableId, requestId }) => { if (tableId === t.id && requestId.startsWith('deal:') && failures++ === 0) throw new Error('controlled deal rollback'); };
   onTestFinished(() => { beforeCommit = async () => {}; });
   await t.seat(t.ann, t.annId, 1); await t.seat(t.ann, t.botIds[0]!, 2);
   const { endsAt } = await announcedCountdown(() => t.view());
@@ -413,5 +413,5 @@ test('a deal that could not be saved is tried again shortly and starts exactly o
   await expect.poll(async () => { clock.advance(250); return (await t.view()).view.state.handId; }).toBe('hand-1');
   expect(failures).toBe(2);
   expect((await t.view()).pokerRevision).toBe(before.pokerRevision + 1);
-  expect((await controllers.readPersistedSession(t.id))!.pokerRecord.commands.filter(command => command.type === 'start-hand')).toHaveLength(1);
+  expect((await controllers.readPersistedTable(t.id))!.pokerRecord.commands.filter(command => command.type === 'start-hand')).toHaveLength(1);
 });

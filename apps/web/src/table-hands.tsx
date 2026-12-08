@@ -13,9 +13,9 @@ import type { HandRow, HistoryGroup } from './table-history.js';
  * decisions are, when it was played, its own Hands and its result; or, quieter, a run of Watched Hands with when and how
  * many.
  */
-function GroupDivider({ group, mode, tableSessionId }: { group: HistoryGroup; mode: TableMode; tableSessionId: string }) {
+function GroupDivider({ group, mode, tableId }: { group: HistoryGroup; mode: TableMode; tableId: string }) {
   const navigate = useNavigate();
-  const sheet = group.kind === 'sitting' ? ledgerPath(mode, { tableSessionId, number: group.number }) : undefined;
+  const sheet = group.kind === 'sitting' ? ledgerPath(mode, { tableId, number: group.number }) : undefined;
   return <h2 className={`history-divider is-${group.kind}`}>
     {group.kind === 'sitting' ? <a className="history-divider-name" href={sheet} onClick={event => { if (!sheet || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void navigate({ href: sheet }); }}>Review Session {group.number}<Icon name="chevron" size={12} /></a> : <span className="history-divider-name">Watched</span>}
     <span className="numeric">{group.played.day} {group.played.span}</span>
@@ -73,7 +73,7 @@ export function TableHands({ groups, links, current, format, scope, beside, onMo
     </header>
     {groups ? <div className="history-lines" ref={list}>
       {groups.map(group => <section key={group.key}>
-        <GroupDivider group={group} mode={links.mode} tableSessionId={links.tableSessionId} />
+        <GroupDivider group={group} mode={links.mode} tableId={links.tableId} />
         <ol>{group.rows.map(row => <HandLine key={row.key} row={row} links={links} current={row.key === current} />)}</ol>
       </section>)}
       {earlier > 0 && <button type="button" className="text-button history-earlier" onClick={onEarlier}>Show {earlier} earlier {earlier === 1 ? 'hand' : 'hands'}</button>}

@@ -1,10 +1,10 @@
-import type { ObservableTableSession } from '@poker/contracts';
-import type { Attempt } from './session.js';
+import type { ObservableTable } from '@poker/contracts';
+import type { Attempt } from './trainer-store.js';
 import { presentBindings } from './owner-controls.js';
 
 /** Plan one mutation from a fresh authoritative view, never from optimistic seats. */
-export function practiceStep(table: ObservableTableSession, afterHandId: string | null | undefined, requestId: string): Attempt | null {
-  const state = table.view.state, tableId = table.tableSessionId;
+export function practiceStep(table: ObservableTable, afterHandId: string | null | undefined, requestId: string): Attempt | null {
+  const state = table.view.state, tableId = table.tableId;
   const started = afterHandId === undefined ? state.handId || table.view.history.length : (state.handId ?? null) !== afterHandId || state.status === 'active-hand';
   if (started) return null;
   const metadata = { requestId, expectedPokerRevision: table.pokerRevision };
@@ -15,7 +15,7 @@ export function practiceStep(table: ObservableTableSession, afterHandId: string 
     return { kind: 'seat', tableId, body: { ...metadata, participantId: unseated.participantId, seat, buyIn: table.view.configuration.defaultBuyIn } };
   }
   // Deal returns the player from a sit-out they chose in the commit that starts the Hand, so they count as playing.
-  const playing = (p: ObservableTableSession['view']['state']['participants'][number]) => p.seat !== null && (!p.sittingOut || p.participantId === table.viewerParticipantId);
+  const playing = (p: ObservableTable['view']['state']['participants'][number]) => p.seat !== null && (!p.sittingOut || p.participantId === table.viewerParticipantId);
   if (state.participants.filter(playing).length < 2) throw new Error('Add a Bot in table options before dealing.');
   // Rebuy & deal: every empty stack is refilled in the commit that deals, so the refill lands with the deal.
   const refills = state.participants.filter(p => playing(p) && p.stack === 0).map(p => ({ participantId: p.participantId, targetStack: table.view.configuration.defaultBuyIn }));

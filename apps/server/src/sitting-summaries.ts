@@ -21,12 +21,12 @@ export interface FrozenSittingsSummary {
   readonly buckets?: readonly { readonly value: string; readonly members: readonly FrozenEvaluationInput[] }[];
 }
 /** A Participant at a table: whose results a history summary's decisions are accepted for. */
-interface Membership { readonly tableSessionId: string; readonly participantId: string }
+interface Membership { readonly tableId: string; readonly participantId: string }
 /** The distinct memberships the decisions of `members` come from, each once. */
 function membershipsOf(members: readonly FrozenEvaluationInput[]): Membership[] {
   const byTable = new Map<string, Set<string>>();
-  for (const { identity } of members) byTable.set(identity.tableSessionId, (byTable.get(identity.tableSessionId) ?? new Set()).add(identity.participantId));
-  return [...byTable].flatMap(([tableSessionId, participants]) => [...participants].map(participantId => ({ tableSessionId, participantId })));
+  for (const { identity } of members) byTable.set(identity.tableId, (byTable.get(identity.tableId) ?? new Set()).add(identity.participantId));
+  return [...byTable].flatMap(([tableId, participants]) => [...participants].map(participantId => ({ tableId, participantId })));
 }
 interface HistoryRequest { readonly input: FrozenSittingsSummary; readonly requestId: string; attemptId: string; follow: () => void; whole: Entry; buckets: readonly { readonly value: string; readonly entry: Entry }[] }
 /**
@@ -72,7 +72,7 @@ export function createSittingsSummaries(shared: SharedAnalysisCoordinator, accep
       const { owner, follow } = pendingRequest({
         userId, requestId: request.requestId, resource, progress: delivery.progress, runAs: userId, counted: () => request.whole,
         async accept(change) {
-          for (const { tableSessionId, participantId } of memberships) if (!await acceptJobResult(tableSessionId, participantId, () => true)) return false;
+          for (const { tableId, participantId } of memberships) if (!await acceptJobResult(tableId, participantId, () => true)) return false;
           return change();
         },
         publish: entry => delivery.publish(userId, { type: 'history-analysis-update', resource, requestId: request.requestId, attemptId: request.attemptId, status: entry.outcome.status === 'error' ? 'error' : 'complete' }),
@@ -109,6 +109,6 @@ function summarizedDecisions(whole: Entry): SummarizedDecision[] | undefined {
   if (whole.outcome.status !== 'complete') return undefined;
   return whole.members.flatMap(member => {
     const scores = scoresOfMember(member);
-    return scores && (!whole.admits || whole.admits(scores)) ? [{ tableSessionId: member.input.identity.tableSessionId, decisionId: member.input.identity.decisionId, decisionScore: scores.decisionScore, actionRankScore: scores.actionRankScore }] : [];
+    return scores && (!whole.admits || whole.admits(scores)) ? [{ tableId: member.input.identity.tableId, decisionId: member.input.identity.decisionId, decisionScore: scores.decisionScore, actionRankScore: scores.actionRankScore }] : [];
   });
 }

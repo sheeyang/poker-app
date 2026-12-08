@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { defaultPlayingStrategy, type ObservableTableSession, type StrategyDescriptor } from '@poker/contracts';
+import { defaultPlayingStrategy, type ObservableTable, type StrategyDescriptor } from '@poker/contracts';
 import { Dialog } from './dialog.js';
 import { CommandFeedback } from './controls.js';
 import { Icon } from './icons.js';
@@ -8,11 +8,11 @@ import { useCommandDialog } from './command-dialog.js';
 import { nextBotName, openSeats } from './owner-controls.js';
 import { participantActions, stackBounds } from './participant-actions.js';
 import { StrategySelect } from './strategy-select.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 import { chips, participantName } from './table-model.js';
 
 export type ParticipantTask = 'stack' | 'strategy' | 'remove-bot' | 'remove-participant' | 'leave';
-interface Props { table: ObservableTableSession; command: Command; handOpen: boolean; close: () => void }
+interface Props { table: ObservableTable; command: Command; handOpen: boolean; close: () => void }
 
 export function ParticipantDialog({ table, command, handOpen, close, participantId, task }: Props & { participantId: string; task: ParticipantTask }) {
   const binding = table.bindings.find(b => b.participantId === participantId);
@@ -36,9 +36,9 @@ export function ParticipantDialog({ table, command, handOpen, close, participant
   const metadata = () => ({ requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId });
   const send = () => {
     if (busy || !allowed) return;
-    if (task === 'stack') { if (valid) submit({ tableId: table.tableSessionId, kind: 'manage', operation: 'top-up-to', body: { ...metadata(), targetStack: target } }); }
-    else if (task === 'strategy') submit({ tableId: table.tableSessionId, kind: 'strategy', body: { requestId: crypto.randomUUID(), expectedSessionRevision: table.sessionRevision, participantId, playingStrategy: strategy } });
-    else submit({ tableId: table.tableSessionId, kind: 'manage', operation: task === 'leave' ? 'leave-table' : task, body: metadata() });
+    if (task === 'stack') { if (valid) submit({ tableId: table.tableId, kind: 'manage', operation: 'top-up-to', body: { ...metadata(), targetStack: target } }); }
+    else if (task === 'strategy') submit({ tableId: table.tableId, kind: 'strategy', body: { requestId: crypto.randomUUID(), expectedTableRevision: table.tableRevision, participantId, playingStrategy: strategy } });
+    else submit({ tableId: table.tableId, kind: 'manage', operation: task === 'leave' ? 'leave-table' : task, body: metadata() });
   };
   return <Dialog title={title} close={close}><div className="dialog-stack"><CommandFeedback command={command} />
     {!allowed && <p className="notice-error" role="status">{action?.reason ?? 'This action is no longer available for this participant.'}</p>}
@@ -72,7 +72,7 @@ export function AddBotDialog({ table, command, close, seat, chooseAgain }: Props
   const busy = command.busy || table.runtimeStatus?.phase === 'recovering';
   return <Dialog title={`Add a Bot to seat ${seat}`} close={close}><div className="dialog-stack"><CommandFeedback command={command} />
     {!allowed && <p className="notice-error" role="status">This seat is no longer available. Choose another open seat.</p>}
-    <form className="seat-form" onSubmit={event => { event.preventDefault(); if (valid && allowed && !busy) submit({ tableId: table.tableSessionId, kind: 'add-bot', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, seat, name: name.trim(), buyIn: Number(amount), playingStrategy: strategy } }); }}>
+    <form className="seat-form" onSubmit={event => { event.preventDefault(); if (valid && allowed && !busy) submit({ tableId: table.tableId, kind: 'add-bot', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, seat, name: name.trim(), buyIn: Number(amount), playingStrategy: strategy } }); }}>
       <label>Name<input name="botName" data-autofocus value={name} maxLength={20} required onChange={event => setName(event.target.value)} /></label>
       <label>Playing Strategy<StrategySelect value={strategy} disabled={busy} onChange={setStrategy} /></label>
       <label>Buy-in · chips<input name="buyIn" type="number" inputMode="numeric" step="1" min={minimumBuyIn} max={maximumBuyIn} required value={amount} onChange={event => setAmount(event.target.value)} /><small>{chips(minimumBuyIn)}–{chips(maximumBuyIn)} chips</small></label>

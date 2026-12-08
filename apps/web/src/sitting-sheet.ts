@@ -8,23 +8,23 @@ import { summarySearch, withSummaryBreakdown, withSummaryOpen, type SummarySearc
 
 /**
  * A Sitting's sheet (ADR-0042), pure: the Sitting open beside the ledger, as the page's address holds it, and the rows of
- * its Hands. The address names a Sitting as its table and its number there, `sitting=<tableSessionId>:<number>`, the
+ * its Hands. The address names a Sitting as its table and its number there, `sitting=<tableId>:<number>`, the
  * pair the server's Sitting read takes. Find hands (#143) is `find=hands`; a Sitting opened from it holds both, so "Found
  * hands" can lead back. The hand filters are not the sheet's: they live in the same address beside it.
  */
 
 /** A Sitting as the address and the server name it: its table and its number there, the oldest Sitting 1. */
-export interface SittingRef { readonly tableSessionId: string; readonly number: number }
+export interface SittingRef { readonly tableId: string; readonly number: number }
 /** What a mode page's address holds of the sheet. */
 export type SheetSearch = { sitting?: string; find?: 'hands' };
 
 /** A Sitting as one address parameter. */
-export const sittingParam = ({ tableSessionId, number }: SittingRef): string => `${tableSessionId}:${number}`;
+export const sittingParam = ({ tableId, number }: SittingRef): string => `${tableId}:${number}`;
 const sittingPattern = /^([0-9A-Za-z-]{1,64}):([1-9]\d{0,8})$/;
 /** The sheet an address holds: its Sitting when the parameter names one, and Find hands when it says so; otherwise nothing. */
 export function sheetOfSearch(search: Readonly<Record<string, unknown>>): SheetSearch {
-  const [, tableSessionId] = typeof search.sitting === 'string' ? sittingPattern.exec(search.sitting) ?? [] : [];
-  return { ...(search.find === 'hands' ? { find: 'hands' as const } : {}), ...(tableSessionId ? { sitting: search.sitting as string } : {}) };
+  const [, tableId] = typeof search.sitting === 'string' ? sittingPattern.exec(search.sitting) ?? [] : [];
+  return { ...(search.find === 'hands' ? { find: 'hands' as const } : {}), ...(tableId ? { sitting: search.sitting as string } : {}) };
 }
 /** Which sheet is open beside the ledger: Find hands, or a Sitting (and whether it was opened from Find hands). */
 export type OpenSheet = { readonly kind: 'find' } | { readonly kind: 'sitting'; readonly sitting: SittingRef; readonly fromFind: boolean };
@@ -35,8 +35,8 @@ export function openedSheet(search: SheetSearch): OpenSheet | undefined {
 }
 /** The Sitting a search holds open, if any. */
 export function openedSitting(search: SheetSearch): SittingRef | undefined {
-  const [, tableSessionId, number] = search.sitting ? sittingPattern.exec(search.sitting) ?? [] : [];
-  return tableSessionId && number ? { tableSessionId, number: Number(number) } : undefined;
+  const [, tableId, number] = search.sitting ? sittingPattern.exec(search.sitting) ?? [] : [];
+  return tableId && number ? { tableId, number: Number(number) } : undefined;
 }
 /** `search` without Summarize this Sitting and its breakdown, which belong to one Sitting: another Sitting starts without them. */
 const closedSittingSummary = <T extends SheetSearch>(search: T): T => withSummaryBreakdown(withSummaryOpen(search, 'sitting', false), 'sitting', undefined);
@@ -62,7 +62,7 @@ export const ledgerPath = (mode: TableMode, sitting?: SittingRef): string => `/$
  * among the mode's saved tables, whose list a Sitting waits for.
  */
 export function sheetRow(saved: readonly SavedTable[], sitting: Sitting, mode: TableMode, now: number, live?: LiveDetails): Extract<LedgerRow, { row: 'sitting' }> | undefined {
-  const table = savedRows(saved, mode, live).find(row => row.kind !== 'unreadable' && row.tableSessionId === sitting.tableSessionId);
+  const table = savedRows(saved, mode, live).find(row => row.kind !== 'unreadable' && row.tableId === sitting.tableId);
   return table && table.kind !== 'unreadable' ? sittingRow(table, sitting, now) : undefined;
 }
 

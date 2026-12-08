@@ -82,7 +82,7 @@ _Avoid_: Passcode, PIN
 
 **Table Record**:
 The private durable representation from which an authoritative Table can be reconstructed and researched. It retains versioned deterministic inputs and accepted game commands, while participant-facing consumers receive only explicit observable projections.
-_Avoid_: Observable Session History, live Cash Game object, event log
+_Avoid_: Observable Hand History, live Cash Game object, event log
 
 **Persisted Table**:
 The complete application-owned durable representation of a Table, containing its Table Record, its mode, and each Participant's Controller, with each player's User and membership.
@@ -122,7 +122,7 @@ _Avoid_: Hero, me, reader, current user
 
 **Table History**:
 Every completed Hand of a Table, which a viewer reviews from their own participant-safe view: public information for every Hand, and their own hole cards and decisions in the Hands they were dealt. It belongs to the table: anyone who has been a Participant there may read all of it, including Hands completed after their Leave Table and at a Closed Table.
-_Avoid_: Hand log, Observable Session History, Table Record
+_Avoid_: Hand log, Observable Hand History, Table Record
 
 **Watched Hand**:
 A completed Hand of Table History that the viewer was not dealt into: one played before they joined, while they were Sitting Out or without a Seat, or after they left. They see only its public information and made no decisions in it, so it belongs to no Session of theirs.
@@ -233,7 +233,7 @@ A Policy together with an Action Selector. The Policy defines the Strategy's int
 _Avoid_: Bot, solver, policy alone
 
 **Policy**:
-The logically stateless strategic reasoning that produces a normalized probability distribution over a finite set of Concrete Choices from declared inputs, including the Observable Game Configuration, Observable Cash Game State, and Observable Session History.
+The logically stateless strategic reasoning that produces a normalized probability distribution over a finite set of Concrete Choices from declared inputs, including the Observable Game Configuration, Observable Cash Game State, and Observable Hand History.
 _Avoid_: Action Selector, Bot
 
 **Policy Result**:
@@ -268,9 +268,9 @@ _Avoid_: Live Analysis setting (that is part of each User's Trainer Configuratio
 The Policy Result and Action Selector's selected concrete action for one fixed observable decision situation and one complete Reference Strategy. Alignment scores additionally depend on the player's accepted concrete action.
 _Avoid_: Decision Score, selected action alone
 
-**Observable Session History**:
-The immutable participant-specific projection of every prior Hand of the Table, not of one **Session**, including Hands before the Participant joined: public information for every Hand, and the Participant's own hole cards in the Hands they were dealt. Every Participant sees the same public history. Strategies may derive adaptive information from it but do not own persistent cross-hand memory.
-_Avoid_: Strategy Memory, unrestricted session history
+**Observable Hand History**:
+The immutable participant-specific projection of every prior Hand of the Table, including Hands before the Participant joined: public information for every Hand, and the Participant's own hole cards in the Hands they were dealt. Every Participant sees the same public history. Strategies may derive adaptive information from it but do not own persistent cross-hand memory.
+_Avoid_: Observable Session History, its old name; Table History, Strategy Memory, unrestricted hand history
 
 **Bot**:
 A Participant whose Controller is its Playing Strategy, selecting actions from that Strategy's distributions.
@@ -289,11 +289,11 @@ The canonical immutable representation of current Cash Game information legally 
 _Avoid_: Decision State, authoritative game state
 
 **Observable Game View**:
-The complete participant-safe view formed from Observable Game Configuration, Observable Cash Game State, and Observable Session History.
+The complete participant-safe view formed from Observable Game Configuration, Observable Cash Game State, and Observable Hand History.
 _Avoid_: Authoritative game state, research reveal
 
 **Participant Cash Game**:
-The participant-scoped view of one authoritative Cash Game. It constructs Observable Game Views, Observable Session History, and participant-safe presentation events for its bound Participant without owning separate game state.
+The participant-scoped view of one authoritative Cash Game. It constructs Observable Game Views, Observable Hand History, and participant-safe presentation events for its bound Participant without owning separate game state.
 _Avoid_: Cash Game, copied game state, authorization principal
 
 **Observable Presentation Event**:
@@ -305,7 +305,7 @@ A legal Fold, Check, Call, Bet-to, or Raise-to option paired with its probabilit
 _Avoid_: Action bucket, sizing abstraction
 
 **Counterfactual Comparison**:
-Evaluation of multiple compatible Strategies against the same frozen Observable Cash Game State and Observable Session History, regardless of whether each Strategy would naturally have produced the preceding actions.
+Evaluation of multiple compatible Strategies against the same frozen Observable Cash Game State and Observable Hand History, regardless of whether each Strategy would naturally have produced the preceding actions.
 _Avoid_: Replay, simulation
 
 **Decision Score**:

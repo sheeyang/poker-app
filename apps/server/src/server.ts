@@ -19,16 +19,16 @@ import websocket from '@fastify/websocket';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { decodeHistoryFilter, isSittingBreakdown, sittingHandsPageSize, sittingsPageSize, type SittingBreakdown, type TableMode } from '@poker/contracts';
-import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableSessionRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
+import type { AnalysisUpdate, GetOrStartAnalysisRequest, ServerLiveMessage, ClientLiveMessage, TableLiveMessage, CreateTableRequest, JoinTableRequest, PokerMutationRequest, StrategyDescriptor, SetPlayingStrategyRequest, RetryBotRequest, SetTableOptionsRequest, SetTablePasswordRequest } from '@poker/contracts';
 import { createTrainerConfigurations, TrainerConfigurationRestorationError } from './trainer-configuration.js';
 import { openDatabase, initializeDatabase } from './db/database.js';
-import { localUsers, tableSessions } from './db/schema.js';
-import { upgradeTableSession } from './aggregate.js';
-import { createTableSessionMutations, TableSessionRestorationError, type MutationTransactionFaults, type TableSessionControllerCommands } from './mutations.js';
-import { createTableSessionCreator, CommitOutcomeUnknown, type CreationTransactionFaults } from './creation.js';
+import { localUsers, pokerTables } from './db/schema.js';
+import { upgradeTable } from './aggregate.js';
+import { createTableMutations, TableRestorationError, type MutationTransactionFaults, type TableControllerCommands } from './mutations.js';
+import { createTableCreator, CommitOutcomeUnknown, type CreationTransactionFaults } from './creation.js';
 import { createUserQueue } from './user-queue.js';
 import { validateDisplayName } from './validation.js';
-import { recordOpened, tableSessionIdPattern } from './membership.js';
+import { recordOpened, tableIdPattern } from './membership.js';
 import { isSuppliedRequestId, requestIdPattern } from './request-id.js';
 import { guestCookieSeconds, guestSeenIntervalMs, startGuestSweep } from './guests.js';
 import { AcceptanceTransactions } from './db/acceptance.js';
@@ -38,7 +38,7 @@ import { analysisNotFound, invalidRequestId, notFound, outcomeStatus, summaryNot
 
 export interface ServerOptions { readonly databaseUrl: string; readonly schema?: string;
   /** How long the acceptance journal waits to open a connection. Defaults to 2 seconds; test fixtures on a loaded machine raise it. Journal statements stay bounded at 2 seconds regardless. */
-  readonly journalConnectionTimeoutMs?: number; readonly logger?: boolean; readonly secureCookies?: boolean; readonly beforeInitialize?: (app: FastifyInstance) => Promise<void>; readonly transactionFaults?: CreationTransactionFaults; readonly mutationTransactionFaults?: MutationTransactionFaults; readonly adminMode?: boolean; readonly automaticBots?: boolean; readonly jobRunnerOptions?: JobRunnerOptions; readonly strategyFactory?: (descriptor: StrategyDescriptor) => Strategy; readonly supportsStrategy?: (descriptor: unknown) => boolean; readonly onControllerCommandsReady?: (commands: TableSessionControllerCommands) => void;
+  readonly journalConnectionTimeoutMs?: number; readonly logger?: boolean; readonly secureCookies?: boolean; readonly beforeInitialize?: (app: FastifyInstance) => Promise<void>; readonly transactionFaults?: CreationTransactionFaults; readonly mutationTransactionFaults?: MutationTransactionFaults; readonly adminMode?: boolean; readonly automaticBots?: boolean; readonly jobRunnerOptions?: JobRunnerOptions; readonly strategyFactory?: (descriptor: StrategyDescriptor) => Strategy; readonly supportsStrategy?: (descriptor: unknown) => boolean; readonly onControllerCommandsReady?: (commands: TableControllerCommands) => void;
   /** The clock for all play timing. Defaults to system time; tests substitute a manually advanced clock. */
   readonly clock?: ServerClock;
   /**
@@ -49,9 +49,9 @@ export interface ServerOptions { readonly databaseUrl: string; readonly schema?:
   readonly trustedProxies?: readonly string[];
   /** Per-client-address limits on creation, joining and Table Password attempts. A kind left out is unlimited. */
   readonly rateLimits?: Partial<RateLimits> }
-/** A stored Table Session or Trainer Configuration that cannot be restored answers 503; any other error is left to the route. */
+/** A stored table or Trainer Configuration that cannot be restored answers 503; any other error is left to the route. */
 function restorationFailure(error: unknown, reply: FastifyReply): FastifyReply | undefined {
-  return error instanceof TableSessionRestorationError || error instanceof TrainerConfigurationRestorationError ? reply.code(503).send({ ok: false, rejection: { code: 'record-restoration-failed', message: error.message } }) : undefined;
+  return error instanceof TableRestorationError || error instanceof TrainerConfigurationRestorationError ? reply.code(503).send({ ok: false, rejection: { code: 'record-restoration-failed', message: error.message } }) : undefined;
 }
 /** A JSON object, as a request body or one of its members must be: not an array, not null. */
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -117,12 +117,12 @@ export async function createServer(options: ServerOptions) {
   const acceptance = new AcceptanceTransactions(pool, options.databaseUrl, options.schema, options.journalConnectionTimeoutMs);
   // Creating and joining share each User's turn, so a User is never let in at two Online Tables at once.
   const userQueue = createUserQueue();
-  const create = createTableSessionCreator(db, acceptance, options.transactionFaults, supportsStrategy, userQueue, options.clock);
+  const create = createTableCreator(db, acceptance, options.transactionFaults, supportsStrategy, userQueue, options.clock);
   const jobRunner = new JobRunner(options.jobRunnerOptions);
   // A change reaches every connection of its User, which reads it again over HTTP.
   const trainerConfigurations = createTrainerConfigurations(db, userId => { for (const deliver of userChannels.get(userId) ?? []) deliver({ type: 'trainer-configuration-changed' }); }, supportsStrategy);
-  const mutations = createTableSessionMutations(db, acceptance, options.mutationTransactionFaults, { runner: jobRunner, automaticBots: options.automaticBots, adminMode: options.adminMode, strategyFactory: options.strategyFactory, supportsStrategy: options.supportsStrategy, onPlayerActionAccepted: input => analysis.getOrStart(input, 'automatic-analysis'), onHandCompleted: (userId, update) => deliverToUser(userId, update), trainerConfigurations }, options.clock, userQueue);
-  options.onControllerCommandsReady?.({ submitAction: mutations.submitControllerAction, readPersistedSession: mutations.readPersistedSession, loadedTables: mutations.loadedTables });
+  const mutations = createTableMutations(db, acceptance, options.mutationTransactionFaults, { runner: jobRunner, automaticBots: options.automaticBots, adminMode: options.adminMode, strategyFactory: options.strategyFactory, supportsStrategy: options.supportsStrategy, onPlayerActionAccepted: input => analysis.getOrStart(input, 'automatic-analysis'), onHandCompleted: (userId, update) => deliverToUser(userId, update), trainerConfigurations }, options.clock, userQueue);
+  options.onControllerCommandsReady?.({ submitAction: mutations.submitControllerAction, readPersistedTable: mutations.readPersistedTable, loadedTables: mutations.loadedTables });
   // Every analysis a Table History or Sittings request schedules shares one per-User bound.
   const historyAnalysis = createHistoryAnalysisScheduler(jobRunner);
   const analysis = createAnalysis(db, jobRunner, options.strategyFactory, publishUserUpdate, mutations.acceptJobResult, historyAnalysis);
@@ -150,14 +150,14 @@ export async function createServer(options: ServerOptions) {
     // A history request names its User. Otherwise a former Participant studies too, so their User may have to be
     // found in the membership index.
     if (userId) return deliverTo(userId);
-    void mutations.userOf(message.tableSessionId, participantId).then(deliverTo, () => { /* Delivery cannot change a readable result. */ });
+    void mutations.userOf(message.tableId, participantId).then(deliverTo, () => { /* Delivery cannot change a readable result. */ });
   }
   /**
    * The requesting User's own Participant, joined or former (ADR-0041): the only one whose study results they may read
    * or retry.
    */
-  async function participantAt(tableSessionId: string, userId: string) {
-    return tableSessionIdPattern.test(tableSessionId) ? (await mutations.participant(tableSessionId, userId))?.participantId : undefined;
+  async function participantAt(tableId: string, userId: string) {
+    return tableIdPattern.test(tableId) ? (await mutations.participant(tableId, userId))?.participantId : undefined;
   }
   app.get('/api/live', {
     websocket: true,
@@ -177,24 +177,24 @@ export async function createServer(options: ServerOptions) {
     socket.on('message', data => {
       let message: ClientLiveMessage;
       try { message = JSON.parse(data.toString()); } catch { socket.close(1008, 'Invalid live message.'); return; }
-      if (!message || !['subscribe-table', 'unsubscribe-table'].includes(message.type) || !isSuppliedRequestId(message.requestId) || typeof message.tableSessionId !== 'string') {
+      if (!message || !['subscribe-table', 'unsubscribe-table'].includes(message.type) || !isSuppliedRequestId(message.requestId) || typeof message.tableId !== 'string') {
         socket.close(1008, 'Invalid live message.'); return;
       }
       // Serialize subscription commands so removal cannot overtake authorization/loading.
       commands = commands.then(async () => {
         if (disconnected) return;
-        const result = { type: 'table-subscription-result' as const, requestId: message.requestId, tableSessionId: message.tableSessionId };
-        subscriptions.get(message.tableSessionId)?.();
-        subscriptions.delete(message.tableSessionId);
+        const result = { type: 'table-subscription-result' as const, requestId: message.requestId, tableId: message.tableId };
+        subscriptions.get(message.tableId)?.();
+        subscriptions.delete(message.tableId);
         if (message.type === 'unsubscribe-table') { deliver({ ...result, status: 'unsubscribed' }); return; }
-        if (!tableSessionIdPattern.test(message.tableSessionId)) { deliver({ ...result, status: 'rejected', code: 'not-found' }); return; }
+        if (!tableIdPattern.test(message.tableId)) { deliver({ ...result, status: 'rejected', code: 'not-found' }); return; }
         const initial: TableLiveMessage[] = [];
         let accepted = false;
         try {
-          const unsubscribe = await mutations.subscribe(message.tableSessionId, userId, update => { if (accepted) deliver(update); else initial.push(update); });
+          const unsubscribe = await mutations.subscribe(message.tableId, userId, update => { if (accepted) deliver(update); else initial.push(update); });
           if (disconnected) { unsubscribe?.(); return; }
           if (!unsubscribe) { deliver({ ...result, status: 'rejected', code: 'not-found' }); return; }
-          subscriptions.set(message.tableSessionId, unsubscribe);
+          subscriptions.set(message.tableId, unsubscribe);
           deliver({ ...result, status: 'subscribed' });
           accepted = true;
           for (const update of initial) deliver(update);
@@ -210,13 +210,13 @@ export async function createServer(options: ServerOptions) {
     socket.on('error', () => socket.close());
     deliver({ type: 'user-channel-ready' });
   });
-  app.get<{ Params: { id: string } }>('/api/table-sessions/:id/live', {
+  app.get<{ Params: { id: string } }>('/api/tables/:id/live', {
     websocket: true,
     preValidation: async (request, reply) => {
       const userId = await authenticatedUser(request);
       if (!userId) return reply.code(401).send(unauthenticated());
       try {
-        if (!tableSessionIdPattern.test(request.params.id) || !await mutations.read(request.params.id, userId))
+        if (!tableIdPattern.test(request.params.id) || !await mutations.read(request.params.id, userId))
           return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
         socketOwners.set(request, userId);
       } catch (error) {
@@ -269,7 +269,7 @@ export async function createServer(options: ServerOptions) {
       return reply.code(outcome.ok ? 200 : outcome.rejection.code === 'request-id-conflict' ? 409 : 400).send(outcome);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The change could not be confirmed. Try it again with the same request.' } }); }
   });
-  app.post<{ Body: CreateTableSessionRequest }>('/api/table-sessions', async (request, reply) => {
+  app.post<{ Body: CreateTableRequest }>('/api/tables', async (request, reply) => {
     const limited = refuseIfLimited('creation', request, reply); if (limited) return limited;
     const ownerUserId = await ensureIdentity(request, reply);
     if (!isSuppliedRequestId(request.body?.requestId))
@@ -283,14 +283,14 @@ export async function createServer(options: ServerOptions) {
       return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Creation could not be confirmed. No definitive domain rejection has been stored.' } });
     }
   });
-  app.get('/api/table-sessions', async (request, reply) => {
+  app.get('/api/tables', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     try { return { tables: await mutations.savedTables(userId) }; }
     catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your saved tables could not be read. Try again.' } }); }
   });
   // The Trainer says a User opened a table: the time is the server's, kept with their membership, and orders their saved lists (ADR-0037).
-  app.post<{ Params: { id: string } }>('/api/table-sessions/:id/opened', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/tables/:id/opened', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     try {
@@ -298,9 +298,9 @@ export async function createServer(options: ServerOptions) {
       return { ok: true };
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The table could not be marked as opened. Try again.' } }); }
   });
-  // The Join Link is the Online Table's own address (ADR-0033): its preview and joining live under the Table Session.
+  // The Join Link is the Online Table's own address (ADR-0033): its preview and joining live under the table.
   // An ID that names no Online Table, malformed or a Practice Table's, gets the one answer a missing table gets.
-  app.get<{ Params: { id: string } }>('/api/table-sessions/:id/join-preview', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/tables/:id/join-preview', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     try {
@@ -310,7 +310,7 @@ export async function createServer(options: ServerOptions) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The table could not be read. Try opening the link again.' } });
     }
   });
-  app.post<{ Params: { id: string }; Body: JoinTableRequest }>('/api/table-sessions/:id/join-table', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: JoinTableRequest }>('/api/tables/:id/join-table', async (request, reply) => {
     const limited = refuseIfLimited('joining', request, reply); if (limited) return limited;
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
@@ -335,10 +335,10 @@ export async function createServer(options: ServerOptions) {
       return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Joining could not be confirmed. Try again.' } });
     }
   });
-  app.get<{ Params: { id: string } }>('/api/table-sessions/:id', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/tables/:id', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     try {
       const view = await mutations.read(request.params.id, userId);
       if (!view) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
@@ -348,10 +348,10 @@ export async function createServer(options: ServerOptions) {
     }
   });
   /** Table History: the list of the table's completed Hands, for a User who may read them (ADR-0040). */
-  app.get<{ Params: { id: string } }>('/api/table-sessions/:id/history', async (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/tables/:id/history', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     try {
       const history = await tableHistory.readHistory(request.params.id, userId);
       if (!history) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
@@ -405,11 +405,11 @@ export async function createServer(options: ServerOptions) {
    * `position`, `action`, `potMin`/`potMax`, and the score ranges once their `scoreAnalysis` is complete) choose which of
    * its Hands are listed, each decision saying whether it matched.
    */
-  app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/table-sessions/:id/sittings/:number/hands', async (request, reply) => {
+  app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/tables/:id/sittings/:number/hands', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This Session is unavailable to this local identity.' } });
-    if (!tableSessionIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
+    if (!tableIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
     const page = pageOf(request.query, sittingHandsPageSize);
     try { return (await sittings.readSittingHands(userId, request.params.id, Number(request.params.number), page, decodeHistoryFilter(request.query))) ?? notFound(); }
     catch (error) {
@@ -462,10 +462,10 @@ export async function createServer(options: ServerOptions) {
     return sittingSummaries.retryScoreSummary(request.params.requestId, userId) ?? reply.code(404).send(summaryNotFound());
   });
   /** One completed Hand of Table History, replayed: its Replay Steps as the viewer may see them (ADR-0041). */
-  app.get<{ Params: { id: string; handId: string } }>('/api/table-sessions/:id/history/:handId', async (request, reply) => {
+  app.get<{ Params: { id: string; handId: string } }>('/api/tables/:id/history/:handId', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     try {
       const replay = await tableHistory.readReplay(request.params.id, userId, request.params.handId);
       if (!replay) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
@@ -475,10 +475,10 @@ export async function createServer(options: ServerOptions) {
       return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Hand’s replay is unavailable. Refresh to try reading it again.' } });
     }
   });
-  for (const kind of ['seat-participant', 'start-hand', 'act', 'stand-up-participant', 'move-participant', 'set-sitting-out', 'top-up-to', 'set-button', 'leave-table', 'remove-participant', 'add-bot', 'remove-bot'] as const) app.post<{ Params: { id: string }; Body: PokerMutationRequest }>('/api/table-sessions/:id/' + kind, async (request, reply) => {
+  for (const kind of ['seat-participant', 'start-hand', 'act', 'stand-up-participant', 'move-participant', 'set-sitting-out', 'top-up-to', 'set-button', 'leave-table', 'remove-participant', 'add-bot', 'remove-bot'] as const) app.post<{ Params: { id: string }; Body: PokerMutationRequest }>('/api/tables/:id/' + kind, async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (!isSuppliedRequestId(request.body?.requestId))
       return reply.code(400).send(invalidRequestId());
     try {
@@ -491,10 +491,10 @@ export async function createServer(options: ServerOptions) {
       return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The mutation could not be confirmed. Refresh the committed view before submitting another attempt.' } });
     }
   });
-  for (const kind of ['set-playing-strategy', 'retry-bot', 'set-table-options'] as const) app.post<{ Params: { id: string }; Body: SetPlayingStrategyRequest | RetryBotRequest | SetTableOptionsRequest }>('/api/table-sessions/:id/' + kind, async (request, reply) => {
+  for (const kind of ['set-playing-strategy', 'retry-bot', 'set-table-options'] as const) app.post<{ Params: { id: string }; Body: SetPlayingStrategyRequest | RetryBotRequest | SetTableOptionsRequest }>('/api/tables/:id/' + kind, async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (!isSuppliedRequestId(request.body?.requestId)) return reply.code(400).send(invalidRequestId());
     try {
       const outcome = await mutations.configure(request.params.id, userId, kind, request.body);
@@ -506,10 +506,10 @@ export async function createServer(options: ServerOptions) {
       return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The configuration change could not be confirmed. Refresh its committed view.' } });
     }
   });
-  app.post<{ Params: { id: string }; Body: SetTablePasswordRequest }>('/api/table-sessions/:id/set-table-password', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: SetTablePasswordRequest }>('/api/tables/:id/set-table-password', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send(notFound());
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send(notFound());
     if (!isSuppliedRequestId(request.body?.requestId)) return reply.code(400).send(invalidRequestId());
     try {
       const outcome = await mutations.setTablePassword(request.params.id, userId, request.body);
@@ -521,7 +521,7 @@ export async function createServer(options: ServerOptions) {
       return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The Table Password change could not be confirmed. Refresh the table before trying again.' } });
     }
   });
-  app.post<{ Params: { id: string; requestId: string }; Body: Record<string, never> }>('/api/table-sessions/:id/summaries/:requestId/retry', async (request, reply) => {
+  app.post<{ Params: { id: string; requestId: string }; Body: Record<string, never> }>('/api/tables/:id/summaries/:requestId/retry', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(tableSummaryNotFound());
@@ -533,7 +533,7 @@ export async function createServer(options: ServerOptions) {
       return reply.code(state.status === 'error' && state.error.code === 'capacity' ? 503 : 200).send(state);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary could not be retried. Read its state before trying again.' } }); }
   });
-  app.get<{ Params: { id: string; requestId: string } }>('/api/table-sessions/:id/summaries/:requestId', async (request, reply) => {
+  app.get<{ Params: { id: string; requestId: string } }>('/api/tables/:id/summaries/:requestId', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!requestIdPattern.test(request.params.requestId)) return reply.code(404).send(tableSummaryNotFound());
@@ -545,24 +545,24 @@ export async function createServer(options: ServerOptions) {
   });
   // `history: true` asks from Table History: run as the viewer's `history-analysis`, under their per-User bound, as is
   // any summary naming a Strategy to compare and any summary a former Participant asks for (ADR-0041).
-  app.post<{ Params: { id: string }; Body: { strategy?: StrategyDescriptor; history?: true } }>('/api/table-sessions/:id/session-summaries', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { strategy?: StrategyDescriptor; history?: true } }>('/api/tables/:id/table-summaries', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (request.body !== undefined && (!plain(request.body) || request.body.history !== undefined && request.body.history !== true || Object.keys(request.body).some(key => key !== 'strategy' && key !== 'history'))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Table summaries capture the committed decisions. Supply an empty request, or a Strategy to summarize them under and whether Table History asks.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
     try {
-      const input = await mutations.captureSessionSummary(request.params.id, userId, { ...(request.body?.strategy ? { strategy: request.body.strategy } : {}), history: request.body?.history === true });
+      const input = await mutations.captureTableSummary(request.params.id, userId, { ...(request.body?.strategy ? { strategy: request.body.strategy } : {}), history: request.body?.history === true });
       if (!input) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
       const state = await summaries.create(input, userId);
       return reply.code(state.status === 'error' && state.error.code === 'capacity' ? 503 : 200).send(state);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } }); }
   });
-  app.post<{ Params: { id: string }; Body: { handId: string; strategy?: StrategyDescriptor } }>('/api/table-sessions/:id/hand-summaries', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { handId: string; strategy?: StrategyDescriptor } }>('/api/tables/:id/hand-summaries', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (!request.body || typeof request.body.handId !== 'string' || request.body.handId.length < 1 || request.body.handId.length > 128 || Object.keys(request.body).some(key => key !== 'handId' && key !== 'strategy')) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply the Hand ID, and optionally a Strategy.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
@@ -580,10 +580,10 @@ export async function createServer(options: ServerOptions) {
   // Comparison): the same frozen inputs and seeds, its own result. It never changes the User's Trainer Configuration, and
   // it applies only to an accepted decision, so it cannot be combined with `live`. The server decides the schedule, not
   // the flag: a named Strategy, and any study by a former Participant, is always `history-analysis` (ADR-0041).
-  app.post<{ Params: { id: string }; Body: GetOrStartAnalysisRequest }>('/api/table-sessions/:id/analysis', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: GetOrStartAnalysisRequest }>('/api/tables/:id/analysis', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (!request.body || typeof request.body.decisionId !== 'string' || request.body.decisionId.length < 1 || request.body.decisionId.length > 128 || request.body.live !== undefined && request.body.live !== true || request.body.history !== undefined && request.body.history !== true || request.body.live && request.body.history || request.body.live && 'strategy' in request.body || Object.keys(request.body).some(key => !['decisionId', 'live', 'history', 'strategy'].includes(key))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-analysis-request', message: 'Supply a Decision ID and either an optional Live Analysis request or an optional history request, with an optional Strategy for an accepted decision.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
@@ -603,10 +603,10 @@ export async function createServer(options: ServerOptions) {
       return reply.code(state.status === 'error' && state.error.code === 'capacity' ? 503 : 200).send(state);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Analysis could not be loaded. Try reading it again.' } }); }
   });
-  app.post<{ Params: { id: string; requestId: string }; Body: Record<string, never> }>('/api/table-sessions/:id/analysis/:requestId/retry', async (request, reply) => {
+  app.post<{ Params: { id: string; requestId: string }; Body: Record<string, never> }>('/api/tables/:id/analysis/:requestId/retry', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id) || !requestIdPattern.test(request.params.requestId)) return reply.code(404).send(analysisNotFound());
+    if (!tableIdPattern.test(request.params.id) || !requestIdPattern.test(request.params.requestId)) return reply.code(404).send(analysisNotFound());
     if (!emptyBody(request.body)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-analysis-request', message: 'Retry uses the original analysis inputs. Supply an empty request.' } });
     try {
       const participantId = await participantAt(request.params.id, userId);
@@ -615,10 +615,10 @@ export async function createServer(options: ServerOptions) {
       return reply.code(state.status === 'error' && state.error.code === 'capacity' ? 503 : 200).send(state);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Analysis could not be retried. Try reading it again.' } }); }
   });
-  app.get<{ Params: { id: string; requestId: string } }>('/api/table-sessions/:id/analysis/:requestId', async (request, reply) => {
+  app.get<{ Params: { id: string; requestId: string } }>('/api/tables/:id/analysis/:requestId', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id) || !requestIdPattern.test(request.params.requestId)) return reply.code(404).send(analysisNotFound());
+    if (!tableIdPattern.test(request.params.id) || !requestIdPattern.test(request.params.requestId)) return reply.code(404).send(analysisNotFound());
     try {
       const participantId = await participantAt(request.params.id, userId);
       const state = participantId && await analysis.read(request.params.id, request.params.requestId, participantId);
@@ -626,10 +626,10 @@ export async function createServer(options: ServerOptions) {
       return state;
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Analysis could not be loaded. Try reading it again.' } }); }
   });
-  app.post<{ Params: { id: string }; Body: { handId: string } }>('/api/table-sessions/:id/inspect-hand', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { handId: string } }>('/api/tables/:id/inspect-hand', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    if (!tableSessionIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
+    if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
     if (options.adminMode !== true) return reply.code(403).send({ ok: false, rejection: { code: 'admin-mode-disabled', message: 'Completed-Hand inspection is disabled on this server.' } });
     if (!request.body || typeof request.body.handId !== 'string' || request.body.handId.length < 1 || request.body.handId.length > 128 || Object.keys(request.body).some(key => key !== 'handId'))
       return reply.code(400).send({ ok: false, rejection: { code: 'invalid-inspection-request', message: 'Supply only the completed Hand ID.' } });
@@ -639,10 +639,10 @@ export async function createServer(options: ServerOptions) {
       if (access?.mode === 'online') return reply.code(403).send({ ok: false, rejection: { code: 'unavailable-at-online-tables', message: 'Admin Mode and completed-Hand inspection are not available at Online Tables.' } });
       const input = access && await loadCompletedHandInspection(request.params.id, request.body.handId, async id => {
         // Load authorized durable inputs; reconstruction belongs to the admitted Research job.
-        const owned = await db.select({ aggregate: tableSessions.aggregate }).from(tableSessions).where(and(eq(tableSessions.id, id), eq(tableSessions.ownerUserId, userId)));
+        const owned = await db.select({ aggregate: pokerTables.aggregate }).from(pokerTables).where(and(eq(pokerTables.id, id), eq(pokerTables.ownerUserId, userId)));
         if (!owned[0]) return undefined;
-        const aggregate = upgradeTableSession(owned[0].aggregate);
-        if (!aggregate) throw new TableSessionRestorationError();
+        const aggregate = upgradeTable(owned[0].aggregate);
+        if (!aggregate) throw new TableRestorationError();
         return aggregate.ownerUserId === userId ? { pokerRecord: aggregate.pokerRecord } : undefined;
       });
       if (!input) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });

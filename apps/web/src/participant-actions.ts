@@ -1,4 +1,4 @@
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { botControls, hasDeparted, openSeats } from './owner-controls.js';
 import { selfService, type Availability } from './self-service.js';
 import { canManage } from './table-model.js';
@@ -8,7 +8,7 @@ export type ParticipantAction = 'choose-seat' | 'stack' | 'sit-out' | 'resume' |
 export type SeatAction = 'take-seat' | 'move' | 'add-bot';
 export interface ContextAction<T extends string> { id: T; label: string; timing: Availability; reason?: string }
 
-export function participantActions(table: ObservableTableSession, participantId: string, handOpen: boolean): ContextAction<ParticipantAction>[] {
+export function participantActions(table: ObservableTable, participantId: string, handOpen: boolean): ContextAction<ParticipantAction>[] {
   const binding = table.bindings.find(b => b.participantId === participantId);
   if (!binding || hasDeparted(table, participantId)) return [];
   const participant = table.view.state.participants.find(p => p.participantId === participantId);
@@ -36,7 +36,7 @@ export function participantActions(table: ObservableTableSession, participantId:
   return actions;
 }
 
-export function seatActions(table: ObservableTableSession, seat: number, handOpen: boolean, movingParticipantId = table.viewerParticipantId): ContextAction<SeatAction>[] {
+export function seatActions(table: ObservableTable, seat: number, handOpen: boolean, movingParticipantId = table.viewerParticipantId): ContextAction<SeatAction>[] {
   if (!openSeats(table).includes(seat)) return [];
   const binding = table.bindings.find(b => b.participantId === movingParticipantId);
   const actions: ContextAction<SeatAction>[] = [];
@@ -50,7 +50,7 @@ export function seatActions(table: ObservableTableSession, seat: number, handOpe
   return actions;
 }
 
-export function stackBounds(table: ObservableTableSession, stack: number) {
+export function stackBounds(table: ObservableTable, stack: number) {
   const { minimumBuyIn, maximumBuyIn, defaultBuyIn } = table.view.configuration;
   return { minimum: Math.max(stack + 1, minimumBuyIn), maximum: maximumBuyIn, initial: stack === 0 ? defaultBuyIn : maximumBuyIn };
 }

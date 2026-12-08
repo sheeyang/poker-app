@@ -2,11 +2,11 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, dealBeats, payoutBeats, settleAfter, showdownBeats, streetBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTableSession, type ObservableTableUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, dealBeats, payoutBeats, settleAfter, showdownBeats, streetBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTable, type ObservableTableUpdate, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
 import { CashGame } from '@poker/engine';
 import { createStrategy, HighestProbabilitySelector, isSupportedStrategy, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { backToBack } from './fixtures/phases.js';
@@ -19,7 +19,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -30,12 +30,12 @@ afterAll(async () => { await server?.close(); await administration.query('DROP S
 type Table = { id: string; cookie: string; ids: string[]; revision: number };
 async function table(count = 2, configuration: Partial<ObservableGameConfiguration> = {}): Promise<Table> {
   const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
   expect(response.status).toBe(201); const created = await response.json();
-  return { id: created.tableSessionId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
+  return { id: created.tableId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
 }
-const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function command(t: Table, kind: string, fields: object = {}) {
   const response = await submit(t, kind, fields); expect(response.status).toBe(200);
   const result = await response.json(); t.revision = result.pokerRevision; return result;
@@ -196,18 +196,18 @@ test('each completed betting round reveals its street, followed by its Settle, a
   ]);
   expect(turn.schedule.actionWindow).toMatchObject({ participantId: bot, opensAt: turnAt + turned + settled.street });
   // Presentation Phases are never poker commands.
-  expect((await controllers.readPersistedSession(t.id))!.pokerRecord.commands.map(c => c.type)).toEqual(['seat-participant', 'seat-participant', 'start-hand', 'act', 'act', 'act', 'act']);
+  expect((await controllers.readPersistedTable(t.id))!.pokerRecord.commands.map(c => c.type)).toEqual(['seat-participant', 'seat-participant', 'start-hand', 'act', 'act', 'act', 'act']);
 });
 
 function connect(t: Table) {
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie: t.cookie } });
   const messages: ServerLiveMessage[] = [];
   socket.on('message', data => messages.push(JSON.parse(data.toString())));
-  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableSessionId: t.id })));
+  socket.on('open', () => socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableId: t.id })));
   const updates = () => messages.filter((m): m is ObservableTableUpdate => m.type === 'table-update');
   return { socket, updates, async next(revision: number) {
-    await expect.poll(() => updates().some(m => m.sessionRevision === revision)).toBe(true);
-    return updates().find(m => m.sessionRevision === revision)!;
+    await expect.poll(() => updates().some(m => m.tableRevision === revision)).toBe(true);
+    return updates().find(m => m.tableRevision === revision)!;
   } };
 }
 
@@ -250,7 +250,7 @@ test('a table written before scheduled play keeps its current decision open', as
     bindings: [{ participantId: player, name: 'You', controller: { kind: 'human' }, userId }, { participantId: bot, name: 'Bot', controller: { kind: 'bot', playingStrategy: baselinePlayingStrategy }, assignmentId: randomUUID() }],
     trainerConfiguration: defaultTrainerConfiguration };
   await administration.query(`INSERT INTO "${schema}".local_users (id, token_hash) VALUES ($1, $2)`, [userId, createHash('sha256').update(token).digest('hex')]);
-  await administration.query(`INSERT INTO "${schema}".table_sessions (id, owner_user_id, aggregate) VALUES ($1, $2, $3)`, [id, userId, aggregate]);
+  await administration.query(`INSERT INTO "${schema}".tables (id, owner_user_id, aggregate) VALUES ($1, $2, $3)`, [id, userId, aggregate]);
   await server.close(); await startServer(); // Startup indexes version-1 memberships.
   const t: Table = { id, cookie: 'poker_local=' + token, ids: [player, bot], revision: 3 };
   expect((await read(t)).schedule).toEqual({ phases: [], actionWindow: { participantId: player, decisionId: 'hand-1/decision-1', opensAt: 0 } });
@@ -277,14 +277,14 @@ test('a Bot decision is requested only once its Action Window opens, including a
   await start();
   try {
     const cookie = (await fetch(botBase + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(botBase, cookie);
-    const post = (path: string, body: object) => fetch(botBase + '/api/table-sessions' + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), ...body }) });
+    const post = (path: string, body: object) => fetch(botBase + '/api/tables' + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), ...body }) });
     const created = await (await post('', { bots: [{ name: 'Bot', playingStrategy: fixture }] })).json();
     const [player, bot] = created.bindings.map((b: { participantId: string }) => b.participantId) as [string, string];
-    const readBot = async (): Promise<ObservableTableSession> => (await fetch(botBase + '/api/table-sessions/' + created.tableSessionId, { headers: { cookie } })).json();
+    const readBot = async (): Promise<ObservableTable> => (await fetch(botBase + '/api/tables/' + created.tableId, { headers: { cookie } })).json();
     // The Bot holds seat 1, so it acts first in heads-up preflop.
-    expect((await post('/' + created.tableSessionId + '/seat-participant', { expectedPokerRevision: 0, participantId: bot, seat: 1 })).status).toBe(200);
-    expect((await post('/' + created.tableSessionId + '/seat-participant', { expectedPokerRevision: 1, participantId: player, seat: 4 })).status).toBe(200);
-    expect((await post('/' + created.tableSessionId + '/start-hand', { expectedPokerRevision: 2 })).status).toBe(200);
+    expect((await post('/' + created.tableId + '/seat-participant', { expectedPokerRevision: 0, participantId: bot, seat: 1 })).status).toBe(200);
+    expect((await post('/' + created.tableId + '/seat-participant', { expectedPokerRevision: 1, participantId: player, seat: 4 })).status).toBe(200);
+    expect((await post('/' + created.tableId + '/start-hand', { expectedPokerRevision: 2 })).status).toBe(200);
     expect((await readBot()).view.state.actorId).toBe(bot);
     botClock.advance(1000);
     await botServer!.close(); await start();

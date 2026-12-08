@@ -78,9 +78,9 @@ describe('the count line', () => {
 
 describe('the ledger under Sitting filters', () => {
   const stakes = { smallBlind: 10, bigBlind: 20, ante: 0 };
-  const saved = (tableSessionId: string): SavedTable => ({ tableSessionId, mode: 'practice', seatCount: 6, stakes });
-  const sitting = (tableSessionId: string): Sitting => ({ tableSessionId, mode: 'practice', seatCount: 6, stakes, number: 1, startedAt: 1, endedAt: 2, handCount: 3, matchingHandCount: 3, net: 40, latest: true });
-  const list = (sittings: Sitting[]): Sittings => ({ mode: 'practice', total: sittings.length, hands: 3 * sittings.length, offset: 0, sittings, tableSessionIds: ['played', 'other'] });
+  const saved = (tableId: string): SavedTable => ({ tableId, mode: 'practice', seatCount: 6, stakes });
+  const sitting = (tableId: string): Sitting => ({ tableId, mode: 'practice', seatCount: 6, stakes, number: 1, startedAt: 1, endedAt: 2, handCount: 3, matchingHandCount: 3, net: 40, latest: true });
+  const list = (sittings: Sitting[]): Sittings => ({ mode: 'practice', total: sittings.length, hands: 3 * sittings.length, offset: 0, sittings, tableIds: ['played', 'other'] });
 
   it('lists tables with no Hands only while no Sitting filter is set', () => {
     const tables = [saved('played'), saved('other'), saved('empty')];

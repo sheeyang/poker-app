@@ -20,14 +20,14 @@ const steps: ReplayStep[] = [
   { kind: 'result', state: state('turn', null, null), transition: acted('you', { type: 'fold' }) },
 ];
 const replay: TableHandReplay = {
-  tableSessionId: 'table-1', mode: 'online', viewerParticipantId: 'you', handId: 'hand-3', configuration: defaultConfiguration, steps,
+  tableId: 'table-1', mode: 'online', viewerParticipantId: 'you', handId: 'hand-3', configuration: defaultConfiguration, steps,
   hand: { handId: 'hand-3', handNumber: 3, viewerDealtIn: true, dealtIn: [] },
   participants: [{ participantId: 'you', name: 'Alex', bot: false }, { participantId: 'rex', name: 'Rex', bot: true }],
 };
 const reference = defaultTrainerConfiguration.referenceStrategy;
 const [simple, simpleHighest, uniform, highest] = supportedStrategies;
 const result = (n: number, action: ConcreteAction, referenceStrategy = reference): DecisionAnalysis => ({
-  ok: true, tableSessionId: 'table-1', participantId: 'you', handId: 'hand-3', decisionId: 'hand-3/decision-' + n, referenceStrategy, inputFingerprint: 'f', evaluationSeed: 's', selectionSeed: 's', engineVersion: 'v1', randomVersion: 'v1', evaluationVersion: 'v1',
+  ok: true, tableId: 'table-1', participantId: 'you', handId: 'hand-3', decisionId: 'hand-3/decision-' + n, referenceStrategy, inputFingerprint: 'f', evaluationSeed: 's', selectionSeed: 's', engineVersion: 'v1', randomVersion: 'v1', evaluationVersion: 'v1',
   scoredDecision: { acceptedAction: action, scoringMethodVersion: 'v1' }, requestId: 'r', attemptId: 'a', status: 'pending',
 });
 

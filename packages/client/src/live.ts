@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AnalysisUpdate, ClientLiveMessage, HandCompletedUpdate, InspectionCapabilities, ObservableTableSession, ObservablePresentationEvent, HistoryAnalysisUpdate, ProgressUpdate, ServerLiveMessage, TableMembershipEnded, TableRuntimeStatus } from '@poker/contracts';
+import type { AnalysisUpdate, ClientLiveMessage, HandCompletedUpdate, InspectionCapabilities, ObservableTable, ObservablePresentationEvent, HistoryAnalysisUpdate, ProgressUpdate, ServerLiveMessage, TableMembershipEnded, TableRuntimeStatus } from '@poker/contracts';
 
 // React Query applies this to HTTP reads and WebSocket cache writes.
-export function retainNewestTable(previous: unknown, incoming: unknown): ObservableTableSession {
-  const current = previous as ObservableTableSession | undefined;
-  const next = incoming as ObservableTableSession;
-  if (current?.tableSessionId === next.tableSessionId && current.sessionRevision > next.sessionRevision) return current;
-  if (current?.tableSessionId === next.tableSessionId && current.sessionRevision === next.sessionRevision) {
+export function retainNewestTable(previous: unknown, incoming: unknown): ObservableTable {
+  const current = previous as ObservableTable | undefined;
+  const next = incoming as ObservableTable;
+  if (current?.tableId === next.tableId && current.tableRevision > next.tableRevision) return current;
+  if (current?.tableId === next.tableId && current.tableRevision === next.tableRevision) {
     // The User's Trainer Configuration changes without a table revision, so a read at the same revision says it.
     const configuration = sameValue(current.trainerConfiguration, next.trainerConfiguration) ? {} : { trainerConfiguration: next.trainerConfiguration };
     const status = Object.hasOwn(next, 'runtimeStatus') ? { runtimeStatus: next.runtimeStatus } : {};
@@ -79,10 +79,10 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
   const [runtime, setRuntime] = useState<PerTable<TableRuntimeStatus['status']>>(none);
   // Who is connected changes without a revision, so the latest live message, not the cached view, says it.
   const [presence, setPresence] = useState<PerTable<readonly string[]>>(none);
-  function control(type: ClientLiveMessage['type'], tableSessionId: string) {
+  function control(type: ClientLiveMessage['type'], tableId: string) {
     if (!ready.current || socket.current?.readyState !== WebSocket.OPEN) return false;
-    const message: ClientLiveMessage = { type, requestId: crypto.randomUUID(), tableSessionId };
-    pendingControls.current.set(tableSessionId, message);
+    const message: ClientLiveMessage = { type, requestId: crypto.randomUUID(), tableId };
+    pendingControls.current.set(tableId, message);
     socket.current.send(JSON.stringify(message));
     return true;
   }
@@ -96,7 +96,7 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
   useEffect(() => {
     setEvents(null);
     // A table no longer followed stops reading; one still followed, such as the Current Table, keeps its reads.
-    return () => { if (id && !followed.current.includes(id)) void queryClient.cancelQueries({ queryKey: ['table-session', id] }); };
+    return () => { if (id && !followed.current.includes(id)) void queryClient.cancelQueries({ queryKey: ['table', id] }); };
   }, [id, queryClient]);
   useEffect(() => {
     if (!enabled) return;
@@ -136,8 +136,8 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
           for (const tableId of followed.current) {
             // Cancel old-lifecycle reads before HTTP reconciliation. Query cancellation
             // also stops a delayed equal-revision response from restoring stale status.
-            void queryClient.cancelQueries({ queryKey: ['table-session', tableId] }).then(() => {
-              if (current() && followed.current.includes(tableId)) void queryClient.invalidateQueries({ queryKey: ['table-session', tableId] });
+            void queryClient.cancelQueries({ queryKey: ['table', tableId] }).then(() => {
+              if (current() && followed.current.includes(tableId)) void queryClient.invalidateQueries({ queryKey: ['table', tableId] });
             });
           }
           callbacks.current.onReady?.(lifecycle);
@@ -162,12 +162,12 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
         if (message.type === 'trainer-configuration-changed') {
           // It belongs to the User, so every table view presents it, and it advances no table revision: read them again.
           void queryClient.invalidateQueries({ queryKey: ['trainer-configuration'] });
-          void queryClient.invalidateQueries({ queryKey: ['table-session'] });
+          void queryClient.invalidateQueries({ queryKey: ['table'] });
           callbacks.current.onTrainerConfigurationChanged?.();
           return;
         }
-        const tableId = message.tableSessionId;
-        const key = ['table-session', tableId];
+        const tableId = message.tableId;
+        const key = ['table', tableId];
         if (message.type === 'table-subscription-result') {
           const pending = pendingControls.current.get(tableId);
           if (!pending || pending.requestId !== message.requestId) return;
@@ -185,7 +185,7 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
         if (message.type === 'table-presence') { remember(setPresence, tableId, message.connectedParticipantIds); return; }
         if (message.type === 'table-status') {
           remember(setRuntime, tableId, message.status);
-          queryClient.setQueryData<ObservableTableSession>(key, cached => cached ? { ...cached, runtimeStatus: message.status } : cached);
+          queryClient.setQueryData<ObservableTable>(key, cached => cached ? { ...cached, runtimeStatus: message.status } : cached);
           return;
         }
         if (message.type !== 'table-update') return;
@@ -193,13 +193,13 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
         const connected = message.connectedParticipantIds;
         if (connected) remember(setPresence, tableId, connected);
         // Capabilities are tied to this connection, never taken from HTTP/cache.
-        if (message.sessionRevision > (inspectionRevisions.get(tableId) ?? -1)) {
-          inspectionRevisions.set(tableId, message.sessionRevision);
+        if (message.tableRevision > (inspectionRevisions.get(tableId) ?? -1)) {
+          inspectionRevisions.set(tableId, message.tableRevision);
           remember(setInspection, tableId, message.inspection);
         }
         let accepted = false;
-        queryClient.setQueryData<ObservableTableSession>(key, cached => {
-          accepted = !cached || message.sessionRevision > cached.sessionRevision;
+        queryClient.setQueryData<ObservableTable>(key, cached => {
+          accepted = !cached || message.tableRevision > cached.tableRevision;
           return retainNewestTable(cached, message);
         });
         // Presentation events animate the open table only.
@@ -211,7 +211,7 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
         ready.current = false;
         setInspection(none); setUserChannel(null); setSubscriptions(none); setPresence(none);
         setConnection({ state: 'reconnecting', generation: currentGeneration });
-        for (const tableId of followed.current) void queryClient.cancelQueries({ queryKey: ['table-session', tableId] });
+        for (const tableId of followed.current) void queryClient.cancelQueries({ queryKey: ['table', tableId] });
         timer = setTimeout(connect, Math.min(500 * 2 ** attempts++, 5000));
       };
       currentSocket.onerror = () => { if (current()) currentSocket.close(); };
@@ -220,7 +220,7 @@ export function useTableSynchronization(id: string | null, enabled: boolean, con
     return () => {
       stopped = true; ready.current = false; ++generation.current;
       clearTimeout(timer);
-      for (const tableId of followed.current) void queryClient.cancelQueries({ queryKey: ['table-session', tableId] });
+      for (const tableId of followed.current) void queryClient.cancelQueries({ queryKey: ['table', tableId] });
       const retired = socket.current; socket.current = null;
       if (retired) { retired.onmessage = null; retired.onclose = null; retired.onerror = null; retired.close(); }
       pendingControls.current.clear(); asked.current.clear();

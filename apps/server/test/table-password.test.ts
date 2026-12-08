@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -34,13 +34,13 @@ const rejection = async (response: Response) => { const body = await response.js
 /** An Online Table owned by Ann, created with `tablePassword` when one is given. */
 async function onlineTable(tablePassword?: string) {
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online', ...(tablePassword === undefined ? {} : { tablePassword }) })).json();
-  const id = created.tableSessionId as string, annId = created.bindings[0].participantId as string;
-  const view = async (cookie: string): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
-  const join = (cookie: string, fields: object = {}) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID(), ...fields });
-  const preview = async (cookie: string) => (await get('/api/table-sessions/' + id + '/join-preview', cookie)).json();
-  const as = async (cookie: string, kind: string, fields: object) => post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
-  const setPassword = (cookie: string, password: string | null, requestId = randomUUID()) => post('/api/table-sessions/' + id + '/set-table-password', cookie, { requestId, tablePassword: password });
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online', ...(tablePassword === undefined ? {} : { tablePassword }) })).json();
+  const id = created.tableId as string, annId = created.bindings[0].participantId as string;
+  const view = async (cookie: string): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
+  const join = (cookie: string, fields: object = {}) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID(), ...fields });
+  const preview = async (cookie: string) => (await get('/api/tables/' + id + '/join-preview', cookie)).json();
+  const as = async (cookie: string, kind: string, fields: object) => post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const setPassword = (cookie: string, password: string | null, requestId = randomUUID()) => post('/api/tables/' + id + '/set-table-password', cookie, { requestId, tablePassword: password });
   return { ann, annId, id, view, join, preview, as, setPassword };
 }
 
@@ -80,7 +80,7 @@ test('the Table Owner sets, changes and removes the Table Password during a Hand
 
   const set = await setPassword(ann, 'secret');
   expect(set.status).toBe(200);
-  expect(await set.json()).toMatchObject({ ok: true, sessionRevision: before.sessionRevision + 1, pokerRevision: before.pokerRevision });
+  expect(await set.json()).toMatchObject({ ok: true, tableRevision: before.tableRevision + 1, pokerRevision: before.pokerRevision });
   const during = await view(ben);
   expect(during.options.hasTablePassword).toBe(true);
   // The Hand goes on with everyone in it.
@@ -105,22 +105,22 @@ test('the Table Owner sets, changes and removes the Table Password during a Hand
 
 test('a Practice Table has no Table Password', async () => {
   const sam = await guest('Sam');
-  expect(await rejection(await post('/api/table-sessions', sam, { requestId: randomUUID(), tablePassword: 'secret' }))).toMatchObject({ status: 400, code: 'invalid-creation-settings' });
-  const id = (await (await post('/api/table-sessions', sam, { requestId: randomUUID() })).json()).tableSessionId as string;
-  expect(await rejection(await post('/api/table-sessions/' + id + '/set-table-password', sam, { requestId: randomUUID(), tablePassword: 'secret' }))).toMatchObject({ status: 403, code: 'unavailable-at-practice-tables' });
+  expect(await rejection(await post('/api/tables', sam, { requestId: randomUUID(), tablePassword: 'secret' }))).toMatchObject({ status: 400, code: 'invalid-creation-settings' });
+  const id = (await (await post('/api/tables', sam, { requestId: randomUUID() })).json()).tableId as string;
+  expect(await rejection(await post('/api/tables/' + id + '/set-table-password', sam, { requestId: randomUUID(), tablePassword: 'secret' }))).toMatchObject({ status: 403, code: 'unavailable-at-practice-tables' });
 });
 
 test('the password fingerprints record only whether it is set: a request ID used again with another password is the same request', async () => {
   const sam = await guest('Sam');
   const requestId = randomUUID();
-  const first = await (await post('/api/table-sessions', sam, { requestId, mode: 'online', tablePassword: 'first one' })).json();
+  const first = await (await post('/api/tables', sam, { requestId, mode: 'online', tablePassword: 'first one' })).json();
   // Creation: the same table, still under the first password.
-  expect(await (await post('/api/table-sessions', sam, { requestId, mode: 'online', tablePassword: 'second one' })).json()).toEqual(first);
-  const id = first.tableSessionId as string;
-  const join = (cookie: string, tablePassword: string) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID(), tablePassword });
+  expect(await (await post('/api/tables', sam, { requestId, mode: 'online', tablePassword: 'second one' })).json()).toEqual(first);
+  const id = first.tableId as string;
+  const join = (cookie: string, tablePassword: string) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID(), tablePassword });
   expect((await join(await guest('Ben'), 'first one')).status).toBe(200);
 
-  const set = (tablePassword: string | null) => post('/api/table-sessions/' + id + '/set-table-password', sam, { requestId: 'set-password', tablePassword });
+  const set = (tablePassword: string | null) => post('/api/tables/' + id + '/set-table-password', sam, { requestId: 'set-password', tablePassword });
   const changed = await (await set('third one')).json();
   expect(changed.ok).toBe(true);
   expect(await (await set('fourth one')).json()).toEqual(changed);
@@ -164,10 +164,10 @@ test('a wrong password is not remembered under its request ID, and the password 
   expect(await record(await join(ben, { requestId, tablePassword: 'pl41n-t3xt?' }))).toMatchObject({ status: 403, body: { rejection: { code: 'wrong-table-password' } } });
   // A typo is not a dead end: the same request, with the right password, joins.
   expect(await record(await join(ben, { requestId, tablePassword }))).toMatchObject({ status: 200, body: { ok: true } });
-  await record(await get('/api/table-sessions/' + id, ben));
-  await record(await get('/api/table-sessions/' + id + '/join-preview', await guest('Cy')));
+  await record(await get('/api/tables/' + id, ben));
+  await record(await get('/api/tables/' + id + '/join-preview', await guest('Cy')));
   await record(await setPassword(ann, tablePassword));
-  await record(await get('/api/table-sessions', ann));
+  await record(await get('/api/tables', ann));
   expect((await view(ann)).options.hasTablePassword).toBe(true);
   expect(await preview(ben)).toMatchObject({ ok: true, alreadyJoined: true });
   for (const text of responses) expect(text).not.toContain(tablePassword);
@@ -175,7 +175,7 @@ test('a wrong password is not remembered under its request ID, and the password 
   // Nothing stored holds the password, or an unsalted digest of it: not the table, its fingerprints or its journal.
   const digest = createHash('sha256').update(tablePassword).digest('hex');
   const stored = (await administration.query('SELECT table_name FROM information_schema.tables WHERE table_schema = $1', [schema])).rows.map(row => row.table_name as string);
-  expect(stored).toEqual(expect.arrayContaining(['table_sessions', 'creation_requests', 'processed_requests', 'acceptance_attempts']));
+  expect(stored).toEqual(expect.arrayContaining(['tables', 'creation_requests', 'processed_requests', 'acceptance_attempts']));
   for (const table of stored) {
     const rows = (await administration.query(`SELECT row_to_json(t)::text AS row FROM "${schema}"."${table}" t`)).rows.map(row => row.row as string);
     for (const row of rows) { expect(row).not.toContain(tablePassword); expect(row).not.toContain(digest); }

@@ -494,10 +494,6 @@ meter::-moz-meter-bar { background: var(--probability-color); }
   .settings-summary { align-items: start; flex-direction: column; gap: 9px; }
   .settings-summary strong { font-size: 1.1rem; }
   .section-heading { gap: 10px; }
-  .session-browser { padding: 32px 24px 48px; }
-  .session-intro { margin-bottom: 32px; }
-  .session-intro h1 { font-size: 2.2rem; }
-  .session-columns { grid-template-columns: 1fr; gap: 48px; }
   .command-feedback, .global-notice { margin: 12px 14px; padding: 14px; align-items: start; flex-direction: column; gap: 12px; }
   .connection-notice { flex-direction: column; align-items: start; }
   .hand-activity li { gap: 8px; font-size: .73rem; }

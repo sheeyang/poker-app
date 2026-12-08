@@ -7,7 +7,7 @@ type TableRow = Exclude<SavedRow, { kind: 'unreadable' }>;
 /** The Current Table's live details, as its saved-tables row holds them. */
 type Live = Pick<LiveDetails, 'handInProgress' | 'stack'>;
 /** What a table's rows say of it, and what clicking them does: everything but its status and live details. */
-type TableFacts = Pick<TableRow, 'kind' | 'tableSessionId' | 'seatCount' | 'name' | 'blinds' | 'ante' | 'action' | 'history'>;
+type TableFacts = Pick<TableRow, 'kind' | 'tableId' | 'seatCount' | 'name' | 'blinds' | 'ante' | 'action' | 'history'>;
 /** The Played column: the day, and the span with its length, which trails off rather than running into the next column. */
 export interface PlayedLabel { readonly day: string; readonly span: string }
 
@@ -18,7 +18,7 @@ export interface PlayedLabel { readonly day: string; readonly span: string }
  * with no Hands yet has one row of its own, and so does a saved table that could not be read.
  */
 export type LedgerRow =
-  | { readonly row: 'unreadable'; readonly key: string; readonly tableSessionId: string }
+  | { readonly row: 'unreadable'; readonly key: string; readonly tableId: string }
   | TableFacts & { readonly row: 'no-hands'; readonly key: string; readonly status: string; readonly live?: Live; readonly label: string }
   | TableFacts & {
     readonly row: 'sitting';
@@ -43,26 +43,26 @@ export type LedgerRow =
     readonly result: string;
   };
 
-const tableFacts = ({ kind, tableSessionId, seatCount, name, blinds, ante, action, history }: TableRow): TableFacts =>
-  ({ kind, tableSessionId, seatCount, name, blinds, ...(ante !== undefined ? { ante } : {}), action, history });
+const tableFacts = ({ kind, tableId, seatCount, name, blinds, ante, action, history }: TableRow): TableFacts =>
+  ({ kind, tableId, seatCount, name, blinds, ...(ante !== undefined ? { ante } : {}), action, history });
 const shown = (row: TableRow) => ({ status: row.status, ...(row.kind !== 'closed' && row.live ? { live: row.live } : {}) });
 
 /**
  * The rows of one mode's ledger, in the order to show them: the tables with no Hands yet (most recently opened first),
  * then saved tables that could not be read, then the Sittings loaded so far, in the server's order (newest first). The
- * Sittings name every table that has one (`tableSessionIds`), so a table whose Sittings are on a later page is never
+ * Sittings name every table that has one (`tableIds`), so a table whose Sittings are on a later page is never
  * taken for one with no Hands. A Closed Table with no Hands has nothing to open, and is left out. A Sitting at a table
  * the saved-tables list does not yet hold waits for it. While a Sitting filter is set (`filtered`), tables with no Hands drop out.
  */
 export function ledgerRows(saved: readonly SavedTable[], sittings: Sittings, mode: TableMode, now: number, live?: LiveDetails, filtered = false): LedgerRow[] {
   const tables = savedRows(saved, mode, live);
-  const played = new Set(sittings.tableSessionIds);
-  const readable = new Map(tables.flatMap(row => row.kind === 'unreadable' ? [] : [[row.tableSessionId, row] as const]));
-  const unplayed = tables.flatMap((row): LedgerRow[] => filtered || row.kind === 'unreadable' || row.kind === 'closed' || played.has(row.tableSessionId) ? []
-    : [{ row: 'no-hands', key: row.tableSessionId, ...tableFacts(row), ...shown(row), label: `${row.action}: ${row.name}, ${row.blinds} blinds, no hands yet` }]);
-  const unreadable = tables.flatMap((row): LedgerRow[] => row.kind === 'unreadable' ? [{ row: 'unreadable', key: row.tableSessionId, tableSessionId: row.tableSessionId }] : []);
+  const played = new Set(sittings.tableIds);
+  const readable = new Map(tables.flatMap(row => row.kind === 'unreadable' ? [] : [[row.tableId, row] as const]));
+  const unplayed = tables.flatMap((row): LedgerRow[] => filtered || row.kind === 'unreadable' || row.kind === 'closed' || played.has(row.tableId) ? []
+    : [{ row: 'no-hands', key: row.tableId, ...tableFacts(row), ...shown(row), label: `${row.action}: ${row.name}, ${row.blinds} blinds, no hands yet` }]);
+  const unreadable = tables.flatMap((row): LedgerRow[] => row.kind === 'unreadable' ? [{ row: 'unreadable', key: row.tableId, tableId: row.tableId }] : []);
   const listed = sittings.sittings.flatMap((sitting): LedgerRow[] => {
-    const table = readable.get(sitting.tableSessionId);
+    const table = readable.get(sitting.tableId);
     return table ? [sittingRow(table, sitting, now)] : [];
   });
   return [...unplayed, ...unreadable, ...listed];
@@ -72,7 +72,7 @@ export function ledgerRows(saved: readonly SavedTable[], sittings: Sittings, mod
 export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extract<LedgerRow, { row: 'sitting' }> {
   const name = `Session ${sitting.number}`;
   return {
-    row: 'sitting', key: `${sitting.tableSessionId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
+    row: 'sitting', key: `${sitting.tableId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
     ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',
     label: `${table.action}: ${table.name}, ${name}, ${table.blinds} blinds${table.kind === 'closed' ? ', closed' : ''}`,
     played: playedLabel(sitting.startedAt, sitting.endedAt, now),

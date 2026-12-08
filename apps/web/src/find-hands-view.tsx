@@ -65,7 +65,7 @@ export function FindHandsSheet({ mode, saved, live, now, sittingParams, sittingF
           <button type="button" className="found-sitting" aria-label={`Open ${group.label}`} onClick={() => onOpen(group.ref)}><span className="found-name">{group.name}</span><span className="sheet-number">{group.sitting}</span><Icon name="chevron" size={13} /></button>
           <span className="found-meta numeric">{group.played}, {group.span.split(' · ')[0]} · {group.found}</span>
         </th></tr>
-        {group.rows.map(row => <ReviewRow key={row.key} row={row} links={{ mode, tableSessionId: group.tableSessionId, fromHere: true }} />)}
+        {group.rows.map(row => <ReviewRow key={row.key} row={row} links={{ mode, tableId: group.tableId, fromHere: true }} />)}
       </tbody>)}
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{found.isFetchingNextPage ? 'Loading…' : more}</button></div>}

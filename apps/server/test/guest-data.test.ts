@@ -29,9 +29,9 @@ async function guest(name?: string) {
 }
 const get = (path: string, cookie: string) => fetch(base + path, { headers: { cookie } });
 const post = (path: string, cookie: string, body: unknown = {}) => fetch(base + path, { method: 'POST', headers: { ...json, cookie }, body: JSON.stringify(body) });
-const create = async (cookie: string) => (await (await post('/api/table-sessions', cookie, { requestId: randomUUID() })).json()).tableSessionId as string;
-const opened = (cookie: string, id: string) => post('/api/table-sessions/' + id + '/opened', cookie);
-const saved = async (cookie: string) => (await (await get('/api/table-sessions', cookie)).json()).tables as { tableSessionId: string; openedAt?: number }[];
+const create = async (cookie: string) => (await (await post('/api/tables', cookie, { requestId: randomUUID() })).json()).tableId as string;
+const opened = (cookie: string, id: string) => post('/api/tables/' + id + '/opened', cookie);
+const saved = async (cookie: string) => (await (await get('/api/tables', cookie)).json()).tables as { tableId: string; openedAt?: number }[];
 
 test('a User’s saved list carries when each table was last opened, by the server’s clock', async () => {
   const ann = await guest('Ann');
@@ -47,7 +47,7 @@ test('a User’s saved list carries when each table was last opened, by the serv
   clock.advance(5000);
   await opened(ann, first);
 
-  const listed = new Map((await saved(ann)).map(table => [table.tableSessionId, table.openedAt]));
+  const listed = new Map((await saved(ann)).map(table => [table.tableId, table.openedAt]));
   expect(listed.get(second)).toBe(secondOpened);
   // Opening again moves the time on.
   expect(listed.get(first)).toBe(secondOpened + 5000);
@@ -66,7 +66,7 @@ test('opening needs a table the User has a place at, and only changes that User�
 });
 
 /** The cookie the server sets in answer to a request, whole, or undefined when it sets none. */
-const refreshed = async (cookie: string, path = '/api/table-sessions') => (await get(path, cookie)).headers.get('set-cookie') ?? undefined;
+const refreshed = async (cookie: string, path = '/api/tables') => (await get(path, cookie)).headers.get('set-cookie') ?? undefined;
 
 test('a Guest’s cookie is set again for a fresh year when they return after a day, and not before', async () => {
   const cookie = await guest('Ann');
@@ -121,11 +121,11 @@ test('a Guest seen within the last 90 days is kept, however empty', async () => 
 
 test('a User can open an Online Table they have left, and it is timed like any other', async () => {
   const ann = await guest('Ann');
-  const table = (await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online' })).json()).tableSessionId as string;
-  const view = await (await get('/api/table-sessions/' + table, ann)).json();
-  const left = await post('/api/table-sessions/' + table + '/leave-table', ann, { requestId: randomUUID(), expectedPokerRevision: view.pokerRevision, participantId: view.viewerParticipantId });
+  const table = (await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online' })).json()).tableId as string;
+  const view = await (await get('/api/tables/' + table, ann)).json();
+  const left = await post('/api/tables/' + table + '/leave-table', ann, { requestId: randomUUID(), expectedPokerRevision: view.pokerRevision, participantId: view.viewerParticipantId });
   expect(left.status).toBe(200);
   clock.advance(1000);
   expect((await opened(ann, table)).status).toBe(200);
-  expect((await saved(ann)).find(entry => entry.tableSessionId === table)).toMatchObject({ left: true, openedAt: clock.now() });
+  expect((await saved(ann)).find(entry => entry.tableId === table)).toMatchObject({ left: true, openedAt: clock.now() });
 });

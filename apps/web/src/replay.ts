@@ -88,7 +88,7 @@ export function stepFelt(replay: TableHandReplay, index: number): FeltView {
     if (acted && replay.steps[i - 1]!.state.decisionId) decisions.push(acted);
   }
   return {
-    tableSessionId: replay.tableSessionId, mode: replay.mode, viewerParticipantId: replay.viewerParticipantId,
+    tableId: replay.tableId, mode: replay.mode, viewerParticipantId: replay.viewerParticipantId,
     seatCount: replay.configuration.seatCount, state: step.state,
     participants: replay.participants.map(({ participantId, name, bot }) => ({ participantId, name, bot, disconnected: false })),
     decisions, phases: [], actionWindow: null, serverTime: 0,
@@ -140,9 +140,9 @@ export function replayAnalysisTarget(replay: TableHandReplay, index: number, ref
   const decisionId = replay.steps[index]?.viewerDecisionId;
   const acted = replay.steps[index + 1]?.transition.acted;
   if (!decisionId || acted?.participantId !== replay.viewerParticipantId) return undefined;
-  const key = canonicalAnalysisKey([replay.tableSessionId, decisionId, referenceStrategy, acted.action]);
+  const key = canonicalAnalysisKey([replay.tableId, decisionId, referenceStrategy, acted.action]);
   return {
     decisionId, action: acted.action, key,
-    accepts: data => canonicalAnalysisKey([data.tableSessionId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === key,
+    accepts: data => canonicalAnalysisKey([data.tableId, data.decisionId, data.referenceStrategy, data.scoredDecision?.acceptedAction ?? null]) === key,
   };
 }

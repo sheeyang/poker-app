@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { nameGuest } from './fixtures/guest.js';
+import { aggregateAsVersion } from './fixtures/stored-versions.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultPlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, type ObservableTableSession, type ServerLiveMessage, type TrainerConfiguration } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultPlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, type ObservableTable, type ServerLiveMessage, type TrainerConfiguration } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import { InstantClock } from './fixtures/clock.js';
 
@@ -32,14 +33,14 @@ async function guest() {
   return cookie;
 }
 async function table(cookie: string, body: object = {}) {
-  const creation = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }], ...body }) });
+  const creation = await fetch(base + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }], ...body }) });
   expect(creation.status).toBe(201);
   const result = await creation.json();
-  return { id: result.tableSessionId as string, cookie, player: result.bindings[0].participantId as string, bot: result.bindings[1].participantId as string };
+  return { id: result.tableId as string, cookie, player: result.bindings[0].participantId as string, bot: result.bindings[1].participantId as string };
 }
 type Table = Awaited<ReturnType<typeof table>>;
-const read = async (t: Table): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json();
-const post = (t: Table, path: string, body: unknown) => fetch(base + '/api/table-sessions/' + t.id + '/' + path, { method: 'POST', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const read = async (t: Table): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json();
+const post = (t: Table, path: string, body: unknown) => fetch(base + '/api/tables/' + t.id + '/' + path, { method: 'POST', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 async function command(t: Table, kind: string, body: object = {}) {
   const before = await read(t);
   expect((await post(t, kind, { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, ...body })).status).toBe(200);
@@ -75,11 +76,11 @@ test('a Reference Strategy set once is used by new analysis at two different tab
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true, trainerConfiguration: chosen });
   // The change is the User's, not the table's: it advances no revision.
-  expect(await read(first)).toMatchObject({ pokerRevision: before.pokerRevision, sessionRevision: before.sessionRevision, trainerConfiguration: chosen });
+  expect(await read(first)).toMatchObject({ pokerRevision: before.pokerRevision, tableRevision: before.tableRevision, trainerConfiguration: chosen });
   const second = await decision(cookie);
   expect(await read(second)).toMatchObject({ trainerConfiguration: chosen });
-  expect(await analyze(first)).toMatchObject({ ok: true, tableSessionId: first.id, referenceStrategy: highestProbabilityPlayingStrategy });
-  expect(await analyze(second)).toMatchObject({ ok: true, tableSessionId: second.id, referenceStrategy: highestProbabilityPlayingStrategy });
+  expect(await analyze(first)).toMatchObject({ ok: true, tableId: first.id, referenceStrategy: highestProbabilityPlayingStrategy });
+  expect(await analyze(second)).toMatchObject({ ok: true, tableId: second.id, referenceStrategy: highestProbabilityPlayingStrategy });
   expect(await (await configuration(cookie)).json()).toEqual({ ok: true, trainerConfiguration: chosen });
 });
 
@@ -132,16 +133,16 @@ test('analysis and summaries requested before a change keep the Strategy they ca
   const t = await decision(cookie);
   const live = await analyze(t);
   expect(live).toMatchObject({ referenceStrategy: defaultPlayingStrategy });
-  const summary = await (await post(t, 'session-summaries', {})).json();
+  const summary = await (await post(t, 'table-summaries', {})).json();
   expect(summary).toMatchObject({ referenceStrategy: defaultPlayingStrategy });
   expect((await configure(cookie, change())).status).toBe(200);
-  const kept = await (await fetch(base + '/api/table-sessions/' + t.id + '/analysis/' + live.requestId, { headers: { cookie } })).json();
+  const kept = await (await fetch(base + '/api/tables/' + t.id + '/analysis/' + live.requestId, { headers: { cookie } })).json();
   expect(kept).toMatchObject({ requestId: live.requestId, referenceStrategy: defaultPlayingStrategy });
-  const keptSummary = await (await fetch(base + '/api/table-sessions/' + t.id + '/summaries/' + summary.requestId, { headers: { cookie } })).json();
+  const keptSummary = await (await fetch(base + '/api/tables/' + t.id + '/summaries/' + summary.requestId, { headers: { cookie } })).json();
   expect(keptSummary).toMatchObject({ requestId: summary.requestId, referenceStrategy: defaultPlayingStrategy });
   // A new request captures the configuration as it is now.
   expect(await analyze(t)).toMatchObject({ referenceStrategy: highestProbabilityPlayingStrategy });
-  expect(await (await post(t, 'session-summaries', {})).json()).toMatchObject({ referenceStrategy: highestProbabilityPlayingStrategy });
+  expect(await (await post(t, 'table-summaries', {})).json()).toMatchObject({ referenceStrategy: highestProbabilityPlayingStrategy });
 });
 
 test.each([
@@ -149,7 +150,7 @@ test.each([
   { trainerConfiguration: { referenceStrategy: highestProbabilityPlayingStrategy } },
   { trainerConfiguration: { ...chosen, liveAnalysis: 'true' } },
   { trainerConfiguration: { ...chosen, referenceStrategy: { ...highestProbabilityPlayingStrategy, selector: { id: 'unknown', version: 'v1', configuration: {} } } } },
-  { trainerConfiguration: chosen, expectedSessionRevision: 0 },
+  { trainerConfiguration: chosen, expectedTableRevision: 0 },
   {},
 ])('an invalid or unsupported configuration changes nothing: %j', async contents => {
   const cookie = await guest();
@@ -172,11 +173,11 @@ test('a change survives a restart, and a table persisted with per-Participant co
   await server.close();
   // An external persistence fixture simulates rows written before M6: each player kept its own configuration.
   const legacy = JSON.stringify({ referenceStrategy: baselinePlayingStrategy, liveAnalysis: false });
-  await administration.query('UPDATE "' + schema + '".table_sessions SET aggregate = jsonb_set(jsonb_set(aggregate, \'{schemaVersion}\', \'2\'), \'{bindings,0,trainerConfiguration}\', $2::jsonb) WHERE id = ANY($1)', [[t.id, u.id], legacy]);
+  await administration.query('UPDATE "' + schema + '".tables SET aggregate = jsonb_set(' + aggregateAsVersion(2) + ', \'{bindings,0,trainerConfiguration}\', $2::jsonb) WHERE id = ANY($1)', [[t.id, u.id], legacy]);
   await start();
   expect(await read(t)).toMatchObject({ trainerConfiguration: chosen });
   expect(await read(u)).toMatchObject({ trainerConfiguration: defaultTrainerConfiguration });
   expect(await (await configuration(untouched)).json()).toEqual({ ok: true, trainerConfiguration: defaultTrainerConfiguration });
   // The old per-table route is gone: the configuration is no table's.
-  expect((await post(t, 'set-trainer-configuration', { requestId: randomUUID(), expectedSessionRevision: 0, trainerConfiguration: chosen })).status).toBe(404);
+  expect((await post(t, 'set-trainer-configuration', { requestId: randomUUID(), expectedTableRevision: 0, trainerConfiguration: chosen })).status).toBe(404);
 });

@@ -3,7 +3,7 @@ import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, type ObservableGameView, type ObservableTableSession, type StrategyDescriptor, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, type ObservableGameView, type ObservableTable, type StrategyDescriptor, type ServerLiveMessage } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer, type ServerOptions } from '../src/server.js';
 import { InstantClock } from './fixtures/clock.js';
@@ -39,42 +39,42 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   await start();
   async function table(botCount = 1) {
     const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-    const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), configuration: { maximumBuyIn: 2000 }, bots: Array.from({length: botCount}, (_,index) => ({ name: 'Bot ' + (index + 1), playingStrategy: baselinePlayingStrategy })) }) });
+    const response = await fetch(base + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), configuration: { maximumBuyIn: 2000 }, bots: Array.from({length: botCount}, (_,index) => ({ name: 'Bot ' + (index + 1), playingStrategy: baselinePlayingStrategy })) }) });
     expect(response.status).toBe(201); const created = await response.json();
-    return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string, bots: created.bindings.slice(1).map((binding: {participantId: string}) => binding.participantId) as string[] };
+    return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string, bots: created.bindings.slice(1).map((binding: {participantId: string}) => binding.participantId) as string[] };
   }
   type Table = Awaited<ReturnType<typeof table>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json();
-  const post = (t: Table, path: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/' + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const read = async (t: Table): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json();
+  const post = (t: Table, path: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/' + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   async function command(t: Table, kind: string, body: object = {}) { const before = await read(t); const response = await post(t, kind, { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, ...body }); expect(response.status).toBe(200); }
   async function decision() { const t = await table(); await command(t, 'seat-participant', { participantId: t.player, seat: 1 }); await command(t, 'seat-participant', { participantId: t.bot, seat: 2 }); await command(t, 'start-hand'); return t; }
   async function configure(t: Table, referenceStrategy: StrategyDescriptor) { expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { referenceStrategy, liveAnalysis: false } }) })).status).toBe(200); }
   const request = (t: Table, decisionId = 'hand-1/decision-1') => post(t, 'analysis', { decisionId });
-  const result = async (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/analysis/' + requestId, { headers: { cookie } });
+  const result = async (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/analysis/' + requestId, { headers: { cookie } });
   function connect(t: Table) { const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie: t.cookie } }); sockets.push(socket); const messages: ServerLiveMessage[] = []; socket.on('error', () => {}); socket.on('message', data => messages.push(JSON.parse(data.toString()))); return { socket, messages }; }
   async function stop() { for (const socket of sockets) socket.terminate(); const closing = server.close(); await expect.poll(() => [...held].every(evaluation => evaluation.signal?.aborted)).toBe(true); for (const evaluation of held) evaluation.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await closing; }
-  return { base: () => base, table, decision, read, post, command, configure, request, result, summary: (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/summaries/' + requestId, { headers: { cookie } }), connect, evaluations, schema, holdOthers(value: boolean) { holdingOthers = value; }, async restart() { await stop(); evaluations.length = 0; await start(); }, async close() { await stop(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); } };
+  return { base: () => base, table, decision, read, post, command, configure, request, result, summary: (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/summaries/' + requestId, { headers: { cookie } }), connect, evaluations, schema, holdOthers(value: boolean) { holdingOthers = value; }, async restart() { await stop(); evaluations.length = 0; await start(); }, async close() { await stop(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); } };
 }
 
 
-test('a fresh or Bot-only Table Session has an authorized empty frozen summary without numerical output or analysis jobs', async () => {
+test('a fresh or Bot-only table has an authorized empty frozen summary without numerical output or analysis jobs', async () => {
   const f=await fixture({automaticBots:true});
   try {
     const t=await f.table(2), other=await f.table();
     const before=await f.read(t);
-    const response=await f.post(t,'session-summaries',{});
+    const response=await f.post(t,'table-summaries',{});
     expect(response.status).toBe(200);
     const empty=await response.json();
-    expect(empty).toMatchObject({ok:true,tableSessionId:t.id,scope:'table-session',status:'empty',decisionIds:[],decisionCount:0,capturedPokerRevision:0,referenceStrategy:defaultPlayingStrategy});
+    expect(empty).toMatchObject({ok:true,tableId:t.id,scope:'table',status:'empty',decisionIds:[],decisionCount:0,capturedPokerRevision:0,referenceStrategy:defaultPlayingStrategy});
     expect(empty).not.toHaveProperty('handId'); expect(empty).not.toHaveProperty('averages');
     expect(await f.read(t)).toEqual(before); expect(f.evaluations).toHaveLength(0);
-    expect((await f.post(t,'session-summaries',{},other.cookie)).status).toBe(404);
-    expect((await f.post(t,'session-summaries',{},'')).status).toBe(401);
-    expect((await f.post(t,'session-summaries',{handId:'hand-1'})).status).toBe(400);
+    expect((await f.post(t,'table-summaries',{},other.cookie)).status).toBe(404);
+    expect((await f.post(t,'table-summaries',{},'')).status).toBe(401);
+    expect((await f.post(t,'table-summaries',{handId:'hand-1'})).status).toBe(400);
     await f.command(t,'seat-participant',{participantId:t.bots[0],seat:1}); await f.command(t,'seat-participant',{participantId:t.bots[1],seat:2}); await f.command(t,'start-hand');
     await expect.poll(async()=>(await f.read(t)).view.state.status).toBe('completed-hand');
-    const current=await f.read(t), botOnly=await(await f.post(t,'session-summaries',{})).json();
-    expect(botOnly).toMatchObject({scope:'table-session',status:'empty',decisionCount:0,capturedPokerRevision:current.pokerRevision});
+    const current=await f.read(t), botOnly=await(await f.post(t,'table-summaries',{})).json();
+    expect(botOnly).toMatchObject({scope:'table',status:'empty',decisionCount:0,capturedPokerRevision:current.pokerRevision});
     expect(botOnly).not.toHaveProperty('averages');expect(f.evaluations).toHaveLength(0);
   }finally{await f.close();}
 });
@@ -97,24 +97,24 @@ async function twoHands(f: Awaited<ReturnType<typeof fixture>>) {
   await f.command(t,'act',{participantId:t.player,action:{type:'fold'}});
   return t;
 }
-test('unequal Hands produce decision-weighted session means and share member jobs with both Hand scopes without live subscriptions',async()=>{
+test('unequal Hands produce decision-weighted table means and share member jobs with both Hand scopes without live subscriptions',async()=>{
   const f=await fixture({automaticBots:true,jobRunnerOptions:{concurrency:4,maximumQueued:16}});
   try{
     const t=await twoHands(f),stranger=await f.table();await f.configure(t,reference);const before=await f.read(t);
     const live=f.connect(t),other=f.connect(stranger);await expect.poll(()=>live.messages.some(message=>message.type==='user-channel-ready')).toBe(true);
-    const [session,handA,handB]=await Promise.all([f.post(t,'session-summaries',{}),f.post(t,'hand-summaries',{handId:'hand-1'}),f.post(t,'hand-summaries',{handId:'hand-2'})].map(async response=>(await response).json()));
-    expect(session).toMatchObject({scope:'table-session',status:'pending',decisionCount:4,capturedPokerRevision:before.pokerRevision,referenceStrategy:reference,decisionIds:['hand-1/decision-1','hand-2/decision-2','hand-2/decision-3','hand-2/decision-5']});
-    expect(session).not.toHaveProperty('averages');expect(session).not.toHaveProperty('decisions');expect(handA.scope).toBe('hand');
-    const readable:Promise<unknown>[]=[];live.socket.on('message',raw=>{const message=JSON.parse(raw.toString());if(message.resource==='summary'&&message.requestId===session.requestId)readable.push(f.summary(t,message.requestId).then(response=>response.json()));});
+    const [table,handA,handB]=await Promise.all([f.post(t,'table-summaries',{}),f.post(t,'hand-summaries',{handId:'hand-1'}),f.post(t,'hand-summaries',{handId:'hand-2'})].map(async response=>(await response).json()));
+    expect(table).toMatchObject({scope:'table',status:'pending',decisionCount:4,capturedPokerRevision:before.pokerRevision,referenceStrategy:reference,decisionIds:['hand-1/decision-1','hand-2/decision-2','hand-2/decision-3','hand-2/decision-5']});
+    expect(table).not.toHaveProperty('averages');expect(table).not.toHaveProperty('decisions');expect(handA.scope).toBe('hand');
+    const readable:Promise<unknown>[]=[];live.socket.on('message',raw=>{const message=JSON.parse(raw.toString());if(message.resource==='summary'&&message.requestId===table.requestId)readable.push(f.summary(t,message.requestId).then(response=>response.json()));});
     await expect.poll(()=>f.evaluations.length).toBe(2);
     for(const evaluation of f.evaluations.slice())evaluation.result.resolve(independentPolicy(evaluation.view));
     await expect.poll(()=>f.evaluations.length).toBe(4);
     for(const evaluation of f.evaluations.slice(2))evaluation.result.resolve(independentPolicy(evaluation.view));
-    await expect.poll(async()=>(await(await f.summary(t,session.requestId)).json()).status).toBe('complete');
-    const complete=await(await f.summary(t,session.requestId)).json();
+    await expect.poll(async()=>(await(await f.summary(t,table.requestId)).json()).status).toBe('complete');
+    const complete=await(await f.summary(t,table.requestId)).json();
     expect(complete.averages).toEqual({decisionScore:.325,actionRankScore:.375});
     // A complete summary lists each decision it covers with its scores, whose means are the averages.
-    expect(complete.decisions.map((decision:{decisionId:string})=>decision.decisionId)).toEqual(session.decisionIds);
+    expect(complete.decisions.map((decision:{decisionId:string})=>decision.decisionId)).toEqual(table.decisionIds);
     const mean=(key:'decisionScore'|'actionRankScore')=>complete.decisions.reduce((total:number,decision:Record<string,number>)=>total+decision[key]!,0)/complete.decisions.length;
     expect(mean('decisionScore')).toBeCloseTo(.325,14);expect(mean('actionRankScore')).toBeCloseTo(.375,14);
     await expect.poll(()=>readable.length).toBe(1);expect(await Promise.all(readable)).toEqual([expect.objectContaining({status:'complete',averages:{decisionScore:.325,actionRankScore:.375}})]);
@@ -124,15 +124,15 @@ test('unequal Hands produce decision-weighted session means and share member job
     const b=await(await f.summary(t,handB.requestId)).json();expect(b.averages.decisionScore).toBeCloseTo(.1,14);expect(b.averages.actionRankScore).toBeCloseTo(1/6,14);
     expect(f.evaluations).toHaveLength(4);expect(other.messages.some(message=>message.type==='analysis-update')).toBe(false);
     expect(live.messages.filter(message=>message.type==='analysis-update'&&message.resource==='summary').every(message=>!('averages'in message))).toBe(true);
-    expect((await f.summary(t,session.requestId,stranger.cookie)).status).toBe(404);expect(await f.read(t)).toEqual(before);
+    expect((await f.summary(t,table.requestId,stranger.cookie)).status).toBe(404);expect(await f.read(t)).toEqual(before);
   }finally{await f.close();}
 });
 
-test('a session summary requested mid-Hand covers only completed Hands and never the Hand in progress', async () => {
+test('a table summary requested mid-Hand covers only completed Hands and never the Hand in progress', async () => {
   const f = await fixture({ automaticBots: true });
   try {
     const t = await twoHands(f);
-    const completed = await (await f.post(t, 'session-summaries', {})).json();
+    const completed = await (await f.post(t, 'table-summaries', {})).json();
     expect(completed).toMatchObject({ decisionCount: 4, decisionIds: ['hand-1/decision-1', 'hand-2/decision-2', 'hand-2/decision-3', 'hand-2/decision-5'] });
     await f.command(t, 'start-hand');
     await expect.poll(async () => (await f.read(t)).view.state.actorId).toBe(t.player);
@@ -142,17 +142,17 @@ test('a session summary requested mid-Hand covers only completed Hands and never
     const current = await f.read(t);
     expect(current.view.state.status).toBe('active-hand');
     expect(current.view.history.find(hand => hand.handId === 'hand-3')?.decisions.some(decision => decision.action.participantId === t.player)).toBe(true);
-    const midHand = await (await f.post(t, 'session-summaries', {})).json();
-    expect(midHand).toMatchObject({ scope: 'table-session', decisionCount: 4, decisionIds: completed.decisionIds, capturedPokerRevision: current.pokerRevision });
+    const midHand = await (await f.post(t, 'table-summaries', {})).json();
+    expect(midHand).toMatchObject({ scope: 'table', decisionCount: 4, decisionIds: completed.decisionIds, capturedPokerRevision: current.pokerRevision });
     expect(midHand.decisionIds.some((id: string) => id.startsWith('hand-3/'))).toBe(false);
     // The Hand in progress alone leaves nothing to summarize.
     const fresh = await f.table(); await f.command(fresh, 'seat-participant', { participantId: fresh.player, seat: 1 }); await f.command(fresh, 'seat-participant', { participantId: fresh.bot, seat: 2 }); await f.command(fresh, 'start-hand');
     await f.command(fresh, 'act', { participantId: fresh.player, action: { type: 'call' } });
-    expect(await (await f.post(fresh, 'session-summaries', {})).json()).toMatchObject({ status: 'empty', decisionCount: 0, decisionIds: [] });
+    expect(await (await f.post(fresh, 'table-summaries', {})).json()).toMatchObject({ status: 'empty', decisionCount: 0, decisionIds: [] });
   } finally { await f.close(); }
 });
 
-test('a new session snapshot reuses an individually completed member after an earlier derived lookup failure',async()=>{
+test('a new table snapshot reuses an individually completed member after an earlier derived lookup failure',async()=>{
   const f=await fixture();
   try{
     const t=await f.decision();await f.command(t,'act',{participantId:t.player,action:{type:'fold'}});await f.configure(t,reference);
@@ -165,7 +165,7 @@ test('a new session snapshot reuses an individually completed member after an ea
     await expect.poll(()=>f.evaluations.length).toBe(1);
     f.evaluations[0]!.result.resolve({choices:[{action:{type:'fold'},probability:1}]});
     await expect.poll(async()=>(await(await f.result(t,individual.requestId)).json()).status).toBe('complete');
-    const fresh=await(await f.post(t,'session-summaries',{})).json();
+    const fresh=await(await f.post(t,'table-summaries',{})).json();
     await expect.poll(async()=>(await(await f.summary(t,fresh.requestId)).json()).status).toBe('complete');
     expect((await(await f.summary(t,fresh.requestId)).json()).averages).toEqual({decisionScore:1,actionRankScore:1});
     expect(f.evaluations).toHaveLength(1);
@@ -174,12 +174,12 @@ test('a new session snapshot reuses an individually completed member after an ea
 });
 
 
-test('session failure takes precedence and Retry preserves a frozen cross-Hand snapshot while later play and preferences change', async () => {
+test('table failure takes precedence and Retry preserves a frozen cross-Hand snapshot while later play and preferences change', async () => {
   const f = await fixture({ automaticBots: true, jobRunnerOptions: { concurrency: 4, maximumQueued: 16 } });
   try {
     const t = await twoHands(f); await f.configure(t, reference);
     const captured = await f.read(t);
-    const original = await (await f.post(t, 'session-summaries', {})).json();
+    const original = await (await f.post(t, 'table-summaries', {})).json();
     await expect.poll(() => f.evaluations.length).toBe(2);
     const failedView = f.evaluations[1]!.view, failedSeed = f.evaluations[1]!.seed;
     f.evaluations[0]!.result.resolve(independentPolicy(f.evaluations[0]!.view));
@@ -193,7 +193,7 @@ test('session failure takes precedence and Retry preserves a frozen cross-Hand s
     await expect.poll(async () => (await f.read(t)).view.state.actorId).toBe(t.player);
     await f.command(t, 'act', { participantId: t.player, action: { type: 'fold' } });
     const retried = await (await f.post(t, 'summaries/' + original.requestId + '/retry', {})).json();
-    expect(retried).toMatchObject({ requestId: original.requestId, status: 'pending', scope: 'table-session', decisionIds: original.decisionIds, decisionCount: 4, capturedPokerRevision: captured.pokerRevision, referenceStrategy: reference });
+    expect(retried).toMatchObject({ requestId: original.requestId, status: 'pending', scope: 'table', decisionIds: original.decisionIds, decisionCount: 4, capturedPokerRevision: captured.pokerRevision, referenceStrategy: reference });
     expect(retried.attemptId).not.toBe(original.attemptId); expect(f.evaluations).toHaveLength(4);
     expect((await (await f.post(t, 'summaries/' + original.requestId + '/retry', {})).json()).attemptId).toBe(retried.attemptId);
     for (const evaluation of f.evaluations.slice(2)) evaluation.result.resolve(independentPolicy(evaluation.view));
@@ -204,18 +204,18 @@ test('session failure takes precedence and Retry preserves a frozen cross-Hand s
     const complete = await (await f.summary(t, original.requestId)).json();
     expect(complete.averages).toEqual({ decisionScore: .325, actionRankScore: .375 });
     expect(await (await f.post(t, 'summaries/' + original.requestId + '/retry', {})).json()).toEqual(complete);
-    const current = await f.read(t), fresh = await (await f.post(t, 'session-summaries', {})).json();
+    const current = await f.read(t), fresh = await (await f.post(t, 'table-summaries', {})).json();
     expect(fresh).toMatchObject({ decisionCount: 5, referenceStrategy: baselinePlayingStrategy, capturedPokerRevision: current.pokerRevision });
     expect(fresh.requestId).not.toBe(original.requestId); expect(f.evaluations).toHaveLength(5);
   } finally { await f.close(); }
 });
 
 
-test('cold restart loses the exact session request and an explicit new snapshot reuses every successful cross-Hand member', async () => {
+test('cold restart loses the exact table request and an explicit new snapshot reuses every successful cross-Hand member', async () => {
   const f = await fixture({ automaticBots: true });
   try {
     const t = await twoHands(f); await f.configure(t, reference);
-    const original = await (await f.post(t, 'session-summaries', {})).json();
+    const original = await (await f.post(t, 'table-summaries', {})).json();
     await expect.poll(() => f.evaluations.length).toBe(2);
     for (const evaluation of f.evaluations.slice()) evaluation.result.resolve(independentPolicy(evaluation.view));
     await expect.poll(() => f.evaluations.length).toBe(4);
@@ -224,7 +224,7 @@ test('cold restart loses the exact session request and an explicit new snapshot 
     const before = await f.read(t); await f.restart();
     expect((await f.summary(t, original.requestId)).status).toBe(404);
     expect((await f.post(t, 'summaries/' + original.requestId + '/retry', {})).status).toBe(404);
-    const fresh = await (await f.post(t, 'session-summaries', {})).json();
+    const fresh = await (await f.post(t, 'table-summaries', {})).json();
     expect(fresh).toMatchObject({ decisionIds: original.decisionIds, decisionCount: 4, referenceStrategy: reference, capturedPokerRevision: before.pokerRevision });
     expect(fresh.requestId).not.toBe(original.requestId);
     await expect.poll(async () => (await (await f.summary(t, fresh.requestId)).json()).status).toBe('complete');
@@ -243,9 +243,9 @@ test('a table summary names a supported Strategy: the same frozen decisions, its
     // The named Strategy's analyses wait to be answered, as the Reference Strategy's do, so its summaries are still
     // pending when they are asked for and cannot complete before their responses: nothing here depends on timing.
     f.holdOthers(true);
-    const [held, other, hand] = await Promise.all([f.post(t, 'session-summaries', {}), f.post(t, 'session-summaries', { strategy: named }), f.post(t, 'hand-summaries', { handId: 'hand-2', strategy: named })].map(async response => (await response).json()));
-    expect(held).toMatchObject({ scope: 'table-session', status: 'pending', decisionCount: 4, referenceStrategy: reference });
-    expect(other).toMatchObject({ scope: 'table-session', status: 'pending', decisionCount: 4, referenceStrategy: named, decisionIds: held.decisionIds });
+    const [held, other, hand] = await Promise.all([f.post(t, 'table-summaries', {}), f.post(t, 'table-summaries', { strategy: named }), f.post(t, 'hand-summaries', { handId: 'hand-2', strategy: named })].map(async response => (await response).json()));
+    expect(held).toMatchObject({ scope: 'table', status: 'pending', decisionCount: 4, referenceStrategy: reference });
+    expect(other).toMatchObject({ scope: 'table', status: 'pending', decisionCount: 4, referenceStrategy: named, decisionIds: held.decisionIds });
     expect(other.requestId).not.toBe(held.requestId);
     expect(hand).toMatchObject({ scope: 'hand', referenceStrategy: named });
     // The Reference Strategy's analyses fail; that is its summary's Error alone: the named Strategy's summaries stay pending, and then complete.
@@ -257,13 +257,13 @@ test('a table summary names a supported Strategy: the same frozen decisions, its
     await expect.poll(statuses).toEqual(['error', 'complete', 'complete']);
     f.holdOthers(false);
     // Naming the Reference Strategy is asking for none.
-    expect((await (await f.post(t, 'session-summaries', { strategy: reference })).json()).referenceStrategy).toEqual(reference);
+    expect((await (await f.post(t, 'table-summaries', { strategy: reference })).json()).referenceStrategy).toEqual(reference);
     for (const strategy of [{}, null, 'x', { policy: { id: 'unknown', version: 'v1', configuration: {} }, selector: named.selector }]) {
-      const refused = await f.post(t, 'session-summaries', { strategy });
+      const refused = await f.post(t, 'table-summaries', { strategy });
       expect(refused.status, JSON.stringify(strategy)).toBe(400);
       expect(await refused.json()).toMatchObject({ rejection: { code: 'unsupported-strategy' } });
     }
-    expect((await f.post(t, 'session-summaries', { strategy: named, other: 1 })).status).toBe(400);
+    expect((await f.post(t, 'table-summaries', { strategy: named, other: 1 })).status).toBe(400);
     const configuration = await (await fetch(f.base() + '/api/trainer-configuration', { headers: { cookie: t.cookie } })).json();
     expect(JSON.stringify(configuration)).toContain('"fixture"');
   } finally { await f.close(); }

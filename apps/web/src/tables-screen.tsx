@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { actionTimeLimits, decodeHistoryFilter, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableSessionRequest, type ObservableTableSession, type Sittings, type SittingsSummary, type TableMode, historyFilterParams } from '@poker/contracts';
+import { actionTimeLimits, decodeHistoryFilter, defaultConfiguration, defaultPlayingStrategy, type ActionTimeLimitSeconds, type CreateTableRequest, type ObservableTable, type Sittings, type SittingsSummary, type TableMode, historyFilterParams } from '@poker/contracts';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { api } from '@poker/client';
@@ -12,7 +12,7 @@ import { SittingFilterBar } from './sitting-filter-bar.js';
 import { sittingFilterOfSearch, sittingFilterSize, withSittingFilter, type SittingFilter } from './sitting-filters.js';
 import { defaultOnlineSetup, onlineCreationRequest, onlineSetupProblem, tablePasswordProblem } from './online-setup.js';
 import { PasswordField } from './password-input.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 import { DisplayNamePrompt, useDisplayName } from './display-name.js';
 import { Skeleton } from './loading-skeleton.js';
 import { FeltPreview, SeatGlyph, type SeatMark } from './felt.js';
@@ -39,10 +39,10 @@ const copy = {
 export function TablesScreen({ mode }: { mode: TableMode }) {
   const { command, identity } = useShell();
   const ready = identity.isSuccess;
-  const sessions = useQuery({ queryKey: ['table-sessions'], queryFn: api.listSessions, enabled: ready });
+  const savedTables = useQuery({ queryKey: ['tables'], queryFn: api.listTables, enabled: ready });
   // The list holds stored facts only. The Current Table's live details come from the copy its subscription already loaded; nothing is fetched for them.
-  const currentId = sessions.data?.tables.find(saved => saved.mode === 'online' && !saved.left)?.tableSessionId;
-  const currentCopy = useQuery<ObservableTableSession>({ queryKey: ['table-session', currentId], enabled: false });
+  const currentId = savedTables.data?.tables.find(saved => saved.mode === 'online' && !saved.left)?.tableId;
+  const currentCopy = useQuery<ObservableTable>({ queryKey: ['table', currentId], enabled: false });
   // Its clock, so the row says a Hand is in progress until the payout ends, exactly as the banner does.
   const currentPresentation = usePresentation(currentCopy.data, currentCopy.data?.viewerParticipantId);
   const live = currentId && currentPresentation ? liveDetails(currentId, currentCopy.data, currentPresentation.serverNow) : undefined;
@@ -64,10 +64,10 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   const loadedSittings = useMemo(() => sittings.data && joinedPages(sittings.data.pages), [sittings.data]);
   // A score range counts once its analysis has finished; until then the Hands column follows the other filters and a line says so.
   const scoring = useScoreAnalysis(loadedSittings?.scoreAnalysis, () => void sittings.refetch());
-  const tables = sessions.data && savedRows(sessions.data.tables, mode);
-  const rows = sessions.data && loadedSittings && ledgerRows(sessions.data.tables, loadedSittings, mode, Date.now(), live, filtered);
+  const tables = savedTables.data && savedRows(savedTables.data.tables, mode);
+  const rows = savedTables.data && loadedSittings && ledgerRows(savedTables.data.tables, loadedSittings, mode, Date.now(), live, filtered);
   // The Table filter offers every table with a Sitting, whatever the filters admit.
-  const tableChoices = sessions.data && loadedSittings ? savedRows(sessions.data.tables, mode).flatMap(row => row.kind !== 'unreadable' && loadedSittings.tableSessionIds.includes(row.tableSessionId) ? [{ tableSessionId: row.tableSessionId, label: `${row.name} · ${row.blinds}` }] : []) : [];
+  const tableChoices = savedTables.data && loadedSittings ? savedRows(savedTables.data.tables, mode).flatMap(row => row.kind !== 'unreadable' && loadedSittings.tableIds.includes(row.tableId) ? [{ tableId: row.tableId, label: `${row.name} · ${row.blinds}` }] : []) : [];
   const earlier = loadedSittings ? loadedSittings.total - loadedSittings.sittings.length : 0;
   // The sheet beside the ledger (a Sitting, or Find hands, or a Sitting opened from Find hands) is in the address, so a reload, Back and a shared link land on it.
   const sheetState = openedSheet(sheetOfSearch(search));
@@ -89,14 +89,14 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
   });
   // Summarize all's Reference Strategy summary: once finished, the sheet shows each decision's Decision Score it covers.
   const [allSummary, setAllSummary] = useState<SittingsSummary>();
-  const tableName = (tableSessionId: string) => tableChoices.find(choice => choice.tableSessionId === tableSessionId)?.label;
+  const tableName = (tableId: string) => tableChoices.find(choice => choice.tableId === tableId)?.label;
   const all = summaryControls('all');
-  const { displayName } = useDisplayName(), [awaitingName, setAwaitingName] = useState<CreateTableSessionRequest | null>(null);
+  const { displayName } = useDisplayName(), [awaitingName, setAwaitingName] = useState<CreateTableRequest | null>(null);
   // Until the User decides, the form is open exactly when there is nothing to pick up instead.
   const [composing, setComposing] = useState<boolean>();
   const open = composing ?? tables?.length === 0;
-  const retry = () => { void sessions.refetch(); void sittings.refetch(); };
-  const launch = (request: CreateTableSessionRequest) => displayName ? command.launch(request) : setAwaitingName(request);
+  const retry = () => { void savedTables.refetch(); void sittings.refetch(); };
+  const launch = (request: CreateTableRequest) => displayName ? command.launch(request) : setAwaitingName(request);
   usePageTitle({ page: 'list', mode });
   const text = copy[mode], formId = `new-${mode}-table`;
   return <div className={`sittings-layout${sheetState ? ' has-sheet' : ''}`}>
@@ -110,9 +110,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       : <OnlineComposer id={formId} command={command} ready={ready} displayName={displayName} launch={launch} />)}
     <section className="saved-tables" aria-labelledby={`${mode}-saved-title`}>
       <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sessions</h2>
-      {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
-      {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
-      {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
+      {!rows && !savedTables.isError && !sittings.isError && (identity.isPending || ready && (savedTables.isPending || sittings.isPending)) && <LedgerSkeleton />}
+      {(savedTables.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
+      {loadedSittings && (loadedSittings.tableIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
         handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter({})} />}
         trailing={<span className="sittings-tools"><button type="button" className={`quiet-button small-button sittings-find${finding ? ' is-on' : ''}`} aria-expanded={finding} aria-controls={finding ? 'find-sheet' : undefined} onClick={toggleFind}><Icon name="cards" size={16} />Find hands</button><button type="button" className="quiet-button small-button sittings-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSittings.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button></span>} />}
       {loadedSittings && <ScoreAnalysisLine followed={scoring} />}
@@ -125,7 +125,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
           <th scope="col" className="sittings-played-col">Played</th><th scope="col" className="sittings-number-col">Hands</th><th scope="col" className="sittings-number-col">Result</th>
           <th scope="col" className="sittings-action-col"><span className="visually-hidden">Action</span></th>
         </tr></thead>
-        <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} opened={sheet?.tableSessionId === row.tableSessionId && row.row === 'sitting' && sheet.number === row.number} onHands={showSitting} />)}</tbody>
+        <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} opened={sheet?.tableId === row.tableId && row.row === 'sitting' && sheet.number === row.number} onHands={showSitting} />)}</tbody>
       </table>}
       {earlier > 0 && <div className="sittings-more"><button type="button" className="quiet-button small-button" disabled={sittings.isFetchingNextPage} onClick={() => void sittings.fetchNextPage()}>
         {sittings.isFetchingNextPage ? 'Loading earlier Sessions…' : <>Show earlier Sessions <span className="muted numeric">{chips(earlier)} more</span></>}
@@ -134,9 +134,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
-  {finding && <FindHandsSheet mode={mode} saved={sessions.data?.tables} live={live} now={Date.now()} sittingParams={historyFilterParams(filter)} sittingFiltered={filtered} handFilter={handFilter} onHandFilter={setHandFilter}
+  {finding && <FindHandsSheet mode={mode} saved={savedTables.data?.tables} live={live} now={Date.now()} sittingParams={historyFilterParams(filter)} sittingFiltered={filtered} handFilter={handFilter} onHandFilter={setHandFilter}
     onOpen={sitting => showSitting(sitting, true)} onClose={closeSitting} scored={summaries.all.open ? allSummary : undefined} />}
-  {sheet && <SittingSheet key={`${sheet.tableSessionId}:${sheet.number}`} mode={mode} sitting={sheet} saved={sessions.data?.tables} live={live} now={Date.now()} handFilter={handFilter} onHandFilter={setHandFilter} onClose={closeSitting}
+  {sheet && <SittingSheet key={`${sheet.tableId}:${sheet.number}`} mode={mode} sitting={sheet} saved={savedTables.data?.tables} live={live} now={Date.now()} handFilter={handFilter} onHandFilter={setHandFilter} onClose={closeSitting}
     {...(sheetState?.kind === 'sitting' && sheetState.fromFind ? { onFoundHands: () => showSheet(withFindHands) } : {})}
     summary={{ ...summaryControls('sitting'), open: summaries.sitting.open, filter: summaryOver, scored: summaries.all.open ? allSummary : undefined, tableName }} />}
   </div>;
@@ -157,11 +157,11 @@ function LedgerStatus({ row }: { row: Extract<LedgerRow, { row: 'sitting' | 'no-
  * returns them. Nobody can play at a Closed Table again, so its rows open its Table History, the only thing left there.
  */
 function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<LedgerRow, { row: 'sitting' | 'no-hands' }>; children: ReactNode }) {
-  const { tableSessionId, label } = row;
-  if (row.kind === 'closed') return <HistoryLink fromHere className="ledger-open" mode={mode} tableSessionId={tableSessionId} label={label}>{children}</HistoryLink>;
+  const { tableId, label } = row;
+  if (row.kind === 'closed') return <HistoryLink fromHere className="ledger-open" mode={mode} tableId={tableId} label={label}>{children}</HistoryLink>;
   return row.kind === 'practice'
-    ? <Link className="ledger-open" aria-label={label} to="/practice/$tableSessionId" params={{ tableSessionId }}>{children}</Link>
-    : <Link className="ledger-open" aria-label={label} to="/online/$tableSessionId" params={{ tableSessionId }}>{children}</Link>;
+    ? <Link className="ledger-open" aria-label={label} to="/practice/$tableId" params={{ tableId }}>{children}</Link>
+    : <Link className="ledger-open" aria-label={label} to="/online/$tableId" params={{ tableId }}>{children}</Link>;
 }
 
 /**
@@ -188,7 +188,7 @@ function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; r
   const played = `${row.played.day}, ${row.played.span}`;
   // Review opens the Sitting in the sheet beside the ledger, and stays lit while it is shown. Clicking it again closes the sheet.
   const hands = <button type="button" className={`ledger-history sittings-hands-button${opened ? ' is-on' : ''}`} aria-expanded={opened} aria-controls={opened ? 'sitting-sheet' : undefined} aria-label={`Review ${name}, ${row.sitting}, ${blinds} blinds`}
-    onClick={() => onHands(opened ? undefined : { tableSessionId: row.tableSessionId, number: row.number })}><Icon name="chart" size={15} /><span>Review</span></button>;
+    onClick={() => onHands(opened ? undefined : { tableId: row.tableId, number: row.number })}><Icon name="chart" size={15} /><span>Review</span></button>;
   // Under the hand filters: "3 / 14", the total quieter; a Sitting with no matching Hand is dimmed, not hidden.
   const [matching, of] = row.hands.split(' / ');
   return <tr className={`ledger-row is-${seated ? 'seated' : kind}${opened ? ' is-picked' : ''}${row.noMatch ? ' is-no-match' : ''}`}>
@@ -237,7 +237,7 @@ function feltCentre(smallBlind: number, bigBlind: number, stack: number) {
   return whole ? <><strong className="numeric">{chips(smallBlind)} / {chips(bigBlind)}</strong><span>{chips(stack)} chips each</span></> : undefined;
 }
 
-function PracticeComposer({ id, command, ready, launch }: { id: string; command: Command; ready: boolean; launch: (request: CreateTableSessionRequest) => void }) {
+function PracticeComposer({ id, command, ready, launch }: { id: string; command: Command; ready: boolean; launch: (request: CreateTableRequest) => void }) {
   const [seatCount, setSeatCount] = useState(6), [depth, setDepth] = useState(100);
   const [smallBlind, setSmallBlind] = useState(10), [bigBlind, setBigBlind] = useState(20), [ante, setAnte] = useState(0);
   const [minimumBB, setMinimumBB] = useState(20), [maximumBB, setMaximumBB] = useState(200);
@@ -271,7 +271,7 @@ function PracticeComposer({ id, command, ready, launch }: { id: string; command:
 }
 
 /** Online creation: the Table Format and stakes up front, as at a Practice Table, and everything else under progressive disclosure. */
-function OnlineComposer({ id, command, ready, displayName, launch }: { id: string; command: Command; ready: boolean; displayName?: string; launch: (request: CreateTableSessionRequest) => void }) {
+function OnlineComposer({ id, command, ready, displayName, launch }: { id: string; command: Command; ready: boolean; displayName?: string; launch: (request: CreateTableRequest) => void }) {
   const [setup, setSetup] = useState(defaultOnlineSetup);
   const problem = onlineSetupProblem(setup);
   // The password's own problem shows under it; the form's summary notice covers everything else.

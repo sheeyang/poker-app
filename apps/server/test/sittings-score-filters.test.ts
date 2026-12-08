@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTableSession, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTable, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
@@ -39,7 +39,7 @@ async function fixture() {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   const evaluations: Evaluation[] = [];
   let holding = false, failing = 0;
-  let controller!: TableSessionControllerCommands;
+  let controller!: TableControllerCommands;
   const answer = (evaluation: Evaluation) => { evaluation.answered = true; evaluation.result.resolve(settle(evaluation.view)); };
   const server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, databaseUrl: databaseUrl!, schema, automaticBots: false, jobRunnerOptions: { concurrency: 16, maximumQueued: 16 },
     onControllerCommandsReady: commands => { controller = commands; },
@@ -60,16 +60,16 @@ async function fixture() {
   }
   /** A heads-up Practice Table of the User's, the User on the button (BTN/SB) and the Bot in the big blind. */
   async function practice(cookie: string) {
-    const created = await (await post('/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
-    const t = { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    const created = await (await post('/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
+    const t = { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
     await command(t, 'seat-participant', { participantId: t.player, seat: 1 });
     await command(t, 'seat-participant', { participantId: t.bot, seat: 4 });
     return t;
   }
   type Table = Awaited<ReturnType<typeof practice>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await get('/table-sessions/' + t.id, t.cookie)).json();
+  const read = async (t: Table): Promise<ObservableTable> => (await get('/tables/' + t.id, t.cookie)).json();
   async function command(t: Table, kind: string, contents: object = {}) {
-    const response = await post('/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
+    const response = await post('/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
     expect(response.status).toBe(200);
   }
   const playerAct = (t: Table, action: ConcreteAction) => command(t, 'act', { participantId: t.player, action });
@@ -98,8 +98,8 @@ async function fixture() {
     return response.json();
   }
   /** One Sitting's Hands, as its sheet reads them under `filter`. */
-  async function sittingHands(cookie: string, tableSessionId: string, number: number, filter: HistoryFilter = {}): Promise<SittingHands> {
-    const response = await get(`/table-sessions/${tableSessionId}/sittings/${number}/hands?` + new URLSearchParams(historyFilterParams(filter)), cookie);
+  async function sittingHands(cookie: string, tableId: string, number: number, filter: HistoryFilter = {}): Promise<SittingHands> {
+    const response = await get(`/tables/${tableId}/sittings/${number}/hands?` + new URLSearchParams(historyFilterParams(filter)), cookie);
     expect(response.status).toBe(200);
     return response.json();
   }
@@ -149,7 +149,7 @@ async function threeSittings() {
   return { cookie, first, second };
 }
 /** Each listed Sitting's matching and total Hands, by its table and number. */
-const counts = (sittings: Sittings) => Object.fromEntries(sittings.sittings.map(sitting => [sitting.tableSessionId + ':' + sitting.number, [sitting.matchingHandCount, sitting.handCount]]));
+const counts = (sittings: Sittings) => Object.fromEntries(sittings.sittings.map(sitting => [sitting.tableId + ':' + sitting.number, [sitting.matchingHandCount, sitting.handCount]]));
 /** Each listed Hand's number, with which of its decisions matched. */
 const matched = (hands: SittingHands) => hands.hands.map(hand => [hand.handNumber, hand.decisions.map(decision => decision.matches)]);
 const status = (analysis: SittingsScoreAnalysis | undefined) => analysis?.status;
@@ -159,9 +159,9 @@ async function ledgerAnalysed(cookie: string, filter: HistoryFilter): Promise<Si
   return f.sittings(cookie, filter);
 }
 /** A Sitting's Hands once their score analysis has finished. */
-async function handsAnalysed(cookie: string, tableSessionId: string, number: number, filter: HistoryFilter): Promise<SittingHands> {
-  await expect.poll(async () => status((await f.sittingHands(cookie, tableSessionId, number, filter)).scoreAnalysis)).toBe('complete');
-  return f.sittingHands(cookie, tableSessionId, number, filter);
+async function handsAnalysed(cookie: string, tableId: string, number: number, filter: HistoryFilter): Promise<SittingHands> {
+  await expect.poll(async () => status((await f.sittingHands(cookie, tableId, number, filter)).scoreAnalysis)).toBe('complete');
+  return f.sittingHands(cookie, tableId, number, filter);
 }
 
 test('with every analysis complete, a score range narrows the ledger of Sittings and a Sitting’s Hands, alongside the other filters', async () => {
@@ -286,7 +286,7 @@ test('the analysis a score range waits on travels on the user channel: its count
 test('Find hands waits for the analysis too: Analyzing while pending under the other filters, then narrowed by the range', async () => {
   const { cookie, first, second } = await threeSittings();
   const filter: HistoryFilter = { street: ['preflop'], decisionScore: { min: 0.5 } };
-  const handsOf = (found: FoundHands) => found.groups.map(group => [group.sitting.tableSessionId + ':' + group.sitting.number, group.hands.map(hand => hand.handNumber)]);
+  const handsOf = (found: FoundHands) => found.groups.map(group => [group.sitting.tableId + ':' + group.sitting.number, group.hands.map(hand => hand.handNumber)]);
   f.hold();
   try {
     const pending = await f.foundHands(cookie, filter);

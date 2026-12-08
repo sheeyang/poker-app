@@ -1,6 +1,6 @@
-import { presentingPhase, readPhaseInputs, type ConcreteAction, type ObservableTableOptions, type ObservableCashGameState, type ObservableGameConfiguration, type ObservablePresentationEvent, type ObservableTableSession, type ObservableTableUpdate, type ParticipantBinding, type PresentedPhase, type StrategyDescriptor, type TableOptions, type TableSchedule, type TrainerConfiguration } from '@poker/contracts';
-import { CashGame, type CashGameEvent, type TableSessionRecord } from '@poker/engine';
-import { findBinding, playerBindings, isPlayer, type PersistedTableSession } from './aggregate.js';
+import { presentingPhase, readPhaseInputs, type ConcreteAction, type ObservableTableOptions, type ObservableCashGameState, type ObservableGameConfiguration, type ObservablePresentationEvent, type ObservableTable, type ObservableTableUpdate, type ParticipantBinding, type PresentedPhase, type StrategyDescriptor, type TableOptions, type TableSchedule, type TrainerConfiguration } from '@poker/contracts';
+import { CashGame, type CashGameEvent, type TableRecord } from '@poker/engine';
+import { findBinding, playerBindings, isPlayer, type PersistedTable } from './aggregate.js';
 import { handInProgress } from './after-hand.js';
 import { ownerSuccession } from './ownership.js';
 function projectAction(action: ConcreteAction): ConcreteAction {
@@ -39,7 +39,7 @@ export function projectConfiguration(c: ObservableGameConfiguration): Observable
  * The Observable Game Configuration as it stands now, read from the record without replaying it: of its fields, only
  * the seat-change permission changes after creation, and only by its own command.
  */
-export function recordedConfiguration(record: TableSessionRecord): ObservableGameConfiguration {
+export function recordedConfiguration(record: TableRecord): ObservableGameConfiguration {
   const { seed: _seed, ...configuration } = record.configuration;
   const seatChanges = record.commands.findLast(command => command.type === 'set-seat-changes');
   return { ...configuration, ...(seatChanges?.type === 'set-seat-changes' ? { allowSeatChanges: seatChanges.allowSeatChanges } : {}) };
@@ -49,7 +49,7 @@ export function projectOptions(options: TableOptions): TableOptions {
   return { actionTimeLimitSeconds: options.actionTimeLimitSeconds, allowLiveAnalysis: options.allowLiveAnalysis };
 }
 /** The options Participants see: whether the table has a Table Password, and never its hash. */
-export function projectTableOptions(aggregate: PersistedTableSession): ObservableTableOptions {
+export function projectTableOptions(aggregate: PersistedTable): ObservableTableOptions {
   return { ...projectOptions(aggregate.options), ...(aggregate.tablePasswordHash ? { hasTablePassword: true as const } : {}) };
 }
 /** A phase's kind and what it presents, its Phase Inputs read field by field. */
@@ -73,7 +73,7 @@ function projectSchedule(schedule: TableSchedule): TableSchedule {
  * `serverTime` is the injected clock's time at projection; `connected` lists the players with a live
  * connection to the table at that time, which an Online Table's view shows.
  */
-export function projectTableSession(aggregate: PersistedTableSession, participantId: string, trainerConfiguration: TrainerConfiguration, game: CashGame | undefined, serverTime: number, adminMode = false, connected: readonly string[] = []): ObservableTableSession {
+export function projectTable(aggregate: PersistedTable, participantId: string, trainerConfiguration: TrainerConfiguration, game: CashGame | undefined, serverTime: number, adminMode = false, connected: readonly string[] = []): ObservableTable {
   const viewer = findBinding(aggregate, participantId);
   if (!isPlayer(viewer)) throw new Error('Table views are projected only for a player.');
   if (!game) {
@@ -90,8 +90,8 @@ export function projectTableSession(aggregate: PersistedTableSession, participan
   const succession = aggregate.mode === 'online' && viewer.userId === aggregate.ownerUserId
     ? ownerSuccession(aggregate, view.state.participants.some(p => p.participantId === participantId && p.seat !== null) && handInProgress(view.state.status, aggregate.schedule, serverTime)) : undefined;
   return {
-    tableSessionId: aggregate.tableSessionId, mode: aggregate.mode, options: projectTableOptions(aggregate), viewerParticipantId: participantId, ownerParticipantId: playerBindings(aggregate).find(binding => binding.userId === aggregate.ownerUserId)!.participantId,
-    pokerRevision: aggregate.pokerRevision, sessionRevision: aggregate.sessionRevision,
+    tableId: aggregate.tableId, mode: aggregate.mode, options: projectTableOptions(aggregate), viewerParticipantId: participantId, ownerParticipantId: playerBindings(aggregate).find(binding => binding.userId === aggregate.ownerUserId)!.participantId,
+    pokerRevision: aggregate.pokerRevision, tableRevision: aggregate.tableRevision,
     bindings: projectBindings(aggregate.bindings),
     trainerConfiguration: { referenceStrategy: projectStrategy(trainerConfiguration.referenceStrategy), liveAnalysis: trainerConfiguration.liveAnalysis },
     schedule: projectSchedule(aggregate.schedule), serverTime,
@@ -110,7 +110,7 @@ export function projectTableSession(aggregate: PersistedTableSession, participan
     },
   };
 }
-export function projectTableUpdate(aggregate: PersistedTableSession, participantId: string, trainerConfiguration: TrainerConfiguration, game: CashGame, serverTime: number, events: readonly CashGameEvent[] = [], adminMode = false, connected: readonly string[] = []): ObservableTableUpdate {
+export function projectTableUpdate(aggregate: PersistedTable, participantId: string, trainerConfiguration: TrainerConfiguration, game: CashGame, serverTime: number, events: readonly CashGameEvent[] = [], adminMode = false, connected: readonly string[] = []): ObservableTableUpdate {
   // biome-ignore lint/suspicious/useIterableCallbackReturn: exhaustive switch over the event union; the compiler rejects a missing case.
   const presentationEvents = game.forParticipant(participantId).projectEvents(events).map((event): ObservablePresentationEvent => {
     switch (event.type) {
@@ -133,5 +133,5 @@ export function projectTableUpdate(aggregate: PersistedTableSession, participant
       case 'hand-completed': return { type: event.type, handId: event.handId };
     }
   });
-  return { type: 'table-update', ...projectTableSession(aggregate, participantId, trainerConfiguration, game, serverTime, adminMode, connected), presentationEvents };
+  return { type: 'table-update', ...projectTable(aggregate, participantId, trainerConfiguration, game, serverTime, adminMode, connected), presentationEvents };
 }

@@ -1,4 +1,4 @@
-import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, Street, TableSessionId } from './index.js';
+import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, Street, TableId } from './index.js';
 
 /**
  * The History filter (ADR-0041, ADR-0042): the declared set of the User's own decisions, Hands and Sittings a request
@@ -30,8 +30,8 @@ export interface HistoryFilter {
   readonly pot?: NumberRange;
   readonly decisionScore?: NumberRange;
   readonly actionRankScore?: NumberRange;
-  /** Sitting filter (ADR-0042), the Table dimension: the Table Sessions a Sitting must be at. */
-  readonly tables?: readonly TableSessionId[];
+  /** Sitting filter (ADR-0042), the Table dimension: the tables a Sitting must be at. */
+  readonly tables?: readonly TableId[];
   /**
    * Sitting filter, Played: a Sitting is admitted when any part of it, from its first Hand's completion to its last,
    * falls inside this range of server milliseconds (edges included). The browser turns the User's own calendar days into it.
@@ -64,7 +64,7 @@ const rangeDimensions = [
   { field: 'decisionScore', min: 'decisionScoreMin', max: 'decisionScoreMax', integer: false },
   { field: 'actionRankScore', min: 'actionRankScoreMin', max: 'actionRankScoreMax', integer: false },
 ] as const;
-/** Table Session IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
+/** table IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
 const tableIdPattern = /^[^,\s]{1,100}$/;
 /** Every address and query parameter a filter uses, in encoding order. */
 export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), 'tables', 'result', ...rangeDimensions.flatMap(d => [d.min, d.max])];
@@ -127,7 +127,7 @@ export const hasScoreFilter = (filter: HistoryFilter): boolean => scoreFields.so
  * filters use; opening it is `step=decision-N` of its Hand's Replay (`decisionStep`).
  */
 export interface HistoryDecision extends DecisionFacts {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly seatCount: number;
   readonly stakes: Stakes;
   readonly handId: HandId;
