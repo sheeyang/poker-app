@@ -32,11 +32,11 @@ export function CommandFeedback({ command }: { command: Command }) {
 
 /**
  * `actionOpen`: the viewer's Action Window is open now, on the estimated server clock, and its Action Deadline
- * has not been reached. `countdown`: whole seconds left before the acting Participant's Action Deadline, if any.
+ * has not been reached. The time left to act is on the acting seat, not here.
  * `dealOpen`: the last Hand has ended (the Settle after its payout) and its After-Hand Requests are applied, so Deal (and Rebuy & deal) is available.
  * `nextHand`: between Hands at an Online Table, the Next-Hand Countdown or why there is none.
  */
-export function ActionTray({ table, actionOpen, countdown, dealOpen, nextHand, command, openSettings, review, online }: { table: ObservableTableSession; actionOpen: boolean; countdown?: number; dealOpen: boolean; nextHand?: NextHandStatus; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
+export function ActionTray({ table, actionOpen, dealOpen, nextHand, command, openSettings, review, online }: { table: ObservableTableSession; actionOpen: boolean; dealOpen: boolean; nextHand?: NextHandStatus; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
   const state = table.view.state;
   const viewerId = table.viewerParticipantId;
   const participant = state.participants.find(p => p.participantId === viewerId);
@@ -56,9 +56,6 @@ export function ActionTray({ table, actionOpen, countdown, dealOpen, nextHand, c
     {/* Taking a Seat at an Online Table never waits for the Hand: the newcomer is dealt in from the next one. */}
     <span className="waiting-dots" aria-hidden="true"><i /><i /><i /></span></div>;
   return <div className="action-tray">
-    {countdown !== undefined && <p className={`action-deadline${countdown <= 5 ? ' deadline-near' : ''}`} role="timer">{countdown > 0
-      ? <><strong>{countdown}s</strong> to act</>
-      : <><strong>Time’s up.</strong> {state.legalActions.some(a => a.type === 'check') ? 'Checking' : 'Folding'} for you…</>}</p>}
     <div className="action-context"><span>Stack {chips(participant?.stack ?? 0)} chips</span></div>
     <div className="quick-actions">{state.legalActions.filter(a => !('minimum' in a)).map(a => <button className={`action-button action-${a.type}`} key={a.type} disabled={busy} onClick={() => submit({ type: a.type } as ConcreteAction)}><span>{actionLabel({ type: a.type } as ConcreteAction)}</span>{a.type === 'call' && <strong>{chips(state.amountToCall ?? 0)}</strong>}</button>)}</div>
     {sized && <Sizing key={`${state.decisionId}-${sized.type}`} action={sized} table={table} disabled={busy} submit={submit} />}

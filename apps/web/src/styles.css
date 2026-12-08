@@ -179,16 +179,12 @@ body:has(.table-active) { overflow: hidden; }
 .wager-3 { right: -55px; top: 15px; }
 .wager-4, .wager-5 { right: auto; left: -65px; top: 11px; }
 .action-tray { display: grid; grid-template-columns: minmax(170px,.8fr) minmax(250px,1.2fr); gap: 14px 24px; padding: 18px 24px; border-radius: 12px; background: #1e2c24; border: 1px solid #3e4d3d; max-width: 980px; margin: 18px auto 0; }
-/* The tray resizes freely with the situation (sizing, waiting, next hand, countdown). This slot is the tallest it gets,
+/* The tray resizes freely with the situation (sizing, waiting, next hand). This slot is the tallest it gets,
    so whatever sits around it, the table above and the activity below, never moves. Values are the measured maximum
-   of each layout plus the tray's margin; the timed variant adds the Action Deadline row. */
+   of each layout plus the tray's margin. */
 .play-controls { --tray-slot: 138px; min-height: var(--tray-slot); }
-.play-controls[data-timed] { --tray-slot: 176px; }
 .action-context { grid-column: 1/-1; display: none; justify-content: flex-end; }
 .action-context > span { font-size: .8rem; color: #bdcabc; }
-.action-deadline { grid-column: 1/-1; margin: 0; display: flex; gap: 6px; align-items: baseline; font-size: .85rem; color: #edd7a9; }
-.action-deadline strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
-.action-deadline.deadline-near { color: #f0c8af; }
 .quick-actions { display: flex; gap: 8px; align-items: stretch; padding-bottom: 22px; }
 .action-tray:not(:has(.sizing)) .quick-actions { grid-column: 1/-1; padding-bottom: 0; }
 .action-button { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 70px; min-height: 55px; border-radius: 8px; padding: 10px 16px; }
@@ -401,7 +397,7 @@ meter::-moz-meter-bar { background: var(--probability-color); }
 .table-error h2, .table-error p { margin-bottom: 16px; }
 @media (min-width: 1500px) { .play-area { padding-inline: 52px; } .play-workspace.with-analysis { grid-template-columns: minmax(0, 1fr) minmax(480px, 40%); } .analysis-panel { --analysis-padding: 28px; } }
 @media (max-width: 1200px) { .play-area { padding-inline: 24px; } .table-title { flex-direction: column; gap: 6px; } .play-workspace.with-analysis { grid-template-columns: minmax(0, 1fr) minmax(420px, 42%); } .analysis-panel { --analysis-padding: 20px; } .with-analysis .table-seat { width: 120px; } .with-analysis .seat-body { padding: 8px; gap: 7px; } .with-analysis .avatar { width: 26px; height: 26px; } .with-analysis .action-tray { gap: 14px; padding-inline: 16px; } .with-analysis .sizing { grid-template-columns: minmax(120px,1fr) 85px; gap: 0 10px; } .with-analysis .sizing-tools { grid-template-columns: 1fr; gap: 6px; } .with-analysis .amount-field { grid-row: 1; } .with-analysis .presets button { padding-inline: 5px; } .with-analysis .quick-actions { padding-bottom: 22px; } .with-analysis .playing-card, .with-analysis .card-slot { width: 44px; height: 64px; } .with-analysis .card-small { width: 27px; height: 38px; } .with-analysis .viewer-seat .hole-cards .playing-card { width: 45px; height: 64px; } }
-@media (min-width: 1001px) and (max-width: 1200px) { .with-analysis .play-controls { --tray-slot: 170px; } .with-analysis .play-controls[data-timed] { --tray-slot: 206px; } }
+@media (min-width: 1001px) and (max-width: 1200px) { .with-analysis .play-controls { --tray-slot: 170px; } }
 @media (max-width: 1000px) { .play-workspace.with-analysis { grid-template-columns: 1fr; } .analysis-panel { border-left: 0; border-top: 1px solid var(--line); --analysis-padding: max(24px, calc((100vw - 650px)/2)); padding: 0 var(--analysis-padding) 28px; } .app-header { padding-inline: 24px; gap: 32px; } .table-stage { max-width: 850px; } .with-analysis .table-seat { width: 146px; } .with-analysis .avatar { width: 33px; height: 33px; } .with-analysis .seat-body { padding: 11px; gap: 10px; } .with-analysis .sizing { grid-template-columns: minmax(130px,1fr) 110px; } .with-analysis .sizing-tools { grid-template-columns: 1fr 88px; } .with-analysis .amount-field { grid-row: auto; } .with-analysis .playing-card, .with-analysis .card-slot { width: 55px; height: 78px; } .with-analysis .card-small { width: 29px; height: 41px; } .table-title { flex-direction: row; align-items: baseline; gap: 14px; } }
 @media (max-width: 1000px) {
   .table-active .with-analysis:has(.analysis-panel) > .play-area { visibility: hidden; }
@@ -625,7 +621,6 @@ meter::-moz-meter-bar { background: var(--probability-color); }
   .play-controls { position: sticky; bottom: 0; z-index: 8; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: var(--ground); }
   /* Sticky bar: the slot is the tray's maximum plus the bar's own padding. */
   .play-controls { --tray-slot: 224px; min-height: calc(var(--tray-slot) + 8px + max(8px, env(safe-area-inset-bottom))); }
-  .play-controls[data-timed] { --tray-slot: 256px; }
   .with-analysis .play-controls { position: static; }
   .action-tray, .with-analysis .action-tray { margin-top: 0; padding: 12px; gap: 10px; }
   .action-context { gap: 6px; }
@@ -671,7 +666,6 @@ meter::-moz-meter-bar { background: var(--probability-color); }
   .table-active .play-area { padding-block: 10px; }
   .table-active .table-toolbar { margin-bottom: 6px; }
   .play-controls { --tray-slot: 178px; }
-  .play-controls[data-timed] { --tray-slot: 206px; }
   .table-active .action-tray:has(.sizing) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 6px 10px; }
   .table-active .action-tray > .sizing { display: contents; }
   .table-active .quick-actions { grid-column: 1; grid-row: 2; }
