@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ConcreteAction, type DecisionAnalysis, type ObservableCashGameState, type ReplayStep, type ReplayTransition, type Street, type TableHandReplay, type TableReplayStep } from '@poker/contracts';
-import { actedLabel, concealedHand, openStep, replayAnalysisTarget, replayControls, replayResult, stepFelt, stepKey, stepLabel } from '../src/replay.js';
+import { actedLabel, analyzedStep, concealedHand, openStep, replayAnalysisTarget, replayControls, replayResult, stepFelt, stepKey, stepLabel } from '../src/replay.js';
 
 // One Hand as the server replays it for "you": you call, Rex checks; on the flop Rex checks and you check; on the turn Rex bets and you fold.
 function state(street: Street, actorId: string | null, decision: number | null, change: Partial<ObservableCashGameState> = {}): ObservableCashGameState {
@@ -60,6 +60,15 @@ describe('the Hand whose list row is concealed while it is replayed', () => {
     expect(steps.slice(0, -1).map(step => replayResult(replay, step))).toEqual(Array(8).fill(undefined));
     expect(replayResult(replay, steps.at(-1)!)).toBe('Rex won 80');
     expect(replayResult({ ...replay, viewerParticipantId: 'rex' }, steps.at(-1)!)).toBe('You won 80');
+  });
+});
+
+describe('the decision the analysis shows', () => {
+  it('is the viewer’s latest one reached, kept while others act and at the result, never one still to come', () => {
+    expect(steps.map((_, index) => analyzedStep(replay, index))).toEqual([0, 0, 0, 0, 4, 4, 4, 7, 7]);
+  });
+  it('is none in a Watched Hand', () => {
+    expect(steps.map((_, index) => analyzedStep(watched, index))).toEqual(steps.map(() => undefined));
   });
 });
 

@@ -29,23 +29,27 @@ export type Attempt = TableAttempt | { readonly kind: 'create'; readonly body: C
 interface SessionState {
   pending: Attempt | null;
   analysisOpen: boolean;
+  /** Table History lists its Hands beside the table rather than below it. */
+  handsBeside: boolean;
   setup: { requestId: string; tableId?: string; paused?: string; afterHandId?: string | null } | null;
   setSetup: (setup: SessionState['setup']) => void;
   setPending: (pending: Attempt | null) => void;
   toggleAnalysis: () => void;
+  toggleHandsBeside: () => void;
 }
 
 export const useSession = create<SessionState>()(persist(set => ({
-  pending: null, analysisOpen: true, setup: null,
+  pending: null, analysisOpen: true, handsBeside: false, setup: null,
   setSetup: setup => set({ setup }),
   setPending: pending => set({ pending }),
   toggleAnalysis: () => set(state => ({ analysisOpen: !state.analysisOpen })),
+  toggleHandsBeside: () => set(state => ({ handsBeside: !state.handsBeside })),
 }), {
   name: 'poker-trainer-v1',
   // Browser storage keeps only device preferences; what belongs to the User, such as when each table was last opened, is on the server (ADR-0037). A request, and anything a User typed into one, lives in memory for the life of the page.
   // Version 4 dropped the card-animation switch: table motion has no preference (ADR-0038).
   version: 4,
-  partialize: ({ analysisOpen }) => ({ analysisOpen }),
+  partialize: ({ analysisOpen, handsBeside }) => ({ analysisOpen, handsBeside }),
   migrate: stored => {
     const { analysisOpen } = (stored ?? {}) as Partial<Pick<SessionState, 'analysisOpen'>>;
     return { analysisOpen: analysisOpen ?? true } as SessionState;

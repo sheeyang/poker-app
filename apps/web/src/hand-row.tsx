@@ -5,7 +5,6 @@ import type { Card as CardCode } from '@poker/contracts';
 import { Card } from './cards.js';
 import type { HistoryContext } from './table-address.js';
 import type { HandRow as ReviewHand } from './sitting-sheet.js';
-import type { HandRow as TableHand } from './table-history.js';
 
 /**
  * A link into a table's Table History, at one Hand's replay when given, and at one of its Replay Steps. `context` carries
@@ -61,33 +60,12 @@ export function ReviewHead() {
   return <span className="sheet-review-head"><span>Your decisions</span><span>Pot faced</span><span>Score</span></span>;
 }
 
-/**
- * The viewer's cards ("Watched" in a Watched Hand), a hairline, then the board; a board held back until the replay's
- * result step says so. With `seen`, the board cards after the first `seen` were still to come and are dimmed.
- */
-function HandCards({ holeCards, board, seen }: { holeCards: readonly CardCode[] | undefined; board: readonly CardCode[] | undefined; seen?: number | undefined }) {
+/** The viewer's cards, a hairline, then the board. With `seen`, the board cards after the first `seen` were still to come and are dimmed. */
+function HandCards({ holeCards, board, seen }: { holeCards: readonly CardCode[]; board: readonly CardCode[]; seen: number | undefined }) {
   return <span className="sheet-cards">
-    {holeCards ? <span className="sheet-hole" role="group" aria-label="Your cards">{holeCards.map(card => <Card key={card} card={card} small />)}</span> : <span className="sheet-watched">Watched</span>}
-    {!board ? <span className="sheet-no-board">Board at the result step</span>
-      : board.length
-        ? <span className="sheet-board" role="group" aria-label="Final board">{board.map((card, index) => <span key={card} className={`sheet-board-card${seen !== undefined && index >= seen ? ' is-to-come' : ''}`}><Card card={card} small /></span>)}</span>
-        : <span className="sheet-no-board">No flop</span>}
+    <span className="sheet-hole" role="group" aria-label="Your cards">{holeCards.map(card => <Card key={card} card={card} small />)}</span>
+    {board.length
+      ? <span className="sheet-board" role="group" aria-label="Final board">{board.map((card, index) => <span key={card} className={`sheet-board-card${seen !== undefined && index >= seen ? ' is-to-come' : ''}`}><Card card={card} small /></span>)}</span>
+      : <span className="sheet-no-board">No flop</span>}
   </span>;
-}
-
-/**
- * One Hand of Table History, which tells what happened at the table: its number, when it completed and the viewer's
- * Position; their cards beside the board; who won (`wonBy`); their result. Its number opens the Hand's replay in place,
- * under the row (`open`), and closes it again. A Watched Hand is marked and muted by colour.
- */
-export function TableHandRow({ row, links, wonBy, open }: { row: TableHand; links: RowLinks; wonBy: ReactNode; open: boolean }) {
-  return <tr className={`sheet-hand${row.dealtIn ? '' : ' is-watched'}${open ? ' is-open' : ''}`} aria-current={open ? 'true' : undefined}>
-    <th scope="row"><span className="sheet-hand-id">
-      <HistoryLink {...links} className="sheet-hand-open" handId={open ? undefined : row.handId} label={open ? `${row.label}, close its replay` : undefined}>{row.label}</HistoryLink>
-      <span className="numeric">{row.time}{row.position ? ` · ${row.position}` : ''}</span>
-    </span></th>
-    <td><HandCards holeCards={row.holeCards} board={row.board} /></td>
-    <td className="sheet-won-by">{wonBy}</td>
-    <td className="numeric sheet-result">{row.result ?? <span className="muted">—</span>}</td>
-  </tr>;
 }

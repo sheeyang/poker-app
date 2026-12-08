@@ -27,13 +27,22 @@ export function openStep(replay: TableHandReplay, key: string | undefined): numb
 }
 
 /**
- * The Hand whose list row hides its board and result while it is replayed (Story 21): `handId`, the Hand open on the
- * screen, until the replay has loaded and stands at its result step; nothing when no Hand is open. Until the replay is
+ * The Hand whose list row holds back who won and the viewer's result while it is replayed (Story 21): `handId`, the Hand on
+ * the table, until the replay has loaded and stands at its result step; nothing when no Hand is open. Until the replay is
  * known the row stays hidden, so the list never gives the Hand away while the felt is still at the deal.
  */
 export function concealedHand(handId: string | undefined, replay: TableHandReplay | undefined, step: string | undefined): string | undefined {
   if (!handId) return undefined;
   return replay && replay.steps[openStep(replay, step)]?.kind === 'result' ? undefined : handId;
+}
+
+/**
+ * The step whose decision the analysis shows while the replay stands at `index`: the viewer's latest decision reached so
+ * far, kept while others act as the panel in play keeps it, and never one still to come. Undefined before their first.
+ */
+export function analyzedStep(replay: TableHandReplay, index: number): number | undefined {
+  const at = replay.steps.findLastIndex((step, i) => i <= index && step.viewerDecisionId !== undefined);
+  return at < 0 ? undefined : at;
 }
 
 /** Who won what at the result step ("You won 70 · Rex won 70"); nothing at any other step, which does not carry it. */

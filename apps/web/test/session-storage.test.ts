@@ -19,12 +19,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('browser storage keeps only device preferences', () => {
-  it('writes the analysis panel preference and nothing else', async () => {
+  it('writes the analysis panel and Table History layout preferences and nothing else', async () => {
     const session = await loadSession();
     session.getState().setPending({ kind: 'create', body: { requestId: 'r1', mode: 'online' } as never });
     session.getState().setSetup({ requestId: 'r1', tableId: 't' });
     session.getState().toggleAnalysis();
-    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false });
+    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false, handsBeside: false });
+  });
+
+  it('lists Table History’s Hands below the table until the viewer moves them, and remembers where they were moved', async () => {
+    store.set(KEY, JSON.stringify({ version: 4, state: { analysisOpen: true } }));
+    const session = await loadSession();
+    expect(session.getState().handsBeside).toBe(false);
+    session.getState().toggleHandsBeside();
+    expect((await loadSession()).getState().handsBeside).toBe(true);
   });
 
   it('holds the pending request and practice setup in memory for the life of the page', async () => {
@@ -44,7 +52,7 @@ describe('browser storage keeps only device preferences', () => {
     expect(session.getState()).toMatchObject({ pending: null, setup: null, analysisOpen: false });
     // The table on screen comes from the address: nothing is selected in storage or in memory.
     expect(session.getState()).not.toHaveProperty('selectedId');
-    expect(Object.keys(JSON.parse(store.get(KEY)!).state)).toEqual(['analysisOpen']);
+    expect(Object.keys(JSON.parse(store.get(KEY)!).state)).toEqual(['analysisOpen', 'handsBeside']);
   });
 });
 
@@ -62,7 +70,7 @@ describe('last-opened times', () => {
     const session = await loadSession();
     expect(session.getState()).toMatchObject({ analysisOpen: false });
     expect(session.getState()).not.toHaveProperty('opened');
-    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false });
+    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false, handsBeside: false });
   });
 });
 
@@ -72,6 +80,6 @@ describe('table motion has no preference', () => {
     const session = await loadSession();
     expect(session.getState()).not.toHaveProperty('animations');
     expect(session.getState()).not.toHaveProperty('setAnimations');
-    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false });
+    expect(JSON.parse(store.get(KEY)!).state).toEqual({ analysisOpen: false, handsBeside: false });
   });
 });
