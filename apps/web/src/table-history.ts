@@ -1,14 +1,14 @@
-import type { Card, ObservableTable, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome, TableHistorySitting } from '@poker/contracts';
+import type { Card, ObservableTable, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome, TableHistorySession } from '@poker/contracts';
 import { actionWindowOpen, deadlineCountdown } from './presentation.js';
 import { chips } from './table-model.js';
 import { tablePath } from './table-address.js';
-import { bigBlindsLabel, clockTime, playedLabel, resultLabel as netLabel, type PlayedLabel } from './sittings-ledger.js';
+import { bigBlindsLabel, clockTime, playedLabel, resultLabel as netLabel, type PlayedLabel } from './sessions-ledger.js';
 import type { Followed } from './request-progress.js';
 
 /**
  * One completed Hand as a line of Table History's list, which tells what happened at the table: its number, time and the
  * viewer's Position; their cards beside the board; who won; and their own result.
- * The viewer's decisions are not listed here: reviewing them is a Sitting's (its sheet and Find hands). Pure: the server
+ * The viewer's decisions are not listed here: reviewing them is a Session's (its sheet and Find hands). Pure: the server
  * alone decides what each viewer may see.
  */
 export interface HandRow {
@@ -30,8 +30,8 @@ export interface HandRow {
   readonly completedAt: number;
   /** The viewer was dealt in; otherwise it is a Watched Hand. */
   readonly dealtIn: boolean;
-  /** The viewer's Sitting the Hand belongs to; absent in a Watched Hand. */
-  readonly sitting?: number;
+  /** The viewer's Session the Hand belongs to; absent in a Watched Hand. */
+  readonly session?: number;
   /**
    * The Hand is on the table and its replay has not reached the result step: the list then holds back who won and the
    * viewer's result (Story 21), but not the board, which every Hand shows.
@@ -68,7 +68,7 @@ export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId
     return {
       key: hand.handId, handId: hand.handId, handNumber: hand.handNumber, label: `Hand ${hand.handNumber}`, completedAt: hand.completedAt, time: clockTime(new Date(hand.completedAt)),
       dealtIn: hand.viewerDealtIn, board: hand.board, concealed: hidden,
-      ...(hand.position ? { position: hand.position } : {}), ...(holeCards ? { holeCards } : {}), ...(hand.sitting ? { sitting: hand.sitting } : {}),
+      ...(hand.position ? { position: hand.position } : {}), ...(holeCards ? { holeCards } : {}), ...(hand.session ? { session: hand.session } : {}),
       winners: hidden ? [] : [...won].map(([participantId, amount]) => `${name(participantId)} won ${bigBlindsLabel(amount, bigBlind)}`),
       ...(hidden || hand.viewerNet === undefined ? {} : { result: netLabel(hand.viewerNet, bigBlind) }),
     };
@@ -99,31 +99,31 @@ export function scopedRows(rows: readonly HandRow[], scope: HandScope, open: str
 }
 
 /**
- * A run of the ledger's Hands under one divider. A Sitting's group holds every Hand completed within its span, Watched
- * Hands included, though its count and result are the Sitting's own (`TableHistorySitting`), as the Sittings ledger
- * counts them. A Watched group holds a run of Watched Hands outside every Sitting, counted as listed.
+ * A run of the ledger's Hands under one divider. A Session's group holds every Hand completed within its span, Watched
+ * Hands included, though its count and result are the Session's own (`TableHistorySession`), as the Sessions ledger
+ * counts them. A Watched group holds a run of Watched Hands outside every Session, counted as listed.
  */
 export type HistoryGroup =
-  | { readonly kind: 'sitting'; readonly key: string; readonly number: number; readonly played: PlayedLabel; readonly hands: string; readonly result: string; readonly rows: readonly HandRow[] }
+  | { readonly kind: 'session'; readonly key: string; readonly number: number; readonly played: PlayedLabel; readonly hands: string; readonly result: string; readonly rows: readonly HandRow[] }
   | { readonly kind: 'watched'; readonly key: string; readonly played: PlayedLabel; readonly hands: string; readonly rows: readonly HandRow[] };
 
 const handCount = (count: number) => `${chips(count)} ${count === 1 ? 'hand' : 'hands'}`;
 /**
  * The ledger's rows (newest first) under their dividers: each run of consecutive rows that belong together. A Hand of the
- * viewer's belongs to its Sitting; a Watched Hand to the Sitting whose span it completed within, and otherwise to a Watched
+ * viewer's belongs to its Session; a Watched Hand to the Session whose span it completed within, and otherwise to a Watched
  * group with the Watched Hands around it. The days and times are by the browser's clock, as of `now`.
  */
-export function historyGroups(rows: readonly HandRow[], sittings: readonly TableHistorySitting[], bigBlind: number, now: number): HistoryGroup[] {
-  const groups: { readonly sitting: TableHistorySitting | undefined; readonly rows: HandRow[] }[] = [];
+export function historyGroups(rows: readonly HandRow[], sessions: readonly TableHistorySession[], bigBlind: number, now: number): HistoryGroup[] {
+  const groups: { readonly session: TableHistorySession | undefined; readonly rows: HandRow[] }[] = [];
   for (const row of rows) {
-    const sitting = row.sitting !== undefined ? sittings.find(each => each.number === row.sitting)
-      : sittings.find(each => each.startedAt <= row.completedAt && row.completedAt <= each.endedAt);
+    const session = row.session !== undefined ? sessions.find(each => each.number === row.session)
+      : sessions.find(each => each.startedAt <= row.completedAt && row.completedAt <= each.endedAt);
     const last = groups.at(-1);
-    if (last && last.sitting === sitting) last.rows.push(row);
-    else groups.push({ sitting, rows: [row] });
+    if (last && last.session === session) last.rows.push(row);
+    else groups.push({ session, rows: [row] });
   }
-  return groups.map(({ sitting, rows: grouped }): HistoryGroup => sitting
-    ? { kind: 'sitting', key: `sitting-${sitting.number}`, number: sitting.number, played: playedLabel(sitting.startedAt, sitting.endedAt, now), hands: handCount(sitting.handCount), result: netLabel(sitting.net, bigBlind), rows: grouped }
+  return groups.map(({ session, rows: grouped }): HistoryGroup => session
+    ? { kind: 'session', key: `session-${session.number}`, number: session.number, played: playedLabel(session.startedAt, session.endedAt, now), hands: handCount(session.handCount), result: netLabel(session.net, bigBlind), rows: grouped }
     : { kind: 'watched', key: `watched-${grouped[0]!.key}`, played: playedLabel(grouped.at(-1)!.completedAt, grouped[0]!.completedAt, now), hands: handCount(grouped.length), rows: grouped });
 }
 

@@ -6,14 +6,14 @@ import { followedTableSummary } from '../src/table-history.js';
 import { afterProgress, afterResponse, createRequestFollower } from '../src/request-progress.js';
 
 // A table's Score Summaries (a Hand's, the table's, Table History's) on the user channel: the same client rules as
-// the Sittings' requests, followed under the `summary` resource, with nothing read on a timer.
+// the Sessions' requests, followed under the `summary` resource, with nothing read on a timer.
 afterEach(() => { vi.useRealTimers(); });
 
 const identity = { ok: true as const, tableId: 'table-1', requestId: 'request-1', capturedPokerRevision: 1, decisionIds: [], decisionCount: 5, referenceStrategy: baselinePlayingStrategy, scope: 'table' as const };
 const pending = (succeeded: number, attemptId = 'attempt-1'): ScoreSummary => ({ ...identity, attemptId, status: 'pending', progress: { succeeded, total: 5 } });
 const failed = (succeeded: number): ScoreSummary => ({ ...identity, attemptId: 'attempt-1', status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
 const complete = (attemptId = 'attempt-1'): ScoreSummary => ({ ...identity, attemptId, status: 'complete', progress: { succeeded: 5, total: 5 }, averages: { decisionScore: 1, actionRankScore: 1 } });
-const progress = (succeeded: number, requestId = 'request-1', resource: 'summary' | 'sittings-summary' = 'summary'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
+const progress = (succeeded: number, requestId = 'request-1', resource: 'summary' | 'sessions-summary' = 'summary'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
 /** What the server publishes when a table summary completes or fails: an analysis update of the `summary` resource. */
 const notice = (status: 'complete' | 'error', requestId = 'request-1', resource: 'summary' | 'analysis' = 'summary') => ({ type: 'analysis-update' as const, tableId: 'table-1', resource, requestId, attemptId: 'attempt-1', status });
 
@@ -37,7 +37,7 @@ test('a pending table summary follows progress: its count rises, and a stale low
   expect(afterProgress(followedTableSummary, held, progress(2))).toBe(held);
   expect(afterProgress(followedTableSummary, held, progress(4, 'request-2'))).toBe(held);
   // Another resource's count under the same request ID is not this summary's.
-  expect(afterProgress(followedTableSummary, held, progress(4, 'request-1', 'sittings-summary'))).toBe(held);
+  expect(afterProgress(followedTableSummary, held, progress(4, 'request-1', 'sessions-summary'))).toBe(held);
   // A read that left the server before the count did never lowers what is shown.
   expect(afterResponse(followedTableSummary, pending(4), pending(3))).toEqual(pending(4));
 });

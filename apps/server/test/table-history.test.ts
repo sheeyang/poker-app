@@ -77,7 +77,7 @@ async function folded(t: Table) {
 
 test('a Participant reads every completed Hand of a Practice Table with its number, completion time, who was dealt in, the final board and the result, and sees only the cards the table showed them', async () => {
   const t = await practice();
-  expect(await listed(t)).toMatchObject({ hands: [], sittings: [] });
+  expect(await listed(t)).toMatchObject({ hands: [], sessions: [] });
   const first = clock.now();
   await showdown(t);
   const afterFirst = clock.now();
@@ -98,11 +98,11 @@ test('a Participant reads every completed Hand of a Practice Table with its numb
   expect(two).toMatchObject({ viewerDealtIn: true, showdown: false, board: [] });
   expect(two.dealtIn.map(participant => [participant.participantId, !!participant.holeCards])).toEqual([[t.player, true], [t.bot, false]]);
   expect(two.dealtIn[0]!.holeCards).toEqual(view.view.history[1]!.result!.participants.find(p => p.participantId === t.player)!.holeCards);
-  // Each Hand also carries the viewer's Position, their own decisions and their Sitting, which the list counts as the ledger does.
-  for (const hand of [one, two]) expect(hand).toMatchObject({ position: expect.any(String), sitting: 1, decisions: expect.any(Array) });
+  // Each Hand also carries the viewer's Position, their own decisions and their Session, which the list counts as the ledger does.
+  for (const hand of [one, two]) expect(hand).toMatchObject({ position: expect.any(String), session: 1, decisions: expect.any(Array) });
   expect(two.decisions!.every(decision => decision.decisionId.startsWith('hand-2/') && decision.step === decision.decisionId.slice('hand-2/'.length))).toBe(true);
-  const { sittings } = await listed(t);
-  expect(sittings).toEqual([{ number: 1, startedAt: one.completedAt, endedAt: two.completedAt, handCount: 2, net: one.viewerNet! + two.viewerNet! }]);
+  const { sessions } = await listed(t);
+  expect(sessions).toEqual([{ number: 1, startedAt: one.completedAt, endedAt: two.completedAt, handCount: 2, net: one.viewerNet! + two.viewerNet! }]);
   expect(JSON.stringify(await listed(t))).not.toMatch(/"(?:seed|deck|burns|commands|userId|ownerUserId)"\s*:/);
 });
 

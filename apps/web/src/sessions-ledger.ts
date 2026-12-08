@@ -1,4 +1,4 @@
-import type { SavedTable, Sitting, Sittings, TableMode } from '@poker/contracts';
+import type { SavedTable, Session, Sessions, TableMode } from '@poker/contracts';
 import { chips } from './table-model.js';
 import { savedRows, type LiveDetails, type SavedRow } from './saved-tables.js';
 
@@ -12,28 +12,28 @@ type TableFacts = Pick<TableRow, 'kind' | 'tableId' | 'seatCount' | 'name' | 'bl
 export interface PlayedLabel { readonly day: string; readonly span: string }
 
 /**
- * One row of a mode's ledger (ADR-0042). A Sitting's row describes its table and the Sitting; only the table's latest
- * Sitting carries the table's status (and, at the Current Table, its live details), and its action always shows. An
- * earlier Sitting's row opens the same table, but its action shows only while the row is hovered or focused. A table
+ * One row of a mode's ledger (ADR-0042). A Session's row describes its table and the Session; only the table's latest
+ * Session carries the table's status (and, at the Current Table, its live details), and its action always shows. An
+ * earlier Session's row opens the same table, but its action shows only while the row is hovered or focused. A table
  * with no Hands yet has one row of its own, and so does a saved table that could not be read.
  */
 export type LedgerRow =
   | { readonly row: 'unreadable'; readonly key: string; readonly tableId: string }
   | TableFacts & { readonly row: 'no-hands'; readonly key: string; readonly status: string; readonly live?: Live; readonly label: string }
   | TableFacts & {
-    readonly row: 'sitting';
+    readonly row: 'session';
     readonly key: string;
-    /** Its number at its table, the oldest Sitting there 1. */
+    /** Its number at its table, the oldest Session there 1. */
     readonly number: number;
-    /** "Sitting n": its number at its table, oldest first. */
-    readonly sitting: string;
+    /** "Session n": its number at its table, oldest first. */
+    readonly session: string;
     readonly latest: boolean;
-    /** Only on the table's latest Sitting. */
+    /** Only on the table's latest Session. */
     readonly status?: string;
-    /** Only on the Current Table's latest Sitting, and only while its live copy is loaded. */
+    /** Only on the Current Table's latest Session, and only while its live copy is loaded. */
     readonly live?: Live;
     readonly actionShows: 'always' | 'on-hover-or-focus';
-    /** What the row's link says to assistive technology: where it goes, and which Sitting it is. */
+    /** What the row's link says to assistive technology: where it goes, and which Session it is. */
     readonly label: string;
     readonly played: PlayedLabel;
     /** Its Hands: "14", or "3 / 14" while the hand filters admit fewer than every one. */
@@ -49,36 +49,36 @@ const shown = (row: TableRow) => ({ status: row.status, ...(row.kind !== 'closed
 
 /**
  * The rows of one mode's ledger, in the order to show them: the tables with no Hands yet (most recently opened first),
- * then saved tables that could not be read, then the Sittings loaded so far, in the server's order (newest first). The
- * Sittings name every table that has one (`tableIds`), so a table whose Sittings are on a later page is never
- * taken for one with no Hands. A Closed Table with no Hands has nothing to open, and is left out. A Sitting at a table
- * the saved-tables list does not yet hold waits for it. While a Sitting filter is set (`filtered`), tables with no Hands drop out.
+ * then saved tables that could not be read, then the Sessions loaded so far, in the server's order (newest first). The
+ * Sessions name every table that has one (`tableIds`), so a table whose Sessions are on a later page is never
+ * taken for one with no Hands. A Closed Table with no Hands has nothing to open, and is left out. A Session at a table
+ * the saved-tables list does not yet hold waits for it. While a Session filter is set (`filtered`), tables with no Hands drop out.
  */
-export function ledgerRows(saved: readonly SavedTable[], sittings: Sittings, mode: TableMode, now: number, live?: LiveDetails, filtered = false): LedgerRow[] {
+export function ledgerRows(saved: readonly SavedTable[], sessions: Sessions, mode: TableMode, now: number, live?: LiveDetails, filtered = false): LedgerRow[] {
   const tables = savedRows(saved, mode, live);
-  const played = new Set(sittings.tableIds);
+  const played = new Set(sessions.tableIds);
   const readable = new Map(tables.flatMap(row => row.kind === 'unreadable' ? [] : [[row.tableId, row] as const]));
   const unplayed = tables.flatMap((row): LedgerRow[] => filtered || row.kind === 'unreadable' || row.kind === 'closed' || played.has(row.tableId) ? []
     : [{ row: 'no-hands', key: row.tableId, ...tableFacts(row), ...shown(row), label: `${row.action}: ${row.name}, ${row.blinds} blinds, no hands yet` }]);
   const unreadable = tables.flatMap((row): LedgerRow[] => row.kind === 'unreadable' ? [{ row: 'unreadable', key: row.tableId, tableId: row.tableId }] : []);
-  const listed = sittings.sittings.flatMap((sitting): LedgerRow[] => {
-    const table = readable.get(sitting.tableId);
-    return table ? [sittingRow(table, sitting, now)] : [];
+  const listed = sessions.sessions.flatMap((session): LedgerRow[] => {
+    const table = readable.get(session.tableId);
+    return table ? [sessionRow(table, session, now)] : [];
   });
   return [...unplayed, ...unreadable, ...listed];
 }
 
-/** A Sitting's own row of the ledger, at its table's row: the sheet describes the Sitting the same way. */
-export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extract<LedgerRow, { row: 'sitting' }> {
-  const name = `Session ${sitting.number}`;
+/** A Session's own row of the ledger, at its table's row: the sheet describes the Session the same way. */
+export function sessionRow(table: TableRow, session: Session, now: number): Extract<LedgerRow, { row: 'session' }> {
+  const name = `Session ${session.number}`;
   return {
-    row: 'sitting', key: `${sitting.tableId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
-    ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',
+    row: 'session', key: `${session.tableId}/${session.number}`, number: session.number, ...tableFacts(table), session: name, latest: session.latest,
+    ...(session.latest ? shown(table) : {}), actionShows: session.latest ? 'always' : 'on-hover-or-focus',
     label: `${table.action}: ${table.name}, ${name}, ${table.blinds} blinds${table.kind === 'closed' ? ', closed' : ''}`,
-    played: playedLabel(sitting.startedAt, sitting.endedAt, now),
-    hands: sitting.matchingHandCount < sitting.handCount ? `${chips(sitting.matchingHandCount)} / ${chips(sitting.handCount)}` : chips(sitting.handCount),
-    ...(sitting.matchingHandCount === 0 ? { noMatch: true as const } : {}),
-    result: resultLabel(sitting.net, sitting.stakes.bigBlind),
+    played: playedLabel(session.startedAt, session.endedAt, now),
+    hands: session.matchingHandCount < session.handCount ? `${chips(session.matchingHandCount)} / ${chips(session.handCount)}` : chips(session.handCount),
+    ...(session.matchingHandCount === 0 ? { noMatch: true as const } : {}),
+    result: resultLabel(session.net, session.stakes.bigBlind),
   };
 }
 
@@ -98,8 +98,8 @@ function lengthLabel(minutes: number): string {
   return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 /**
- * The Played column of a Sitting, by the browser's clock: the day it started, then the span from its first completed Hand
- * to its last and how long that was. A Sitting still being played runs to its last completed Hand. One whose Hands all
+ * The Played column of a Session, by the browser's clock: the day it started, then the span from its first completed Hand
+ * to its last and how long that was. A Session still being played runs to its last completed Hand. One whose Hands all
  * completed within the same minute shows that time alone.
  */
 export function playedLabel(startedAt: number, endedAt: number, now: number): PlayedLabel {
@@ -125,8 +125,8 @@ export function bigBlindsLabel(amount: number, bigBlind: number): string {
   return `${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(Math.abs(rounded))} BB`;
 }
 
-/** The pages of Sittings loaded so far, oldest page first, as one list: the newest page says how many there are and which tables have any. */
-export function joinedPages(pages: readonly Sittings[]): Sittings {
+/** The pages of Sessions loaded so far, oldest page first, as one list: the newest page says how many there are and which tables have any. */
+export function joinedPages(pages: readonly Sessions[]): Sessions {
   const last = pages.at(-1)!;
-  return { ...last, offset: pages[0]?.offset ?? 0, sittings: pages.flatMap(page => page.sittings) };
+  return { ...last, offset: pages[0]?.offset ?? 0, sessions: pages.flatMap(page => page.sessions) };
 }

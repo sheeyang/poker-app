@@ -1,5 +1,5 @@
 import type { ObservableHandReplay, TableHandReplay, TableHistory } from '@poker/contracts';
-import { tableHandReplay, tableHistoryHands, tableSittings } from '@poker/research';
+import { tableHandReplay, tableHistoryHands, tableSessions } from '@poker/research';
 import { findBinding, isPlayer } from './aggregate.js';
 import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } from './readable-table.js';
 
@@ -8,7 +8,7 @@ import { completedHands, historyViewer, seatsAndStakes, type ReadableTable } fro
  * It is built only from that Participant's Observable Hand History, so it shows public information for every Hand
  * plus their own hole cards, and any cards a showdown revealed in its own Hand's result. The Hand number is the
  * engine's table-wide sequence; the completion time is the server's, recorded beside the poker record. Research
- * builds the rows (`tableHistoryHands`) and the viewer's Sittings there (`tableSittings`), as the Sittings ledger counts them.
+ * builds the rows (`tableHistoryHands`) and the viewer's Sessions there (`tableSessions`), as the Sessions ledger counts them.
  */
 export function tableHistory(table: ReadableTable): TableHistory {
   const { aggregate, participantId } = table;
@@ -20,7 +20,7 @@ export function tableHistory(table: ReadableTable): TableHistory {
     mode: aggregate.mode, ...seatsAndStakes(aggregate),
     ...(left ? { left: true as const } : {}), ...(aggregate.closed ? { closed: true as const } : {}),
     hands: tableHistoryHands(hands, viewer),
-    sittings: tableSittings(hands, viewer).map(({ number, startedAt, endedAt, handCount, net }) => ({ number, startedAt, endedAt, handCount, net })),
+    sessions: tableSessions(hands, viewer).map(({ number, startedAt, endedAt, handCount, net }) => ({ number, startedAt, endedAt, handCount, net })),
   };
 }
 

@@ -2,17 +2,17 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTable, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type SittingHands, type Sittings, type SittingsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type FoundHands, type HistoryFilter, type ObservableGameView, type ObservableTable, type HistoryAnalysisUpdate, type ProgressUpdate, type ServerLiveMessage, type SessionHands, type Sessions, type SessionsScoreAnalysis, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
-// Score range filters on the Sittings reads (ADR-0042, keeping ADR-0041's rule): the ledger of Sittings and a
-// Sitting's Hands apply the recorded-fact filters at once, and a Decision Score or Action Rank Score range only once
+// Score range filters on the Sessions reads (ADR-0042, keeping ADR-0041's rule): the ledger of Sessions and a
+// Session's Hands apply the recorded-fact filters at once, and a Decision Score or Action Rank Score range only once
 // every analysis of the set the other filters admit has succeeded. Time stands still except at play timers; a test
-// moves it on to start a new Sitting.
+// moves it on to start a new Session.
 const clock = new InstantClock();
 const hour = 3_600_000;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -91,25 +91,25 @@ async function fixture() {
     await playerAct(t, { type: 'fold' });
   }
   const configure = async (cookie: string, referenceStrategy: StrategyDescriptor) => expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { ...defaultTrainerConfiguration, referenceStrategy } }) })).status).toBe(200);
-  /** The User's Practice Sittings, as the ledger reads them under `filter`. */
-  async function sittings(cookie: string, filter: HistoryFilter = {}): Promise<Sittings> {
-    const response = await get('/sittings?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
+  /** The User's Practice Sessions, as the ledger reads them under `filter`. */
+  async function sessions(cookie: string, filter: HistoryFilter = {}): Promise<Sessions> {
+    const response = await get('/sessions?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
     expect(response.status).toBe(200);
     return response.json();
   }
-  /** One Sitting's Hands, as its sheet reads them under `filter`. */
-  async function sittingHands(cookie: string, tableId: string, number: number, filter: HistoryFilter = {}): Promise<SittingHands> {
-    const response = await get(`/tables/${tableId}/sittings/${number}/hands?` + new URLSearchParams(historyFilterParams(filter)), cookie);
+  /** One Session's Hands, as its sheet reads them under `filter`. */
+  async function sessionHands(cookie: string, tableId: string, number: number, filter: HistoryFilter = {}): Promise<SessionHands> {
+    const response = await get(`/tables/${tableId}/sessions/${number}/hands?` + new URLSearchParams(historyFilterParams(filter)), cookie);
     expect(response.status).toBe(200);
     return response.json();
   }
-  /** Find hands over the User's Practice Sittings, under `filter`. */
+  /** Find hands over the User's Practice Sessions, under `filter`. */
   async function foundHands(cookie: string, filter: HistoryFilter = {}): Promise<FoundHands> {
-    const response = await get('/sittings/hands?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
+    const response = await get('/sessions/hands?' + new URLSearchParams({ mode: 'practice', ...historyFilterParams(filter) }), cookie);
     expect(response.status).toBe(200);
     return response.json();
   }
-  const retry = (cookie: string | undefined, requestId: string, body: unknown = {}) => post('/sittings/score-analyses/' + requestId + '/retry', cookie, body);
+  const retry = (cookie: string | undefined, requestId: string, body: unknown = {}) => post('/sessions/score-analyses/' + requestId + '/retry', cookie, body);
   /** Every evaluation asked for so far has answered. */
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
   const under = (descriptor: StrategyDescriptor) => evaluations.filter(evaluation => evaluation.descriptor.policy.id === descriptor.policy.id && evaluation.descriptor.selector.id === descriptor.selector.id);
@@ -119,7 +119,7 @@ async function fixture() {
     await expect.poll(() => waiting().length).toBeGreaterThan(0);
     answer(waiting()[0]!);
   }
-  return { base, get, guest, practice, checkDown, foldPreflop, configure, sittings, sittingHands, foundHands, retry, idle, under, answerOne,
+  return { base, get, guest, practice, checkDown, foldPreflop, configure, sessions, sessionHands, foundHands, retry, idle, under, answerOne,
     hold() { holding = true; },
     release() { holding = false; for (const evaluation of evaluations) if (!evaluation.answered) answer(evaluation); },
     fail(count: number) { failing = count; },
@@ -131,12 +131,12 @@ let f: Fixture;
 beforeAll(async () => { f = await fixture(); fixtures.push(f); });
 
 /**
- * A User with three Practice Sittings. At the first table a Hand checked down (a preflop call, then checks on the flop,
- * turn and river, all scoring 1) is its Sitting 1; two hours later a preflop fold (scoring 0) is its Sitting 2. At the
- * second table a preflop fold (0) is its Sitting 1. Their Reference Strategy is then one no post-action analysis ran
+ * A User with three Practice Sessions. At the first table a Hand checked down (a preflop call, then checks on the flop,
+ * turn and river, all scoring 1) is its Session 1; two hours later a preflop fold (scoring 0) is its Session 2. At the
+ * second table a preflop fold (0) is its Session 1. Their Reference Strategy is then one no post-action analysis ran
  * under, so every decision needs a new analysis.
  */
-async function threeSittings() {
+async function threeSessions() {
   const cookie = await f.guest();
   const first = await f.practice(cookie);
   await f.checkDown(first);
@@ -148,24 +148,24 @@ async function threeSittings() {
   await f.configure(cookie, highestProbabilityPlayingStrategy);
   return { cookie, first, second };
 }
-/** Each listed Sitting's matching and total Hands, by its table and number. */
-const counts = (sittings: Sittings) => Object.fromEntries(sittings.sittings.map(sitting => [sitting.tableId + ':' + sitting.number, [sitting.matchingHandCount, sitting.handCount]]));
+/** Each listed Session's matching and total Hands, by its table and number. */
+const counts = (sessions: Sessions) => Object.fromEntries(sessions.sessions.map(session => [session.tableId + ':' + session.number, [session.matchingHandCount, session.handCount]]));
 /** Each listed Hand's number, with which of its decisions matched. */
-const matched = (hands: SittingHands) => hands.hands.map(hand => [hand.handNumber, hand.decisions.map(decision => decision.matches)]);
-const status = (analysis: SittingsScoreAnalysis | undefined) => analysis?.status;
+const matched = (hands: SessionHands) => hands.hands.map(hand => [hand.handNumber, hand.decisions.map(decision => decision.matches)]);
+const status = (analysis: SessionsScoreAnalysis | undefined) => analysis?.status;
 /** The ledger once its score analysis has finished. */
-async function ledgerAnalysed(cookie: string, filter: HistoryFilter): Promise<Sittings> {
-  await expect.poll(async () => status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('complete');
-  return f.sittings(cookie, filter);
+async function ledgerAnalysed(cookie: string, filter: HistoryFilter): Promise<Sessions> {
+  await expect.poll(async () => status((await f.sessions(cookie, filter)).scoreAnalysis)).toBe('complete');
+  return f.sessions(cookie, filter);
 }
-/** A Sitting's Hands once their score analysis has finished. */
-async function handsAnalysed(cookie: string, tableId: string, number: number, filter: HistoryFilter): Promise<SittingHands> {
-  await expect.poll(async () => status((await f.sittingHands(cookie, tableId, number, filter)).scoreAnalysis)).toBe('complete');
-  return f.sittingHands(cookie, tableId, number, filter);
+/** A Session's Hands once their score analysis has finished. */
+async function handsAnalysed(cookie: string, tableId: string, number: number, filter: HistoryFilter): Promise<SessionHands> {
+  await expect.poll(async () => status((await f.sessionHands(cookie, tableId, number, filter)).scoreAnalysis)).toBe('complete');
+  return f.sessionHands(cookie, tableId, number, filter);
 }
 
-test('with every analysis complete, a score range narrows the ledger of Sittings and a Sitting’s Hands, alongside the other filters', async () => {
-  const { cookie, first, second } = await threeSittings();
+test('with every analysis complete, a score range narrows the ledger of Sessions and a Session’s Hands, alongside the other filters', async () => {
+  const { cookie, first, second } = await threeSessions();
   const at = (table: { id: string }, number: number) => table.id + ':' + number;
   // The four check and call decisions score 1; the folds score 0.
   const high = await ledgerAnalysed(cookie, { decisionScore: { min: 0.5 } });
@@ -178,43 +178,43 @@ test('with every analysis complete, a score range narrows the ledger of Sittings
   const flopHigh = await ledgerAnalysed(cookie, { street: ['flop'], decisionScore: { min: 0.5 } });
   expect(flopHigh.scoreAnalysis?.progress).toEqual({ succeeded: 1, total: 1 });
   expect(flopHigh.matchingHands).toBe(1);
-  // The Sitting filters still choose the Sittings, and only theirs are analysed.
+  // The Session filters still choose the Sessions, and only theirs are analysed.
   const only = await ledgerAnalysed(cookie, { tables: [second.id], actionRankScore: { max: 0.5 } });
   expect([only.total, only.matchingHands, only.scoreAnalysis?.progress.total]).toEqual([1, 1, 1]);
 
-  // A Sitting's Hands: a Hand is listed when one decision passes every filter, the score ranges included.
+  // A Session's Hands: a Hand is listed when one decision passes every filter, the score ranges included.
   const sheet = await handsAnalysed(cookie, first.id, 1, { decisionScore: { min: 0.5 } });
   expect(sheet.scoreAnalysis).toMatchObject({ status: 'complete', progress: { succeeded: 4, total: 4 } });
-  expect([matched(sheet), sheet.total, sheet.sitting.matchingHandCount]).toEqual([[[1, [true, true, true, true]]], 1, 1]);
+  expect([matched(sheet), sheet.total, sheet.session.matchingHandCount]).toEqual([[[1, [true, true, true, true]]], 1, 1]);
   expect(matched(await handsAnalysed(cookie, first.id, 1, { street: ['flop', 'turn'], actionRankScore: { min: 1 } }))).toEqual([[1, [false, true, true, false]]]);
   const none = await handsAnalysed(cookie, first.id, 1, { actionRankScore: { max: 0.5 } });
-  expect([none.total, none.hands, none.sitting.matchingHandCount]).toEqual([0, [], 0]);
+  expect([none.total, none.hands, none.session.matchingHandCount]).toEqual([0, [], 0]);
   expect(matched(await handsAnalysed(cookie, first.id, 2, { actionRankScore: { max: 0.5 } }))).toEqual([[2, [true]]]);
   // With no score range, no analysis is reported.
-  expect(await f.sittings(cookie, { street: ['flop'] })).not.toHaveProperty('scoreAnalysis');
-  expect(await f.sittingHands(cookie, first.id, 1)).not.toHaveProperty('scoreAnalysis');
+  expect(await f.sessions(cookie, { street: ['flop'] })).not.toHaveProperty('scoreAnalysis');
+  expect(await f.sessionHands(cookie, first.id, 1)).not.toHaveProperty('scoreAnalysis');
 });
 
 test('while any analysis is pending, both reads report Analyzing with progress and the other filters still apply', async () => {
-  const { cookie, first, second } = await threeSittings();
+  const { cookie, first, second } = await threeSessions();
   const at = (table: { id: string }, number: number) => table.id + ':' + number;
   const filter: HistoryFilter = { street: ['preflop'], decisionScore: { min: 0.5 } };
   f.hold();
-  let asked: SittingsScoreAnalysis;
+  let asked: SessionsScoreAnalysis;
   try {
-    const pending = await f.sittings(cookie, filter);
+    const pending = await f.sessions(cookie, filter);
     asked = pending.scoreAnalysis!;
     expect(asked).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 3 }, referenceStrategy: highestProbabilityPlayingStrategy });
-    // Street applies at once, the score range not yet: every Sitting has a preflop decision.
+    // Street applies at once, the score range not yet: every Session has a preflop decision.
     expect(counts(pending)).toEqual({ [at(first, 1)]: [1, 1], [at(first, 2)]: [1, 1], [at(second, 1)]: [1, 1] });
     expect(pending.matchingHands).toBe(3);
-    const sheet = await f.sittingHands(cookie, first.id, 1, filter);
+    const sheet = await f.sessionHands(cookie, first.id, 1, filter);
     expect(sheet.scoreAnalysis).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 1 } });
-    expect([matched(sheet), sheet.sitting.matchingHandCount]).toEqual([[[1, [true, false, false, false]]], 1]);
+    expect([matched(sheet), sheet.session.matchingHandCount]).toEqual([[[1, [true, false, false, false]]], 1]);
     // One analysis finishes: the count moves, and reading the same set again follows the same request.
     await f.answerOne();
-    await expect.poll(async () => (await f.sittings(cookie, filter)).scoreAnalysis?.progress).toEqual({ succeeded: 1, total: 3 });
-    const partway = await f.sittings(cookie, filter);
+    await expect.poll(async () => (await f.sessions(cookie, filter)).scoreAnalysis?.progress).toEqual({ succeeded: 1, total: 3 });
+    const partway = await f.sessions(cookie, filter);
     expect(partway.scoreAnalysis).toMatchObject({ status: 'pending', requestId: asked.requestId });
     expect(partway.matchingHands).toBe(3);
   } finally { f.release(); }
@@ -227,20 +227,20 @@ test('while any analysis is pending, both reads report Analyzing with progress a
 });
 
 test('a failed analysis reports Error, the other filters still applying, until Retry moves it on', async () => {
-  const { cookie, first } = await threeSittings();
+  const { cookie, first } = await threeSessions();
   const filter: HistoryFilter = { decisionScore: { min: 0.5 } };
   f.fail(1);
-  await expect.poll(async () => status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('error');
+  await expect.poll(async () => status((await f.sessions(cookie, filter)).scoreAnalysis)).toBe('error');
   await f.idle();
-  await expect.poll(async () => (await f.sittings(cookie, filter)).scoreAnalysis?.progress).toEqual({ succeeded: 5, total: 6 });
-  const failed = await f.sittings(cookie, filter);
+  await expect.poll(async () => (await f.sessions(cookie, filter)).scoreAnalysis?.progress).toEqual({ succeeded: 5, total: 6 });
+  const failed = await f.sessions(cookie, filter);
   expect(failed.scoreAnalysis).toMatchObject({ status: 'error', error: { code: expect.any(String), message: expect.any(String) } });
-  // The range has not applied: every Sitting counts all its Hands.
+  // The range has not applied: every Session counts all its Hands.
   expect([failed.hands, failed.matchingHands]).toEqual([3, 3]);
   // Reading again keeps the Error, and runs nothing again.
   const evaluated = f.under(highestProbabilityPlayingStrategy).length;
   await new Promise(resolve => setTimeout(resolve, 50));
-  expect(status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('error');
+  expect(status((await f.sessions(cookie, filter)).scoreAnalysis)).toBe('error');
   expect(f.under(highestProbabilityPlayingStrategy).length).toBe(evaluated);
   // Only the User who asked may retry it, and only with an empty request.
   const requestId = failed.scoreAnalysis!.requestId;
@@ -250,7 +250,7 @@ test('a failed analysis reports Error, the other filters still applying, until R
   expect((await f.retry(cookie, requestId, { filter: {} })).status).toBe(400);
   const retried = await f.retry(cookie, requestId);
   expect(retried.status).toBe(200);
-  const answer: SittingsScoreAnalysis = await retried.json();
+  const answer: SessionsScoreAnalysis = await retried.json();
   expect(answer.requestId).toBe(requestId);
   expect(answer.attemptId).not.toBe(failed.scoreAnalysis!.attemptId);
   expect(answer.status).not.toBe('error');
@@ -262,7 +262,7 @@ test('a failed analysis reports Error, the other filters still applying, until R
 });
 
 test('the analysis a score range waits on travels on the user channel: its count while pending, then its completion notice', async () => {
-  const { cookie } = await threeSittings();
+  const { cookie } = await threeSessions();
   const socket = new WebSocket(f.base.replace('http:', 'ws:') + '/api/live', { headers: { cookie } });
   sockets.push(socket);
   const messages: ServerLiveMessage[] = [];
@@ -273,32 +273,32 @@ test('the analysis a score range waits on travels on the user channel: its count
   f.hold();
   let requestId: string;
   try {
-    requestId = (await f.sittings(cookie, filter)).scoreAnalysis!.requestId;
+    requestId = (await f.sessions(cookie, filter)).scoreAnalysis!.requestId;
     await f.answerOne();
     const counted = () => messages.flatMap(message => message.type === 'progress' ? (message as ProgressUpdate).progress.filter(entry => entry.requestId === requestId) : []);
-    await expect.poll(() => counted().at(-1)).toEqual({ resource: 'sittings-scored', requestId, succeeded: 1, total: 6 });
+    await expect.poll(() => counted().at(-1)).toEqual({ resource: 'sessions-scored', requestId, succeeded: 1, total: 6 });
   } finally { f.release(); }
   const notices = () => messages.filter((message): message is HistoryAnalysisUpdate => message.type === 'history-analysis-update' && message.requestId === requestId);
-  await expect.poll(() => notices().map(notice => [notice.resource, notice.status])).toEqual([['sittings-scored', 'complete']]);
-  expect(status((await f.sittings(cookie, filter)).scoreAnalysis)).toBe('complete');
+  await expect.poll(() => notices().map(notice => [notice.resource, notice.status])).toEqual([['sessions-scored', 'complete']]);
+  expect(status((await f.sessions(cookie, filter)).scoreAnalysis)).toBe('complete');
 });
 
 test('Find hands waits for the analysis too: Analyzing while pending under the other filters, then narrowed by the range', async () => {
-  const { cookie, first, second } = await threeSittings();
+  const { cookie, first, second } = await threeSessions();
   const filter: HistoryFilter = { street: ['preflop'], decisionScore: { min: 0.5 } };
-  const handsOf = (found: FoundHands) => found.groups.map(group => [group.sitting.tableId + ':' + group.sitting.number, group.hands.map(hand => hand.handNumber)]);
+  const handsOf = (found: FoundHands) => found.groups.map(group => [group.session.tableId + ':' + group.session.number, group.hands.map(hand => hand.handNumber)]);
   f.hold();
   try {
     const pending = await f.foundHands(cookie, filter);
     expect(pending.scoreAnalysis).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 3 }, referenceStrategy: highestProbabilityPlayingStrategy });
-    // Street applies at once, the range not yet: every Sitting has a preflop decision.
-    expect([pending.listedSittings, pending.total, pending.sittings]).toEqual([3, 3, 3]);
+    // Street applies at once, the range not yet: every Session has a preflop decision.
+    expect([pending.listedSessions, pending.total, pending.sessions]).toEqual([3, 3, 3]);
   } finally { f.release(); }
   await expect.poll(async () => status((await f.foundHands(cookie, filter)).scoreAnalysis)).toBe('complete');
   const done = await f.foundHands(cookie, filter);
   expect(done.scoreAnalysis).toMatchObject({ progress: { succeeded: 3, total: 3 } });
   // Only the checked-down Hand's preflop call scores 1.
-  expect([done.listedSittings, done.total, done.sittings]).toEqual([3, 1, 1]);
+  expect([done.listedSessions, done.total, done.sessions]).toEqual([3, 1, 1]);
   expect(handsOf(done)).toEqual([[first.id + ':1', [1]]]);
   expect(second.id).not.toBe(first.id);
   // With no score range, no analysis is reported.

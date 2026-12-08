@@ -33,9 +33,9 @@ export interface LiveConsumers {
   readonly onTrainerConfigurationChanged?: () => void;
   /** The latest count of each of the User's pending requests: counts only, never results, and never kept. */
   readonly onProgress?: (update: ProgressUpdate, lifecycle: UserChannelLifecycle) => void;
-  /** One of the User's Sittings requests settled or failed: it is read again over HTTP. */
+  /** One of the User's Sessions requests settled or failed: it is read again over HTTP. */
   readonly onHistoryAnalysisUpdate?: (update: HistoryAnalysisUpdate, lifecycle: UserChannelLifecycle) => void;
-  /** A Hand the User was dealt into completed at a table: the pages showing that mode's Sittings read them again. */
+  /** A Hand the User was dealt into completed at a table: the pages showing that mode's Sessions read them again. */
   readonly onHandCompleted?: (update: HandCompletedUpdate) => void;
 }
 /** Per followed table, the latest word of the current connection. */

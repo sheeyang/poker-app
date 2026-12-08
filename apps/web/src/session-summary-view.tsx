@@ -1,15 +1,15 @@
 import { useEffect } from 'react';
 import { api } from '@poker/client';
-import { historyFilterParams, strategyToken, type HistoryFilter, type HistoryScoreSummary, type SittingBreakdown, type SittingsSummary, type StrategyDescriptor, type TableMode } from '@poker/contracts';
+import { historyFilterParams, strategyToken, type HistoryFilter, type HistoryScoreSummary, type SessionBreakdown, type SessionsSummary, type StrategyDescriptor, type TableMode } from '@poker/contracts';
 import { HistorySummaryPanel, Means, MeansSkeleton, Progress, RequestAgainNotice, RetryNotice, SummaryColumnFrame } from './history-summary.js';
 import { Icon } from './icons.js';
-import { breakdownName, followedSittingsSummary, summaryBreakdowns, summaryBucketLabel, type SummaryScope } from './sitting-summaries.js';
+import { breakdownName, followedSessionsSummary, summaryBreakdowns, summaryBucketLabel, type SummaryScope } from './session-summaries.js';
 import { strategyName } from './strategy-select.js';
 import { bucketWaiting, summaryFigures } from './summary-figures.js';
-import { summaryAskedAgainAfterHandCompleted } from './live-sittings.js';
+import { summaryAskedAgainAfterHandCompleted } from './live-sessions.js';
 import { useFollowedRequest } from './use-followed-request.js';
 
-const failed = (summary: SittingsSummary | undefined) => !!summary && [summary.summary, ...summary.buckets?.map(bucket => bucket.summary) ?? []].some(each => each.status === 'error');
+const failed = (summary: SessionsSummary | undefined) => !!summary && [summary.summary, ...summary.buckets?.map(bucket => bucket.summary) ?? []].some(each => each.status === 'error');
 
 /** One row of a breakdown: the bucket, its decisions, and its means, or what it is waiting on. */
 function BucketRow({ label, summary }: { label: string; summary: HistoryScoreSummary }) {
@@ -23,7 +23,7 @@ function BucketRow({ label, summary }: { label: string; summary: HistoryScoreSum
   </tr>;
 }
 
-interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SittingsSummary | undefined) => void }
+interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SessionBreakdown | undefined; strategy: StrategyDescriptor | undefined; reference: boolean; idPrefix: string; tableName: (tableId: string) => string | undefined; onRemove: () => void; onSummary?: (summary: SessionsSummary | undefined) => void }
 /**
  * One Strategy's Score Summary of the set: its means, "Analyzing n / total" while its analyses run (its count following
  * the user channel), its own Error and Retry, and its breakdown. The Reference Strategy's column tells the page its
@@ -32,10 +32,10 @@ interface ColumnProps { mode: TableMode; scope: SummaryScope; filter: HistoryFil
 function SummaryColumn({ mode, scope, filter, breakdown, strategy, reference, idPrefix, tableName, onRemove, onSummary }: ColumnProps) {
   const summary = useFollowedRequest({
     key: JSON.stringify([mode, historyFilterParams(filter), breakdown ?? null, strategy ? strategyToken(strategy) : null]),
-    enabled: true, keepPrevious: true, model: followedSittingsSummary,
-    create: () => api.requestSittingsSummary(mode, filter, breakdown, strategy),
-    read: requestId => api.readSittingsSummary(requestId),
-    retry: requestId => api.retrySittingsSummary(requestId),
+    enabled: true, keepPrevious: true, model: followedSessionsSummary,
+    create: () => api.requestSessionsSummary(mode, filter, breakdown, strategy),
+    read: requestId => api.readSessionsSummary(requestId),
+    retry: requestId => api.retrySessionsSummary(requestId),
     askAgainAfterHandCompleted: update => summaryAskedAgainAfterHandCompleted(update, { mode, scope, filter }),
   });
   const data = summary.data, loading = !data && summary.asking;
@@ -60,25 +60,25 @@ function SummaryColumn({ mode, scope, filter, breakdown, strategy, reference, id
 }
 
 /**
- * A Score Summary of the Practice or Online page (ADR-0042): Summarize all, over every decision in the Sittings the
- * ledger lists, or Summarize this Sitting, over the open Sitting's, both with the hand filters. Under the User's
+ * A Score Summary of the Practice or Online page (ADR-0042): Summarize all, over every decision in the Sessions the
+ * ledger lists, or Summarize this Session, over the open Session's, both with the hand filters. Under the User's
  * Reference Strategy and, side by side, up to three more; broken down by one dimension at a time (Table only for
  * Summarize all). Its breakdown and compared Strategies are in the page address. `onReference` hears the Reference
  * Strategy's summary, finished or not.
  */
-export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared, tableName, onBreakdown, onCompare, onClose, onReference }: {
-  mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SittingBreakdown | undefined; compared: readonly StrategyDescriptor[];
+export function SessionsSummaryPanel({ mode, scope, filter, breakdown, compared, tableName, onBreakdown, onCompare, onClose, onReference }: {
+  mode: TableMode; scope: SummaryScope; filter: HistoryFilter; breakdown: SessionBreakdown | undefined; compared: readonly StrategyDescriptor[];
   tableName: (tableId: string) => string | undefined;
-  onBreakdown: (next: SittingBreakdown | undefined) => void; onCompare: (next: readonly StrategyDescriptor[]) => void; onClose: () => void;
-  onReference?: (summary: SittingsSummary | undefined) => void;
+  onBreakdown: (next: SessionBreakdown | undefined) => void; onCompare: (next: readonly StrategyDescriptor[]) => void; onClose: () => void;
+  onReference?: (summary: SessionsSummary | undefined) => void;
 }) {
-  const idPrefix = `sittings-summary-${scope}`;
-  return <div className={`sittings-summary is-${scope}`}>
+  const idPrefix = `sessions-summary-${scope}`;
+  return <div className={`sessions-summary is-${scope}`}>
     <HistorySummaryPanel idPrefix={idPrefix} compared={compared} onCompare={onCompare} asked
       description={reference => scope === 'all'
         ? <>Mean scores of every decision in the Sessions listed, against your Reference Strategy{reference}, or side by side with others.</>
         : <>Mean scores of this Session’s decisions, against your Reference Strategy{reference}, or side by side with others.</>}
-      controls={<div className="sittings-summary-controls">
+      controls={<div className="sessions-summary-controls">
         <fieldset className="history-summary-breakdown">
           <legend>Break down by</legend>
           <div className="summary-chips">
@@ -86,7 +86,7 @@ export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared,
             {summaryBreakdowns(scope).map(each => <button key={each.value} type="button" className="summary-chip" aria-pressed={breakdown === each.value} onClick={() => onBreakdown(each.value)}>{each.label}</button>)}
           </div>
         </fieldset>
-        <button type="button" className="icon-button sittings-summary-close" aria-label="Close the Score Summary" onClick={onClose}><Icon name="close" size={16} /></button>
+        <button type="button" className="icon-button sessions-summary-close" aria-label="Close the Score Summary" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>}
       ask={null}
       column={(strategy, reference, onRemove) => <SummaryColumn key={strategy ? strategyToken(strategy) : 'reference'} mode={mode} scope={scope} filter={filter} breakdown={breakdown} strategy={strategy} reference={reference} idPrefix={idPrefix} tableName={tableName} onRemove={onRemove} {...(reference ? { onSummary: onReference } : {})} />} />

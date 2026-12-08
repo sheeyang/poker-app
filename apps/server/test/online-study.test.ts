@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTable, type ObservableTableUpdate, type ScoreSummary, type SittingsSummary, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultPlayingStrategy, highestProbabilityPlayingStrategy, simpleHeuristicPlayingStrategy, type DecisionAnalysis, type ObservableGameView, type ObservableTable, type ObservableTableUpdate, type ScoreSummary, type SessionsSummary, type StrategyDescriptor } from '@poker/contracts';
 import { createStrategy, type Strategy } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
@@ -225,15 +225,15 @@ test('an Online Timeout Action is scored as the player’s own decision, in Deci
     expect(summary).toMatchObject({ decisionIds: [decisionId], decisionCount: 1 });
     await expect.poll(async () => (await t.summaryResult(cookieOf(actor), summary.requestId)).status).toBe('complete');
   }
-  // The Online page's Sittings agree with the Table summary: the Timeout Action is the User's own decision, and
-  // counted in a Sittings Score Summary (ADR-0042, ADR-0041 story 65).
-  const sittingsSummary = (cookie: string) => post('/api/sittings/summaries', cookie, { mode: 'online' }).then(response => response.json() as Promise<SittingsSummary>);
-  const history = await sittingsSummary(cookieOf(actor));
+  // The Online page's Sessions agree with the Table summary: the Timeout Action is the User's own decision, and
+  // counted in a Sessions Score Summary (ADR-0042, ADR-0041 story 65).
+  const sessionsSummary = (cookie: string) => post('/api/sessions/summaries', cookie, { mode: 'online' }).then(response => response.json() as Promise<SessionsSummary>);
+  const history = await sessionsSummary(cookieOf(actor));
   expect(history.summary).toMatchObject({ decisionCount: 1 });
-  await expect.poll(async () => (await (await get('/api/sittings/summaries/' + history.requestId, cookieOf(actor))).json()).decisions?.map((listed: { decisionId: string }) => listed.decisionId)).toEqual([decisionId]);
-  // The other User made no decision in that Hand, so it is not in their Sittings.
+  await expect.poll(async () => (await (await get('/api/sessions/summaries/' + history.requestId, cookieOf(actor))).json()).decisions?.map((listed: { decisionId: string }) => listed.decisionId)).toEqual([decisionId]);
+  // The other User made no decision in that Hand, so it is not in their Sessions.
   const other = hand.view.state.participants.map(participant => participant.participantId).find(participantId => participantId !== actor)!;
-  expect((await sittingsSummary(cookieOf(other))).summary).toMatchObject({ decisionCount: 0 });
+  expect((await sessionsSummary(cookieOf(other))).summary).toMatchObject({ decisionCount: 0 });
 });
 
 test('held analysis never delays an action, an Action Deadline or the next deal', async () => {

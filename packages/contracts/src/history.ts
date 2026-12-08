@@ -55,15 +55,15 @@ export interface TableHistoryHand extends TableHistoryHandHead, TableHistoryOutc
   readonly position?: Position;
   /** Every decision of the viewer's in the Hand, in the order they made them, present exactly when they were dealt in: a walk has none. */
   readonly decisions?: readonly TableHistoryDecision[];
-  /** The number of the viewer's Sitting the Hand belongs to (`TableHistory.sittings`), present exactly when they were dealt in. */
-  readonly sitting?: number;
+  /** The number of the viewer's Session the Hand belongs to (`TableHistory.sessions`), present exactly when they were dealt in. */
+  readonly session?: number;
 }
 /**
- * One of the viewer's Sittings at the table, as the Sittings ledger counts it (ADR-0042): its number there, oldest first,
+ * One of the viewer's Sessions at the table, as the Sessions ledger counts it (ADR-0042): its number there, oldest first,
  * the completion times of its first and last Hands, how many Hands it has and the viewer's net result over them, in chips.
  * Watched Hands are never part of one, even those completed within its span.
  */
-export interface TableHistorySitting {
+export interface TableHistorySession {
   readonly number: number;
   readonly startedAt: number;
   readonly endedAt: number;
@@ -86,8 +86,8 @@ export interface TableHistory {
   /** A Closed Table: nobody can join or play there again. Its memberships have all ended, so it is `left` too. */
   readonly closed?: true;
   readonly hands: readonly TableHistoryHand[];
-  /** The viewer's Sittings at the table, oldest first; none when they were never dealt in. */
-  readonly sittings: readonly TableHistorySitting[];
+  /** The viewer's Sessions at the table, oldest first; none when they were never dealt in. */
+  readonly sessions: readonly TableHistorySession[];
 }
 
 /**

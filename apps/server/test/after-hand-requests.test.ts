@@ -305,7 +305,7 @@ test('nobody manages another player, and an owner who leaves passes the table on
   expect(participant(back, annId)).toMatchObject({ seat: null, stack: 0 });
 });
 
-test('at a Practice Table a missed Action Deadline plays the Timeout Action without sitting the player out, and a sit-out asked for meanwhile applies after the Hand, before Deal', async () => {
+test('at a Practice Table a missed Action Deadline plays the Timeout Action without session the player out, and a sit-out asked for meanwhile applies after the Hand, before Deal', async () => {
   const t = await table(2, {}, { actionTimeLimitSeconds: 15 }); const [player, bot] = t.ids as [string, string];
   await command(t, 'seat-participant', { participantId: player, seat: 1 }); await command(t, 'seat-participant', { participantId: bot, seat: 4 });
   await command(t, 'start-hand'); clock.advance(presentedFor('deal'));

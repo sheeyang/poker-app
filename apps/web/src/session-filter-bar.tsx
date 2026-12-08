@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons.js';
-import { countLine, filterLabels, playedDay, sittingFilterSize, toggledTable, withPlayedDay, withResult, type SittingFilter } from './sitting-filters.js';
+import { countLine, filterLabels, playedDay, sessionFilterSize, toggledTable, withPlayedDay, withResult, type SessionFilter } from './session-filters.js';
 
-/** A table the Table filter offers: one with at least one Sitting. */
+/** A table the Table filter offers: one with at least one Session. */
 export interface TableChoice { readonly tableId: string; readonly label: string }
 
 /** A filter's button and the menu it opens: closed by Escape (returning to its button) or by pressing outside it. Shared by the hand filters. */
@@ -18,57 +18,57 @@ export function Popover({ label, active, children }: { label: string; active: bo
     document.addEventListener('keydown', onEscape);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', onEscape); };
   }, [open]);
-  return <div className="sitting-pop" ref={ref}>
-    <button ref={trigger} type="button" className={`sitting-pop-trigger${active ? ' is-active' : ''}`} aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}>
-      {label}<span className="sitting-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
+  return <div className="session-pop" ref={ref}>
+    <button ref={trigger} type="button" className={`session-pop-trigger${active ? ' is-active' : ''}`} aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen(!open)}>
+      {label}<span className="session-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
     </button>
-    {open && <div id={menuId} className="sitting-pop-menu">{children}</div>}
+    {open && <div id={menuId} className="session-pop-menu">{children}</div>}
   </div>;
 }
 
 /**
- * The filters above the ledger (ADR-0042): Table, Played and Result, which choose which Sittings are listed, then the
+ * The filters above the ledger (ADR-0042): Table, Played and Result, which choose which Sessions are listed, then the
  * count line that follows them. Clear shows while any is set. While hand filters are set, `handChip` says so beside
  * them, and the count line reads "n of m hands" (`matchingHands`).
  */
-export function SittingFilterBar({ filter, onChange, tables, total, hands, matchingHands, handChip, trailing }: {
-  filter: SittingFilter; onChange: (filter: SittingFilter) => void; tables: readonly TableChoice[]; total: number; hands: number; matchingHands?: number; handChip?: ReactNode; trailing?: ReactNode;
+export function SessionFilterBar({ filter, onChange, tables, total, hands, matchingHands, handChip, trailing }: {
+  filter: SessionFilter; onChange: (filter: SessionFilter) => void; tables: readonly TableChoice[]; total: number; hands: number; matchingHands?: number; handChip?: ReactNode; trailing?: ReactNode;
 }) {
-  const size = sittingFilterSize(filter), filtered = size > 0;
+  const size = sessionFilterSize(filter), filtered = size > 0;
   const labels = filterLabels(filter, id => tables.find(table => table.tableId === id)?.label ?? 'Table · 1');
   const count = countLine({ total, hands, ...(matchingHands !== undefined ? { matchingHands } : {}) }, filtered);
   const [first, ...rest] = count.text.split(' · ');
 
-  return <div className="sitting-bar">
-    <div className="sitting-filters" role="group" aria-label="Filter Sessions">
+  return <div className="session-bar">
+    <div className="session-filters" role="group" aria-label="Filter Sessions">
       <Popover label={labels.table} active={!!filter.tables?.length}>
-        {tables.length === 0 ? <p className="sitting-pop-note">No tables with Sessions yet.</p>
-          : <ul className="sitting-checks">{tables.map(table => <li key={table.tableId}><label className="sitting-check"><input type="checkbox" checked={!!filter.tables?.includes(table.tableId)} onChange={() => onChange(toggledTable(filter, table.tableId))} /><span>{table.label}</span></label></li>)}</ul>}
+        {tables.length === 0 ? <p className="session-pop-note">No tables with Sessions yet.</p>
+          : <ul className="session-checks">{tables.map(table => <li key={table.tableId}><label className="session-check"><input type="checkbox" checked={!!filter.tables?.includes(table.tableId)} onChange={() => onChange(toggledTable(filter, table.tableId))} /><span>{table.label}</span></label></li>)}</ul>}
       </Popover>
       <Popover label={labels.played} active={!!filter.window}>
-        <fieldset className="sitting-group sitting-more">
+        <fieldset className="session-group session-more">
           <legend>Played</legend>
-          <div className="sitting-range">
+          <div className="session-range">
             <label><span>From</span><input type="date" value={playedDay(filter, 'min')} max={playedDay(filter, 'max') || undefined} onChange={event => onChange(withPlayedDay(filter, 'min', event.target.value))} /></label>
             <span aria-hidden="true">–</span>
             <label><span>To</span><input type="date" value={playedDay(filter, 'max')} min={playedDay(filter, 'min') || undefined} onChange={event => onChange(withPlayedDay(filter, 'max', event.target.value))} /></label>
           </div>
-          <p className="sitting-pop-note">Your own calendar days. A Session counts when any part of it falls inside.</p>
+          <p className="session-pop-note">Your own calendar days. A Session counts when any part of it falls inside.</p>
         </fieldset>
       </Popover>
       <Popover label={labels.result} active={!!filter.result}>
-        <fieldset className="sitting-group sitting-more">
+        <fieldset className="session-group session-more">
           <legend>Result</legend>
-          <div className="sitting-seg">
+          <div className="session-seg">
             {([[undefined, 'Any'], ['won', 'Won'], ['lost', 'Lost']] as const).map(([value, name]) => <button key={name} type="button" aria-pressed={filter.result === value} onClick={() => onChange(withResult(filter, value))}>{name}</button>)}
           </div>
-          <p className="sitting-pop-note">A Session that broke exactly even shows only with this off.</p>
+          <p className="session-pop-note">A Session that broke exactly even shows only with this off.</p>
         </fieldset>
       </Popover>
       {filtered && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}
       {handChip}
     </div>
-    <p className="sitting-count numeric" role="status">{count.empty ? count.text : <><strong>{first}</strong>{rest.map(part => <span key={part}> · {part}</span>)}</>}</p>
+    <p className="session-count numeric" role="status">{count.empty ? count.text : <><strong>{first}</strong>{rest.map(part => <span key={part}> · {part}</span>)}</>}</p>
     {trailing}
   </div>;
 }

@@ -1055,89 +1055,89 @@ fieldset.composer-field { display: block; }
 .ledger-history:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .ledger-history svg { margin-right: 6px; vertical-align: -3px; }
 /*
- * The ledger of Sittings (ADR-0042): one row a Sitting, the same rows as the saved tables were. Its columns are fixed, so
+ * The ledger of Sessions (ADR-0042): one row a Session, the same rows as the saved tables were. Its columns are fixed, so
  * a long Played span trails off instead of running into Hands. The result is a figure like any other: no colour or
  * weight says whether it went up or down.
  */
-.sittings-ledger { table-layout: fixed; }
-.sittings-table-col { width: 21%; }
-.sittings-blinds-col { width: 10%; }
-.sittings-status-col { width: 19%; }
-.sittings-played-col { width: 17%; }
-.sittings-number-col { width: 7.5%; }
-.sittings-action-col { width: 18%; }
-.sittings-ledger thead .sittings-number-col, .ledger-row > .sittings-number { text-align: right; }
-.sittings-ledger .ledger-row > * { overflow-wrap: anywhere; }
-/* The table's name and "Sitting n" stay on one line, as the saved tables' single name did; a long name trails off. */
-.sittings-ledger .ledger-open { display: inline-flex; min-width: 0; max-width: 100%; align-items: baseline; column-gap: 10px; }
-.sittings-name { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.sittings-number-label { color: var(--muted); font-size: .84rem; font-weight: 400; white-space: nowrap; }
-.ledger-row > .sittings-played { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
-.sittings-span, .is-unplayed .sittings-played { color: var(--muted); }
-.ledger-row > .sittings-hands { color: var(--muted); }
-.ledger-row > .sittings-result { font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
-/* An earlier Sitting opens the same table, and says so only while its row is pointed at or focused. */
+.sessions-ledger { table-layout: fixed; }
+.sessions-table-col { width: 21%; }
+.sessions-blinds-col { width: 10%; }
+.sessions-status-col { width: 19%; }
+.sessions-played-col { width: 17%; }
+.sessions-number-col { width: 7.5%; }
+.sessions-action-col { width: 18%; }
+.sessions-ledger thead .sessions-number-col, .ledger-row > .sessions-number { text-align: right; }
+.sessions-ledger .ledger-row > * { overflow-wrap: anywhere; }
+/* The table's name and "Session n" stay on one line, as the saved tables' single name did; a long name trails off. */
+.sessions-ledger .ledger-open { display: inline-flex; min-width: 0; max-width: 100%; align-items: baseline; column-gap: 10px; }
+.sessions-name { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.sessions-number-label { color: var(--muted); font-size: .84rem; font-weight: 400; white-space: nowrap; }
+.ledger-row > .sessions-played { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
+.sessions-span, .is-unplayed .sessions-played { color: var(--muted); }
+.ledger-row > .sessions-hands { color: var(--muted); }
+.ledger-row > .sessions-result { font-weight: 600; white-space: nowrap; overflow-wrap: normal; }
+/* An earlier Session opens the same table, and says so only while its row is pointed at or focused. */
 .ledger-action.is-quiet > :not(.ledger-history) { opacity: 0; transition: opacity 150ms; }
 .ledger-row:hover > .ledger-action.is-quiet > *, .ledger-row:focus-within > .ledger-action.is-quiet > * { opacity: 1; }
-/* The Hands button, where the Table History link sat: it lights while its Sitting is open in the sheet, and the row it belongs to is raised. */
+/* The Hands button, where the Table History link sat: it lights while its Session is open in the sheet, and the row it belongs to is raised. */
 /* The Hands button looks like the History link it replaced, not like a button: no box, no minimum height. */
-.sittings-hands-button { min-height: 0; gap: 0; border: 0; background: none; font-size: .82rem; }
-.sittings-hands-button:hover, .sittings-hands-button:active { background: none; }
-.sittings-hands-button.is-on { color: var(--gold); }
+.sessions-hands-button { min-height: 0; gap: 0; border: 0; background: none; font-size: .82rem; }
+.sessions-hands-button:hover, .sessions-hands-button:active { background: none; }
+.sessions-hands-button.is-on { color: var(--gold); }
 .ledger-row.is-picked { background: var(--raised); }
-/* The hand filters (#140): each row counts its matching Hands, "3 / 14", and a Sitting with none is dimmed, not hidden. */
-.sittings-hands-of { font-size: .8rem; opacity: .8; }
+/* The hand filters (#140): each row counts its matching Hands, "3 / 14", and a Session with none is dimmed, not hidden. */
+.sessions-hands-of { font-size: .8rem; opacity: .8; }
 .ledger-row.is-no-match > * { opacity: .42; transition: opacity 150ms; }
 .ledger-row.is-no-match:hover > *, .ledger-row.is-no-match:focus-within > * { opacity: .85; }
 .hand-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 4px 2px 12px; border: 1px dashed var(--control-line); border-radius: 999px; color: var(--muted); font-size: .82rem; white-space: nowrap; }
 .hand-chip .text-button { min-height: 0; padding: 3px 8px; font-size: .82rem; }
-.sittings-more { display: flex; justify-content: center; padding-top: 22px; }
-.sittings-more .small-button { gap: 10px; }
+.sessions-more { display: flex; justify-content: center; padding-top: 22px; }
+.sessions-more .small-button { gap: 10px; }
 
-/* The Sitting filters above the ledger: Table, Played and Result, and the count line they drive. */
-.sitting-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
-.sitting-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; }
-.sitting-pop { position: relative; }
-.sitting-pop-trigger { min-height: 36px; padding: 6px 10px 6px 12px; gap: 8px; font-size: .88rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
-.sitting-pop-trigger.is-active { border-color: var(--gold); color: var(--gold); background: #26352b; }
-.sitting-caret { display: inline-flex; transform: rotate(90deg); transition: transform 160ms cubic-bezier(.16, 1, .3, 1); }
-.sitting-pop-trigger[aria-expanded="true"] .sitting-caret { transform: rotate(-90deg); }
-.sitting-pop-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 220px; max-width: min(340px, calc(100vw - 40px)); padding: 6px; background: var(--raised); border: 1px solid var(--control-line); border-radius: 10px; box-shadow: 0 14px 30px rgb(0 0 0 / .45); transform-origin: top left; animation: sitting-grow 170ms cubic-bezier(.16, 1, .3, 1); }
-@keyframes sitting-grow { from { opacity: 0; transform: scale(.94); } }
-.sitting-checks { list-style: none; margin: 0; padding: 0; }
-.sitting-check { flex-direction: row; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; font-weight: 500; font-size: .9rem; color: var(--text); cursor: pointer; }
-.sitting-check:hover { background: var(--control-hover); }
-.sitting-more { padding: 8px 6px; width: min(340px, calc(100vw - 40px)); }
-.sitting-group { display: grid; gap: 10px; border: 0; margin: 0; min-width: 0; }
-.sitting-group legend { font-size: .84rem; font-weight: 600; color: #c1cfc3; margin-bottom: 8px; padding: 0; }
-.sitting-seg { display: flex; flex-wrap: wrap; gap: 6px; }
-.sitting-seg button { min-height: 34px; padding: 4px 12px; font-size: .86rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
-.sitting-seg button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: #26352b; }
-.sitting-range { display: flex; align-items: end; gap: 8px; }
-.sitting-range label { display: grid; gap: 4px; flex: 1; min-width: 0; font-size: .76rem; color: var(--muted); font-weight: 500; }
-.sitting-range input { width: 100%; min-height: 36px; padding: 6px 10px; color-scheme: dark; }
-.sitting-range > span[aria-hidden] { padding-bottom: 8px; color: var(--muted); }
-.sitting-pop-note { margin: 0; padding: 4px 10px 6px; font-size: .8rem; color: var(--muted); }
-.sitting-group .sitting-pop-note { padding: 0; }
-.sitting-count { margin: 0; color: var(--muted); font-size: .9rem; white-space: nowrap; }
-.sitting-count strong { color: var(--text); font-weight: 600; }
-.sitting-no-match { margin-top: 0; }
-.sitting-no-match p { margin: 0; color: var(--muted); }
+/* The Session filters above the ledger: Table, Played and Result, and the count line they drive. */
+.session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
+.session-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; }
+.session-pop { position: relative; }
+.session-pop-trigger { min-height: 36px; padding: 6px 10px 6px 12px; gap: 8px; font-size: .88rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
+.session-pop-trigger.is-active { border-color: var(--gold); color: var(--gold); background: #26352b; }
+.session-caret { display: inline-flex; transform: rotate(90deg); transition: transform 160ms cubic-bezier(.16, 1, .3, 1); }
+.session-pop-trigger[aria-expanded="true"] .session-caret { transform: rotate(-90deg); }
+.session-pop-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 220px; max-width: min(340px, calc(100vw - 40px)); padding: 6px; background: var(--raised); border: 1px solid var(--control-line); border-radius: 10px; box-shadow: 0 14px 30px rgb(0 0 0 / .45); transform-origin: top left; animation: session-grow 170ms cubic-bezier(.16, 1, .3, 1); }
+@keyframes session-grow { from { opacity: 0; transform: scale(.94); } }
+.session-checks { list-style: none; margin: 0; padding: 0; }
+.session-check { flex-direction: row; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; font-weight: 500; font-size: .9rem; color: var(--text); cursor: pointer; }
+.session-check:hover { background: var(--control-hover); }
+.session-more { padding: 8px 6px; width: min(340px, calc(100vw - 40px)); }
+.session-group { display: grid; gap: 10px; border: 0; margin: 0; min-width: 0; }
+.session-group legend { font-size: .84rem; font-weight: 600; color: #c1cfc3; margin-bottom: 8px; padding: 0; }
+.session-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.session-seg button { min-height: 34px; padding: 4px 12px; font-size: .86rem; font-weight: 500; background: var(--field); color: #c7d2c5; }
+.session-seg button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: #26352b; }
+.session-range { display: flex; align-items: end; gap: 8px; }
+.session-range label { display: grid; gap: 4px; flex: 1; min-width: 0; font-size: .76rem; color: var(--muted); font-weight: 500; }
+.session-range input { width: 100%; min-height: 36px; padding: 6px 10px; color-scheme: dark; }
+.session-range > span[aria-hidden] { padding-bottom: 8px; color: var(--muted); }
+.session-pop-note { margin: 0; padding: 4px 10px 6px; font-size: .8rem; color: var(--muted); }
+.session-group .session-pop-note { padding: 0; }
+.session-count { margin: 0; color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.session-count strong { color: var(--text); font-weight: 600; }
+.session-no-match { margin-top: 0; }
+.session-no-match p { margin: 0; color: var(--muted); }
 
 /*
- * A Sitting's sheet (ADR-0042, prototype B3a): a column beside the ledger, which stays whole, written as a ledger of its
+ * A Session's sheet (ADR-0042, prototype B3a): a column beside the ledger, which stays whole, written as a ledger of its
  * own: one row a Hand, its cards and decisions in one cell, its result a figure like any other. Beside the ledger it
  * sticks to the height of the scrolling area; on a phone it fills that area, with "All Sessions" back.
  */
-.sittings-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr) min(540px, 44vw); }
-.sittings-layout.has-sheet .tables-page { padding-inline: 28px; }
-.shell-scroller:has(.sittings-layout.has-sheet) { container-type: size; }
-.has-sheet .sittings-blinds-col, .has-sheet .ledger-row > .sittings-blinds, .has-sheet .sittings-span { display: none; }
-.has-sheet .sittings-table-col { width: 28%; }
-.has-sheet .sittings-action-col { width: 21%; }
-.sitting-sheet { position: sticky; top: 0; height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-left: 1px solid var(--line); background: #18231f; }
-.sitting-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); }
+.sessions-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.sessions-layout.has-sheet { grid-template-columns: minmax(0, 1fr) min(540px, 44vw); }
+.sessions-layout.has-sheet .tables-page { padding-inline: 28px; }
+.shell-scroller:has(.sessions-layout.has-sheet) { container-type: size; }
+.has-sheet .sessions-blinds-col, .has-sheet .ledger-row > .sessions-blinds, .has-sheet .sessions-span { display: none; }
+.has-sheet .sessions-table-col { width: 28%; }
+.has-sheet .sessions-action-col { width: 21%; }
+.session-sheet { position: sticky; top: 0; height: 100cqh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-left: 1px solid var(--line); background: #18231f; }
+.session-sheet { animation: sheet-in 260ms cubic-bezier(.16, 1, .3, 1); }
 @keyframes sheet-in { from { opacity: 0; transform: translateX(24px); } }
 .sheet-head { position: relative; display: grid; gap: 14px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
 .sheet-head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-right: 40px; font-size: 1.3rem; letter-spacing: -.015em; }
@@ -1174,7 +1174,7 @@ fieldset.composer-field { display: block; }
 .sheet-board-card { display: inline-flex; transition: filter 160ms cubic-bezier(.16, 1, .3, 1); }
 .sheet-board-card.is-to-come { filter: brightness(.38); }
 .sheet-no-board { color: var(--muted); font-size: .82rem; }
-/* A Sitting's sheet and Find hands review the User's decisions: each on its own line, in columns under the head's own
+/* A Session's sheet and Find hands review the User's decisions: each on its own line, in columns under the head's own
    (street, action, the pot it faced, its Decision Score in brass once a Score Summary covering it has finished). */
 .sheet-kicker { margin: 0 0 -10px; color: var(--gold); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .sheet-review-head, .sheet-review-decision { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px 40px; align-items: baseline; gap: 8px; }
@@ -1194,9 +1194,9 @@ fieldset.composer-field { display: block; }
 .sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 .sheet-note { display: grid; justify-items: start; gap: 14px; padding: 26px 24px; color: var(--muted); font-size: .9rem; }
 .sheet-problem { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 24px; }
-/* The hand filters over the Hands they filter, the sheet's own count, and the note that they carry between Sittings. */
+/* The hand filters over the Hands they filter, the sheet's own count, and the note that they carry between Sessions. */
 .sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
-.sheet-tools .sitting-pop:nth-child(n + 3) .sitting-pop-menu { left: auto; right: 0; transform-origin: top right; }
+.sheet-tools .session-pop:nth-child(n + 3) .session-pop-menu { left: auto; right: 0; transform-origin: top right; }
 .sheet-count { margin: 0; color: var(--muted); font-size: .84rem; white-space: nowrap; }
 .info-tip { position: relative; display: inline-flex; align-self: center; }
 .info-tip-button { width: 32px; height: 32px; min-height: 0; padding: 0; color: var(--muted); }
@@ -1224,9 +1224,9 @@ fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
 .score-wait.is-error strong { color: #f6dcc8; }
 .score-wait.is-error button { flex: none; margin-top: 0; }
 @media (max-width: 720px) {
-  .sittings-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
-  .shell-scroller:has(.sittings-layout.has-sheet) { container-type: normal; }
-  .sitting-sheet { position: absolute; inset: 0; z-index: 40; height: auto; border-left: 0; }
+  .sessions-layout.has-sheet { grid-template-columns: minmax(0, 1fr); }
+  .shell-scroller:has(.sessions-layout.has-sheet) { container-type: normal; }
+  .session-sheet { position: absolute; inset: 0; z-index: 40; height: auto; border-left: 0; }
   .sheet-back { display: inline-flex; }
   .sheet-close { display: none; }
   .sheet-head { padding: 14px 16px 16px; }
@@ -1288,14 +1288,14 @@ fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
   .ledger-row > .ledger-action { display: flex; align-items: center; }
   .ledger-history { display: inline-flex; align-items: center; min-height: 36px; margin-right: 12px; padding: 6px 10px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); }
   .ledger-history:hover { background: var(--control-hover); text-decoration: none; }
-  /* A Sitting's row on a phone: blinds, status and Played under the name; the result and the way in on the right. */
-  .sittings-ledger .ledger-row > td:nth-child(2), .sittings-ledger .ledger-row > td:nth-child(3), .sittings-ledger .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
-  .sittings-ledger .ledger-row > td:nth-child(3):empty { display: none; }
-  .ledger-row > .sittings-hands, .is-unplayed > .sittings-number { display: none; }
-  .ledger-row > .sittings-result { grid-column: 2; grid-row: 1; align-self: center; text-align: right; }
-  .sittings-ledger .ledger-row > .ledger-action { grid-row: 2 / span 3; justify-content: flex-end; }
-  .sittings-ledger .is-unplayed > .ledger-action { grid-row: 1 / span 4; }
-  .sittings-ledger .ledger-row > .ledger-action.is-quiet > :not(.ledger-history) { display: none; }
+  /* A Session's row on a phone: blinds, status and Played under the name; the result and the way in on the right. */
+  .sessions-ledger .ledger-row > td:nth-child(2), .sessions-ledger .ledger-row > td:nth-child(3), .sessions-ledger .ledger-row > td:nth-child(4) { padding-left: 54px; font-size: .82rem; }
+  .sessions-ledger .ledger-row > td:nth-child(3):empty { display: none; }
+  .ledger-row > .sessions-hands, .is-unplayed > .sessions-number { display: none; }
+  .ledger-row > .sessions-result { grid-column: 2; grid-row: 1; align-self: center; text-align: right; }
+  .sessions-ledger .ledger-row > .ledger-action { grid-row: 2 / span 3; justify-content: flex-end; }
+  .sessions-ledger .is-unplayed > .ledger-action { grid-row: 1 / span 4; }
+  .sessions-ledger .ledger-row > .ledger-action.is-quiet > :not(.ledger-history) { display: none; }
   .address-missing { padding-top: 56px; }
 }
 
@@ -1522,7 +1522,7 @@ a.quiet-button:hover { background: var(--control-hover); border-color: #6c8070; 
 .history-analysis-tab span { writing-mode: vertical-rl; font-weight: 600; letter-spacing: .04em; }
 .history-desk:not(.is-analyzing) .history-analysis-tab svg:last-child { transform: rotate(180deg); }
 
-/* The Hands: a line each, newest first, under their Sittings. The one on the table carries a brass edge. */
+/* The Hands: a line each, newest first, under their Sessions. The one on the table carries a brass edge. */
 .history-hands { grid-area: hands; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--line); background: #18231f; }
 .is-beside > .history-hands { border-top: 0; border-left: 1px solid var(--line); }
 .history-hands-head { display: flex; flex: none; align-items: center; gap: 4px 14px; padding: 4px 14px 4px 18px; border-bottom: 1px solid var(--line); }
@@ -1536,7 +1536,7 @@ a.quiet-button:hover { background: var(--control-hover); border-color: #6c8070; 
 .history-lines { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .history-lines ol { margin: 0; padding: 0; list-style: none; }
 .history-earlier { margin: 8px 18px 12px; }
-/* A divider over a run of Hands: a Sitting, whose "Review Session 2" leads to its sheet, or, quieter, a run of Watched Hands. */
+/* A divider over a run of Hands: a Session, whose "Review Session 2" leads to its sheet, or, quieter, a run of Watched Hands. */
 .history-divider { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; padding: 6px 18px 5px; background: var(--surface); color: var(--muted); font-size: .78rem; font-weight: 400; line-height: 1.3; }
 .history-divider > * + *::before { content: "·"; margin-right: 7px; color: var(--muted); }
 .history-divider-name { color: var(--text); font-size: .84rem; font-weight: 600; text-decoration: none; }
@@ -1763,10 +1763,10 @@ a.text-button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .history-summary-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-ask p { max-width: 52ch; color: var(--muted); font-size: .86rem; line-height: 1.5; }
 /* The Practice and Online pages' Score Summaries: Summarize all between the filters and the ledger, and Summarize
-   this Sitting under the sheet's head, drawn flush with the sheet rather than as a card. */
-.sittings-summary-controls { display: flex; align-items: flex-start; gap: 12px; }
-.sittings-summary-close { min-width: 34px; min-height: 34px; padding: 6px; margin: -4px -6px 0 0; color: var(--muted); }
-.sittings-summary.is-sitting .history-summary { margin: 0; border-width: 0 0 1px; border-radius: 0; background: #17221d; padding: 14px 16px; }
+   this Session under the sheet's head, drawn flush with the sheet rather than as a card. */
+.sessions-summary-controls { display: flex; align-items: flex-start; gap: 12px; }
+.sessions-summary-close { min-width: 34px; min-height: 34px; padding: 6px; margin: -4px -6px 0 0; color: var(--muted); }
+.sessions-summary.is-session .history-summary { margin: 0; border-width: 0 0 1px; border-radius: 0; background: #17221d; padding: 14px 16px; }
 .history-summary-ask .primary { min-height: 42px; padding-inline: 18px; }
 .history-summary-means { display: grid; grid-template-columns: max-content max-content 1fr; grid-template-rows: auto auto; align-items: end; gap: 6px 40px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .history-summary-mean { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: end; min-width: 0; }
@@ -1811,7 +1811,7 @@ a.text-button:hover { text-decoration: underline; text-underline-offset: 4px; }
   .history-summary-table thead th { font-size: .74rem; }
 }
 
-/* Side-by-side Score Summaries: one column per Strategy, the Reference Strategy first, in the Sittings and Table History. */
+/* Side-by-side Score Summaries: one column per Strategy, the Reference Strategy first, in the Sessions and Table History. */
 .summary-compare { margin-top: 16px; }
 .history-summary-columns { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 6px; }
 .history-summary-column { container-type: inline-size; min-width: 0; padding-top: 4px; }
@@ -1837,20 +1837,20 @@ a.text-button:hover { text-decoration: underline; text-underline-offset: 4px; }
 }
 
 /*
- * Find hands (ADR-0042, prototype B3a): the same sheet beside the ledger, its Hands grouped under the Sitting each was
- * played in. A group's header opens that Sitting; the Sitting's sheet has "Found hands" back. Result is neutral.
+ * Find hands (ADR-0042, prototype B3a): the same sheet beside the ledger, its Hands grouped under the Session each was
+ * played in. A group's header opens that Session; the Session's sheet has "Found hands" back. Result is neutral.
  */
-.sittings-tools { display: contents; }
-.sittings-find.is-on { border-color: var(--gold); color: var(--gold); }
+.sessions-tools { display: contents; }
+.sessions-find.is-on { border-color: var(--gold); color: var(--gold); }
 .sheet-note-line { margin: 0; color: var(--muted); font-size: .84rem; }
 .sheet-found { justify-self: start; gap: 6px; }
 .sheet-count strong { color: var(--text); font-weight: 600; }
 .found-group > th { padding: 18px 24px 8px; text-align: left; font-weight: 400; background: var(--surface); border-bottom: 1px solid var(--line); }
-.found-sitting { display: inline-flex; align-items: baseline; gap: 8px; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
-.found-sitting svg { align-self: center; color: var(--muted); transition: transform 150ms, color 150ms; }
-.found-sitting:hover { background: none; color: var(--gold-hover); }
-.found-sitting:hover svg { color: var(--gold); transform: translateX(2px); }
-.found-sitting:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+.found-session { display: inline-flex; align-items: baseline; gap: 8px; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.found-session svg { align-self: center; color: var(--muted); transition: transform 150ms, color 150ms; }
+.found-session:hover { background: none; color: var(--gold-hover); }
+.found-session:hover svg { color: var(--gold); transform: translateX(2px); }
+.found-session:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
 .found-meta { display: block; margin-top: 2px; color: var(--muted); font-size: .8rem; }
 @media (max-width: 720px) {
   .found-group > th { padding: 14px 16px 8px; }

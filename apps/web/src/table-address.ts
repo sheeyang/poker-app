@@ -34,12 +34,12 @@ export function returnPath(from: unknown): string | undefined {
   return typeof from === 'string' && from.length <= 2000 && /^\/(?:practice|online)(?:\?[^#\s]*)?$/.test(from) ? from : undefined;
 }
 
-/** What Table History's back link says for the page it returns to: the Sitting open there, Found hands, or the page itself. */
+/** What Table History's back link says for the page it returns to: the Session open there, Found hands, or the page itself. */
 export function returnLabel(from: string): string {
   const [path, query = ''] = from.split('?');
   const search = new URLSearchParams(query);
-  const sitting = /:([1-9]\d*)$/.exec(search.get('sitting') ?? '');
-  if (sitting) return `Back to Session ${sitting[1]}`;
+  const session = /:([1-9]\d*)$/.exec(search.get('session') ?? '');
+  if (session) return `Back to Session ${session[1]}`;
   if (search.get('find') === 'hands') return 'Back to Found hands';
   return `Back to ${modeLabel(path === '/online' ? 'online' : 'practice')} tables`;
 }

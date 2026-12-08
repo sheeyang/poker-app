@@ -1,10 +1,10 @@
-import type { SittingsScoreAnalysis } from '@poker/contracts';
+import type { SessionsScoreAnalysis } from '@poker/contracts';
 import type { Followed } from './request-progress.js';
 import { progressFigures } from './summary-figures.js';
 
 /**
  * A score range waiting for analysis on the Practice and Online pages (ADR-0042, keeping ADR-0041's rule), pure. The
- * Sittings reads apply the other filters at once and report `scoreAnalysis` while a Decision Score or Action Rank Score
+ * Sessions reads apply the other filters at once and report `scoreAnalysis` while a Decision Score or Action Rank Score
  * range waits; the line under the filter row says so, and the counts and dimming tighten when it is complete.
  */
 
@@ -19,7 +19,7 @@ export interface ScoreAnalysisLine {
   readonly retry: boolean;
 }
 /** The line for a read's score analysis; nothing with no score range, and nothing once the range has applied. */
-export function scoreAnalysisLine(analysis: SittingsScoreAnalysis | undefined): ScoreAnalysisLine | undefined {
+export function scoreAnalysisLine(analysis: SessionsScoreAnalysis | undefined): ScoreAnalysisLine | undefined {
   if (!analysis || analysis.status === 'complete') return undefined;
   const { state, fraction } = progressFigures(analysis);
   return analysis.status === 'error'
@@ -27,11 +27,11 @@ export function scoreAnalysisLine(analysis: SittingsScoreAnalysis | undefined): 
     : { state: state!, note: 'Your score range applies once every analysis has finished.', fraction: fraction!, retry: false };
 }
 /**
- * A read's score analysis as the Trainer follows it on the user channel (`sittings-scored`): its count rises with
+ * A read's score analysis as the Trainer follows it on the user channel (`sessions-scored`): its count rises with
  * `progress` while it is Analyzing, and its completion or failure notice has the read made again.
  */
-export const followedScoreAnalysis: Followed<SittingsScoreAnalysis> = {
-  resource: 'sittings-scored',
+export const followedScoreAnalysis: Followed<SessionsScoreAnalysis> = {
+  resource: 'sessions-scored',
   pending: analysis => analysis.status === 'pending',
   settled: analysis => analysis.status !== 'pending',
   count: analysis => analysis.progress,

@@ -7,7 +7,7 @@ import { TablesScreen } from './tables-screen.js';
 import { TableScreen } from './trainer.js';
 import { TableHistoryScreen } from './table-history-screen.js';
 import { historySearch, tableSearch } from './table-address.js';
-import { modePageSearch } from './sitting-sheet.js';
+import { modePageSearch } from './session-sheet.js';
 import './styles.css';
 
 // The shell is the root layout: every page renders inside it, so moving between pages never remounts it.

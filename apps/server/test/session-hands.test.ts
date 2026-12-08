@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import type { SittingHands, TableHandReplay, TableHistory } from '@poker/contracts';
+import type { SessionHands, TableHandReplay, TableHistory } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import type { TableControllerCommands } from '../src/mutations.js';
 import { ManualClock } from './fixtures/clock.js';
 import { practiceScripts } from './fixtures/practice-scripts.js';
 
-// A Sitting's Hands (ADR-0042), read through the server's HTTP API, against a real PostgreSQL test database. Time stands
+// A Session's Hands (ADR-0042), read through the server's HTTP API, against a real PostgreSQL test database. Time stands
 // still until a test moves it, so each script says when its Hand completes.
 const clock = new ManualClock();
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -25,16 +25,16 @@ beforeAll(async () => {
 afterAll(async () => { await server?.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); await administration.end(); });
 
 const tableHistory = async (id: string, cookie: string): Promise<TableHistory> => (await get('/api/tables/' + id + '/history', cookie)).json();
-/** One page of a Sitting's Hands, as the response came. */
-const sittingHands = (id: string, number: number, cookie: string, page: { limit?: number; offset?: number } = {}) =>
-  get(`/api/tables/${id}/sittings/${number}/hands?` + new URLSearchParams({ ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), cookie);
-const sittingHandsOk = async (...args: Parameters<typeof sittingHands>): Promise<SittingHands> => { const response = await sittingHands(...args); expect(response.status).toBe(200); return response.json(); };
+/** One page of a Session's Hands, as the response came. */
+const sessionHands = (id: string, number: number, cookie: string, page: { limit?: number; offset?: number } = {}) =>
+  get(`/api/tables/${id}/sessions/${number}/hands?` + new URLSearchParams({ ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), cookie);
+const sessionHandsOk = async (...args: Parameters<typeof sessionHands>): Promise<SessionHands> => { const response = await sessionHands(...args); expect(response.status).toBe(200); return response.json(); };
 
 const { guest, get, practice, threeBet, walk, smallBlindFold, steal } = practiceScripts({ base: () => base, clock, controller: () => controller });
 const minute = 60_000;
 
 
-test("a Sitting's Hands come newest first, each with its Position, the User's hole cards, the board, every decision, the net result and where its Replay opens; a walk is listed with no decisions", async () => {
+test("a Session's Hands come newest first, each with its Position, the User's hole cards, the board, every decision, the net result and where its Replay opens; a walk is listed with no decisions", async () => {
   const t = await practice(await guest('Ann'));
   await threeBet(t);
   await walk(t, clock.now() + minute);
@@ -44,8 +44,8 @@ test("a Sitting's Hands come newest first, each with its Position, the User's ho
   const handOf = (handNumber: number) => history.hands.find(hand => hand.handNumber === handNumber)!;
   const own = (handNumber: number) => handOf(handNumber).dealtIn.find(dealt => dealt.participantId === history.viewerParticipantId)!.holeCards;
 
-  const { sitting, total, offset, hands } = await sittingHandsOk(t.id, 1, t.owner);
-  expect(sitting).toMatchObject({ tableId: t.id, mode: 'practice', number: 1, handCount: 4, net: 190 + 10 - 10 + 30, latest: true });
+  const { session, total, offset, hands } = await sessionHandsOk(t.id, 1, t.owner);
+  expect(session).toMatchObject({ tableId: t.id, mode: 'practice', number: 1, handCount: 4, net: 190 + 10 - 10 + 30, latest: true });
   expect([total, offset]).toEqual([4, 0]);
   expect(hands.map(hand => hand.handNumber)).toEqual([4, 3, 2, 1]);
   expect(hands.map(hand => hand.completedAt)).toEqual(history.hands.map(hand => hand.completedAt).reverse());
@@ -73,44 +73,44 @@ test("a Sitting's Hands come newest first, each with its Position, the User's ho
   expect(decision.decisionId.endsWith('/' + decision.step)).toBe(true);
 });
 
-test("a Sitting lists fifty Hands a page, and its totals cover every page", async () => {
+test("a Session lists fifty Hands a page, and its totals cover every page", async () => {
   const t = await practice(await guest('Ann'));
   const scripts = [steal, walk, smallBlindFold];
   for (let index = 0; index < 51; index++) await scripts[index % 3]!(t, clock.now() + minute);
-  const first = await sittingHandsOk(t.id, 1, t.owner);
+  const first = await sessionHandsOk(t.id, 1, t.owner);
   expect(first).toMatchObject({ total: 51, offset: 0 });
-  expect(first.sitting).toMatchObject({ handCount: 51, number: 1 });
+  expect(first.session).toMatchObject({ handCount: 51, number: 1 });
   expect(first.hands.map(hand => hand.handNumber)).toEqual(Array.from({ length: 50 }, (_, index) => 51 - index));
-  const second = await sittingHandsOk(t.id, 1, t.owner, { offset: 50 });
+  const second = await sessionHandsOk(t.id, 1, t.owner, { offset: 50 });
   expect(second).toMatchObject({ total: 51, offset: 50 });
   expect(second.hands.map(hand => hand.handNumber)).toEqual([1]);
-  expect((await sittingHandsOk(t.id, 1, t.owner, { limit: 3, offset: 1 })).hands.map(hand => hand.handNumber)).toEqual([50, 49, 48]);
+  expect((await sessionHandsOk(t.id, 1, t.owner, { limit: 3, offset: 1 })).hands.map(hand => hand.handNumber)).toEqual([50, 49, 48]);
 }, 180_000);
 
-test("a Sitting lists its own Hands only, and a table's Sittings are read by their number", async () => {
+test("a Session lists its own Hands only, and a table's Sessions are read by their number", async () => {
   const t = await practice(await guest('Ann'));
   await threeBet(t);
   await walk(t, clock.now() + minute);
   clock.advance(31 * minute);
   await smallBlindFold(t);
-  expect((await sittingHandsOk(t.id, 1, t.owner)).hands.map(hand => hand.handNumber)).toEqual([2, 1]);
-  const second = await sittingHandsOk(t.id, 2, t.owner);
+  expect((await sessionHandsOk(t.id, 1, t.owner)).hands.map(hand => hand.handNumber)).toEqual([2, 1]);
+  const second = await sessionHandsOk(t.id, 2, t.owner);
   expect(second.hands.map(hand => hand.handNumber)).toEqual([3]);
-  expect(second.sitting).toMatchObject({ number: 2, latest: true, handCount: 1, net: -10 });
+  expect(second.session).toMatchObject({ number: 2, latest: true, handCount: 1, net: -10 });
 });
 
-test("a User cannot read another User's Sitting, nor one that is not there, nor without signing in", async () => {
+test("a User cannot read another User's Session, nor one that is not there, nor without signing in", async () => {
   const t = await practice(await guest('Ann'));
   await threeBet(t);
   const stranger = await guest('Ben');
   for (const [number, cookie] of [[1, stranger], [2, t.owner], [0, t.owner], [-1, t.owner], [1.5, t.owner]] as const) {
-    const response = await sittingHands(t.id, number, cookie);
+    const response = await sessionHands(t.id, number, cookie);
     expect(response.status).toBe(404);
     expect((await response.json()).rejection.code).toBe('not-found');
   }
-  expect((await sittingHands(randomUUID(), 1, t.owner)).status).toBe(404);
-  expect((await sittingHands('not-a-table', 1, t.owner)).status).toBe(404);
-  expect((await fetch(`${base}/api/tables/${t.id}/sittings/1/hands`)).status).toBe(401);
+  expect((await sessionHands(randomUUID(), 1, t.owner)).status).toBe(404);
+  expect((await sessionHands('not-a-table', 1, t.owner)).status).toBe(404);
+  expect((await fetch(`${base}/api/tables/${t.id}/sessions/1/hands`)).status).toBe(401);
   // Hers still reads.
-  expect((await sittingHands(t.id, 1, t.owner)).status).toBe(200);
+  expect((await sessionHands(t.id, 1, t.owner)).status).toBe(200);
 });

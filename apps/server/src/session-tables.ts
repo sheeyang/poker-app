@@ -1,9 +1,9 @@
 import type { HistoryFilter, TableMode } from '@poker/contracts';
-import { sittingAdmitted, tableSittings } from '@poker/research';
+import { sessionAdmitted, tableSessions } from '@poker/research';
 import { TableRestorationError } from './mutations.js';
 import { completedHands, historyViewer, type ReadableTable } from './readable-table.js';
 
-/** Where the Sittings reads and the Sittings summaries find a User's tables: those of a mode, and how a User may read one. */
+/** Where the Sessions reads and the Sessions summaries find a User's tables: those of a mode, and how a User may read one. */
 export interface TableSources {
   /** The tables of `mode` the User has ever been a Participant at, in any status. */
   participationsIn(userId: string, mode: TableMode): Promise<readonly { readonly tableId: string }[]>;
@@ -12,7 +12,7 @@ export interface TableSources {
 
 /**
  * Every table of `mode` the User may read, one at a time, each through `readableTable`, the one rule for reading a
- * table's history. A saved table whose record cannot be restored is skipped: it adds no Sitting.
+ * table's history. A saved table whose record cannot be restored is skipped: it adds no Session.
  */
 export async function* readableTablesOf({ participationsIn, readableTable }: TableSources, userId: string, mode: TableMode): AsyncGenerator<ReadableTable> {
   for (const { tableId } of await participationsIn(userId, mode)) {
@@ -22,8 +22,8 @@ export async function* readableTablesOf({ participationsIn, readableTable }: Tab
   }
 }
 
-/** The Sittings at `table` that the Sitting filters of `filter` admit: those the ledger lists. */
-export function admittedSittings(table: ReadableTable, filter: HistoryFilter) {
+/** The Sessions at `table` that the Session filters of `filter` admit: those the ledger lists. */
+export function admittedSessions(table: ReadableTable, filter: HistoryFilter) {
   const viewer = historyViewer(table);
-  return tableSittings(completedHands(table), viewer).filter(sitting => sittingAdmitted({ tableId: viewer.tableId, ...sitting }, filter));
+  return tableSessions(completedHands(table), viewer).filter(session => sessionAdmitted({ tableId: viewer.tableId, ...session }, filter));
 }

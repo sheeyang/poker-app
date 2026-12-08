@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableTable, type TableHistoryHand, type TableSchedule } from '@poker/contracts';
 import { completedLabel, handOnTable, handRows, historyGroups, historyPageSize, historyStanding, neighbourHands, pagedRows, returnBar, scopedRows } from '../src/table-history.js';
-import { clockTime, playedLabel } from '../src/sittings-ledger.js';
+import { clockTime, playedLabel } from '../src/sessions-ledger.js';
 import { summaryFigures } from '../src/summary-figures.js';
 
 const hand = (change: Partial<TableHistoryHand> = {}): TableHistoryHand => ({
@@ -18,11 +18,11 @@ describe('the Table History ledger rows', () => {
   it('give the viewer’s own cards and the final board', () => {
     expect(handRows([hand()], 'you', 20)[0]).toMatchObject({ holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'] });
   });
-  it('give the time it completed, the viewer’s Position and their Sitting, but not their decisions: reviewing those is a Sitting’s', () => {
-    const [row] = handRows([hand({ position: 'BTN', sitting: 2, decisions: [
+  it('give the time it completed, the viewer’s Position and their Session, but not their decisions: reviewing those is a Session’s', () => {
+    const [row] = handRows([hand({ position: 'BTN', session: 2, decisions: [
       { decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop', action: { type: 'raise', raiseTo: 60 } },
     ] })], 'you', 20);
-    expect(row).toMatchObject({ handId: 'hand-37', time: clockTime(new Date(Date.UTC(2026, 10, 22, 14, 5))), position: 'BTN', sitting: 2 });
+    expect(row).toMatchObject({ handId: 'hand-37', time: clockTime(new Date(Date.UTC(2026, 10, 22, 14, 5))), position: 'BTN', session: 2 });
     expect(row).not.toHaveProperty('decisions');
     expect(row).not.toHaveProperty('noDecision');
   });
@@ -30,7 +30,7 @@ describe('the Table History ledger rows', () => {
     const [row] = handRows([hand({ showdown: false, dealtIn: [{ participantId: 'you', name: 'Alex', holeCards: ['Ah', 'Qs'] }, { participantId: 'rex', name: 'Rex' }], payouts: [{ participantId: 'rex', amount: 60 }, { participantId: 'rex', amount: 20 }, { participantId: 'you', amount: 30 }] })], 'you', 20);
     expect(row!.winners).toEqual(['Rex won 4 BB', 'You won 1.5 BB']);
   });
-  it('give the viewer’s net result in signed big blinds, as the Sittings ledger does', () => {
+  it('give the viewer’s net result in signed big blinds, as the Sessions ledger does', () => {
     expect(handRows([hand({ viewerNet: 70 })], 'you', 20)[0]!.result).toBe('+3.5 BB');
     expect(handRows([hand({ viewerNet: -40 })], 'you', 20)[0]!.result).toBe('−2 BB');
     expect(handRows([hand({ viewerNet: 0 })], 'you', 20)[0]!.result).toBe('0 BB');
@@ -38,18 +38,18 @@ describe('the Table History ledger rows', () => {
   it('give a Watched Hand no cards of the viewer’s and no result', () => {
     const [row] = handRows([hand({ viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex', holeCards: ['9d', '9s'] }, { participantId: 'mo', name: 'Mo', holeCards: ['2c', '2d'] }], payouts: [{ participantId: 'rex', amount: 70 }, { participantId: 'mo', amount: 70 }] })], 'you', 20);
     expect(row).toMatchObject({ dealtIn: false, board: ['As', 'Kd', '7c', '2h', 'Tc'], winners: ['Rex won 3.5 BB', 'Mo won 3.5 BB'] });
-    for (const absent of ['holeCards', 'position', 'sitting', 'result']) expect(row).not.toHaveProperty(absent);
+    for (const absent of ['holeCards', 'position', 'session', 'result']) expect(row).not.toHaveProperty(absent);
   });
 });
 
 describe('the Table History row of the Hand being replayed', () => {
   const decisions = [{ decisionId: 'hand-37/decision-1', step: 'decision-1', street: 'preflop' as const, action: { type: 'call' as const } }];
-  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70, position: 'BB', sitting: 1, decisions })], 'you', 20, concealed);
+  const before = (concealed: string | undefined) => handRows([hand({ handId: 'hand-36', handNumber: 36 }), hand({ viewerNet: 70, position: 'BB', session: 1, decisions })], 'you', 20, concealed);
   it('shows its whole board but no winners or result until its result step', () => {
     const [selected] = before('hand-37');
     const completedAt = Date.UTC(2026, 10, 22, 14, 5);
     expect(selected).toEqual({ key: 'hand-37', handId: 'hand-37', handNumber: 37, label: 'Hand 37', completedAt, time: clockTime(new Date(completedAt)), dealtIn: true, concealed: true,
-      position: 'BB', holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], sitting: 1, winners: [] });
+      position: 'BB', holeCards: ['Ah', 'Qs'], board: ['As', 'Kd', '7c', '2h', 'Tc'], session: 1, winners: [] });
   });
   it('shows its winners and result at the result step', () => {
     const [selected] = before(undefined);
@@ -82,24 +82,24 @@ describe('the Table History ledger’s dividers', () => {
   const minute = 60_000, start = Date.UTC(2026, 10, 22, 14, 0), now = start + 60 * minute;
   const at = (number: number, minutes: number, change: Partial<TableHistoryHand> = {}) => hand({ handId: `hand-${number}`, handNumber: number, completedAt: start + minutes * minute, ...change });
   const watched = { viewerDealtIn: false, dealtIn: [{ participantId: 'rex', name: 'Rex' }] };
-  // Newest first: two Watched Hands after the viewer left, Sitting 2 with a Watched Hand inside its span, then Sitting 1.
-  const hands = [at(7, 50, watched), at(6, 48, watched), at(5, 40, { sitting: 2 }), at(4, 35, watched), at(3, 30, { sitting: 2 }), at(2, 2, { sitting: 1 }), at(1, 0, { sitting: 1 })];
-  const sittings = [
+  // Newest first: two Watched Hands after the viewer left, Session 2 with a Watched Hand inside its span, then Session 1.
+  const hands = [at(7, 50, watched), at(6, 48, watched), at(5, 40, { session: 2 }), at(4, 35, watched), at(3, 30, { session: 2 }), at(2, 2, { session: 1 }), at(1, 0, { session: 1 })];
+  const sessions = [
     { number: 2, startedAt: start + 30 * minute, endedAt: start + 40 * minute, handCount: 2, net: 240 },
     { number: 1, startedAt: start, endedAt: start + 2 * minute, handCount: 2, net: -40 },
   ];
-  const groups = historyGroups(handRows(hands, 'you', 20), sittings, 20, now);
-  it('put each run of Hands under its Sitting, a Watched Hand within a Sitting’s span included, and Watched Hands outside every Sitting under a Watched divider', () => {
-    expect(groups.map(group => [group.kind, group.rows.map(row => row.handNumber)])).toEqual([['watched', [7, 6]], ['sitting', [5, 4, 3]], ['sitting', [2, 1]]]);
+  const groups = historyGroups(handRows(hands, 'you', 20), sessions, 20, now);
+  it('put each run of Hands under its Session, a Watched Hand within a Session’s span included, and Watched Hands outside every Session under a Watched divider', () => {
+    expect(groups.map(group => [group.kind, group.rows.map(row => row.handNumber)])).toEqual([['watched', [7, 6]], ['session', [5, 4, 3]], ['session', [2, 1]]]);
   });
-  it('count a Sitting’s own Hands and result from the Sitting, as the Sittings ledger does, not the Watched Hands within it', () => {
-    expect(groups[1]).toMatchObject({ kind: 'sitting', number: 2, played: playedLabel(start + 30 * minute, start + 40 * minute, now), hands: '2 hands', result: '+12 BB' });
+  it('count a Session’s own Hands and result from the Session, as the Sessions ledger does, not the Watched Hands within it', () => {
+    expect(groups[1]).toMatchObject({ kind: 'session', number: 2, played: playedLabel(start + 30 * minute, start + 40 * minute, now), hands: '2 hands', result: '+12 BB' });
     expect(groups[2]).toMatchObject({ number: 1, hands: '2 hands', result: '−2 BB' });
   });
   it('give a Watched divider the span and count of the Hands under it', () => {
     expect(groups[0]).toMatchObject({ kind: 'watched', played: playedLabel(start + 48 * minute, start + 50 * minute, now), hands: '2 hands' });
   });
-  it('give a ledger with no Sittings one Watched divider', () => {
+  it('give a ledger with no Sessions one Watched divider', () => {
     expect(historyGroups(handRows([at(2, 1, watched)], 'you', 20), [], 20, now).map(group => [group.kind, group.hands])).toEqual([['watched', '1 hand']]);
   });
 });
@@ -151,7 +151,7 @@ describe('previous and next Hand', () => {
 });
 
 describe('why a viewer of Table History cannot play there', () => {
-  const list = { tableId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [], sittings: [] };
+  const list = { tableId: 't', viewerParticipantId: 'you', mode: 'online' as const, seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 }, hands: [], sessions: [] };
   it('says nothing to a Participant still at the table', () => {
     expect(historyStanding(list)).toBeUndefined();
   });

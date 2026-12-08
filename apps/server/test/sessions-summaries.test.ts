@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTable, type SittingBreakdown, type SittingHands, type Sittings, type SittingsSummary, type StrategyDescriptor, type TableMode } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, historyFilterParams, type ConcreteAction, type HistoryFilter, type ObservableGameView, type ObservableTable, type SessionBreakdown, type SessionHands, type Sessions, type SessionsSummary, type StrategyDescriptor, type TableMode } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
 import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
-// Score Summaries over Sittings (ADR-0042): Summarize all over the Sittings the ledger lists, and Summarize this Sitting.
-// Time stands still except at play timers; a test moves it on to start a new Sitting.
+// Score Summaries over Sessions (ADR-0042): Summarize all over the Sessions the ledger lists, and Summarize this Session.
+// Time stands still except at play timers; a test moves it on to start a new Session.
 const clock = new InstantClock();
 const hour = 3_600_000;
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -96,25 +96,25 @@ async function fixture(concurrency = 2) {
     await playerAct(t, { type: 'fold' });
   }
   const configure = async (cookie: string, referenceStrategy: StrategyDescriptor) => expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { ...defaultTrainerConfiguration, referenceStrategy } }) })).status).toBe(200);
-  /** Asks for a Score Summary over the decisions of the Sittings of `mode` that `filter` declares, broken down by `breakdown` when it is given. */
-  const request = (cookie: string, filter: HistoryFilter = {}, breakdown?: string, strategy?: unknown, mode: TableMode = 'practice') => post('/sittings/summaries', cookie, { mode, filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}), ...(strategy !== undefined ? { strategy } : {}) });
-  async function summarize(cookie: string, filter: HistoryFilter = {}, breakdown?: SittingBreakdown, strategy?: StrategyDescriptor, mode: TableMode = 'practice'): Promise<SittingsSummary> {
+  /** Asks for a Score Summary over the decisions of the Sessions of `mode` that `filter` declares, broken down by `breakdown` when it is given. */
+  const request = (cookie: string, filter: HistoryFilter = {}, breakdown?: string, strategy?: unknown, mode: TableMode = 'practice') => post('/sessions/summaries', cookie, { mode, filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}), ...(strategy !== undefined ? { strategy } : {}) });
+  async function summarize(cookie: string, filter: HistoryFilter = {}, breakdown?: SessionBreakdown, strategy?: StrategyDescriptor, mode: TableMode = 'practice'): Promise<SessionsSummary> {
     const response = await request(cookie, filter, breakdown, strategy, mode);
     expect(response.status).toBe(200);
     return response.json();
   }
-  const readSummary = (cookie: string, requestId: string) => get('/sittings/summaries/' + requestId, cookie);
-  const current = async (cookie: string, requestId: string): Promise<SittingsSummary> => { const response = await readSummary(cookie, requestId); expect(response.status).toBe(200); return response.json(); };
-  const retry = (cookie: string, requestId: string) => post('/sittings/summaries/' + requestId + '/retry', cookie, {});
-  /** The User's Sittings of `mode`, as the ledger lists them under `filter`. */
-  const sittings = async (cookie: string, filter: HistoryFilter = {}, mode: TableMode = 'practice'): Promise<Sittings> => (await get('/sittings?' + new URLSearchParams({ mode, ...historyFilterParams(filter) }), cookie)).json();
-  const sittingHands = async (cookie: string, tableId: string, number: number): Promise<SittingHands> => (await get(`/tables/${tableId}/sittings/${number}/hands`, cookie)).json();
+  const readSummary = (cookie: string, requestId: string) => get('/sessions/summaries/' + requestId, cookie);
+  const current = async (cookie: string, requestId: string): Promise<SessionsSummary> => { const response = await readSummary(cookie, requestId); expect(response.status).toBe(200); return response.json(); };
+  const retry = (cookie: string, requestId: string) => post('/sessions/summaries/' + requestId + '/retry', cookie, {});
+  /** The User's Sessions of `mode`, as the ledger lists them under `filter`. */
+  const sessions = async (cookie: string, filter: HistoryFilter = {}, mode: TableMode = 'practice'): Promise<Sessions> => (await get('/sessions?' + new URLSearchParams({ mode, ...historyFilterParams(filter) }), cookie)).json();
+  const sessionHands = async (cookie: string, tableId: string, number: number): Promise<SessionHands> => (await get(`/tables/${tableId}/sessions/${number}/hands`, cookie)).json();
   /** Every evaluation asked for so far has answered. */
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
   /** The evaluations asked for under `descriptor`, and those of them still waiting for an answer. */
   const under = (descriptor: StrategyDescriptor) => evaluations.filter(evaluation => evaluation.descriptor.policy.id === descriptor.policy.id && evaluation.descriptor.selector.id === descriptor.selector.id);
   const waiting = (descriptor: StrategyDescriptor) => under(descriptor).filter(evaluation => !evaluation.answered);
-  return { base, evaluations, guest, practice, read, checkDown, foldPreflop, configure, request, summarize, readSummary, current, retry, sittings, sittingHands, idle, under, waiting, answer,
+  return { base, evaluations, guest, practice, read, checkDown, foldPreflop, configure, request, summarize, readSummary, current, retry, sessions, sessionHands, idle, under, waiting, answer,
     hold() { holding = true; },
     release() { holding = false; holdingUnder = undefined; for (const evaluation of evaluations) if (!evaluation.answered) answer(evaluation); },
     fail(count: number) { failing = count; },
@@ -128,12 +128,12 @@ let f: Fixture;
 beforeAll(async () => { f = await fixture(); fixtures.push(f); });
 
 /**
- * A User with three Practice Sittings. At the first table a Hand checked down (a preflop call, then checks on the flop,
- * turn and river, all scoring 1) is its Sitting 1; two hours later a preflop fold (scoring 0) is its Sitting 2. At the
- * second table a preflop fold (0) is its Sitting 1. Their Reference Strategy is then one no post-action analysis ran
+ * A User with three Practice Sessions. At the first table a Hand checked down (a preflop call, then checks on the flop,
+ * turn and river, all scoring 1) is its Session 1; two hours later a preflop fold (scoring 0) is its Session 2. At the
+ * second table a preflop fold (0) is its Session 1. Their Reference Strategy is then one no post-action analysis ran
  * under, so every decision needs a new analysis.
  */
-async function threeSittings(fixture: Fixture = f) {
+async function threeSessions(fixture: Fixture = f) {
   const cookie = await fixture.guest();
   const first = await fixture.practice(cookie);
   await fixture.checkDown(first);
@@ -143,57 +143,57 @@ async function threeSittings(fixture: Fixture = f) {
   await fixture.foldPreflop(second);
   await fixture.idle();
   await fixture.configure(cookie, highestProbabilityPlayingStrategy);
-  const listed = (await fixture.sittings(cookie)).sittings;
-  const sitting = (table: { id: string }, number: number) => listed.find(each => each.tableId === table.id && each.number === number)!;
-  return { cookie, first, second, sitting };
+  const listed = (await fixture.sessions(cookie)).sessions;
+  const session = (table: { id: string }, number: number) => listed.find(each => each.tableId === table.id && each.number === number)!;
+  return { cookie, first, second, session };
 }
-/** What Summarize this Sitting asks for: the Sitting's table, and its span as the window. */
-const thisSitting = (sitting: { tableId: string; startedAt: number; endedAt: number }, hand: HistoryFilter = {}): HistoryFilter => ({ ...hand, tables: [sitting.tableId], window: { min: sitting.startedAt, max: sitting.endedAt } });
+/** What Summarize this Session asks for: the Session's table, and its span as the window. */
+const thisSession = (session: { tableId: string; startedAt: number; endedAt: number }, hand: HistoryFilter = {}): HistoryFilter => ({ ...hand, tables: [session.tableId], window: { min: session.startedAt, max: session.endedAt } });
 /** The summary once its whole set's summary and every bucket's have finished. */
-async function finished(cookie: string, asked: SittingsSummary, fixture: Fixture = f): Promise<SittingsSummary> {
+async function finished(cookie: string, asked: SessionsSummary, fixture: Fixture = f): Promise<SessionsSummary> {
   await expect.poll(async () => { const now = await fixture.current(cookie, asked.requestId); return [now.summary, ...(now.buckets ?? []).map(bucket => bucket.summary)].every(each => each.status !== 'pending'); }).toBe(true);
   return fixture.current(cookie, asked.requestId);
 }
 /** How many decisions the whole set's summary covers, and its two means once complete (its status otherwise). */
-const scores = (summary: SittingsSummary) => summary.summary.status === 'complete' ? [summary.summary.decisionCount, summary.summary.averages.decisionScore, summary.summary.averages.actionRankScore] : [summary.summary.decisionCount, summary.summary.status];
+const scores = (summary: SessionsSummary) => summary.summary.status === 'complete' ? [summary.summary.decisionCount, summary.summary.averages.decisionScore, summary.summary.averages.actionRankScore] : [summary.summary.decisionCount, summary.summary.status];
 
-test('Summarize all covers every decision in the Sittings the ledger lists, and the hand filters narrow it', async () => {
-  const { cookie, first, sitting } = await threeSittings();
+test('Summarize all covers every decision in the Sessions the ledger lists, and the hand filters narrow it', async () => {
+  const { cookie, first, session } = await threeSessions();
   // Six decisions: four scoring 1 and two scoring 0.
   const all = await finished(cookie, await f.summarize(cookie));
   expect(all).toMatchObject({ mode: 'practice', referenceStrategy: highestProbabilityPlayingStrategy });
   expect(scores(all)).toEqual([6, 4 / 6, 4 / 6]);
-  // The Table filter lists the first table's two Sittings only.
+  // The Table filter lists the first table's two Sessions only.
   expect(scores(await finished(cookie, await f.summarize(cookie, { tables: [first.id] })))).toEqual([5, 0.8, 0.8]);
-  // Played lists the Sittings with any part from the first table's Sitting 2 on: the two folds.
-  expect(scores(await finished(cookie, await f.summarize(cookie, { window: { min: sitting(first, 2).startedAt } })))).toEqual([2, 0, 0]);
-  // Hand filters narrow the decisions of the listed Sittings.
+  // Played lists the Sessions with any part from the first table's Session 2 on: the two folds.
+  expect(scores(await finished(cookie, await f.summarize(cookie, { window: { min: session(first, 2).startedAt } })))).toEqual([2, 0, 0]);
+  // Hand filters narrow the decisions of the listed Sessions.
   expect(scores(await finished(cookie, await f.summarize(cookie, { action: ['fold'] })))).toEqual([2, 0, 0]);
   expect(scores(await finished(cookie, await f.summarize(cookie, { street: ['preflop'], tables: [first.id] })))).toEqual([2, 0.5, 0.5]);
   expect(scores(await finished(cookie, await f.summarize(cookie, { street: ['flop'] })))).toEqual([1, 1, 1]);
-  // Each page is one mode's: this User has no Online Sittings.
+  // Each page is one mode's: this User has no Online Sessions.
   expect((await f.summarize(cookie, {}, undefined, undefined, 'online')).summary).toEqual({ status: 'empty', decisionCount: 0, progress: { succeeded: 0, total: 0 } });
 });
 
-test("Summarize this Sitting covers that one Sitting's decisions, with the hand filters applied", async () => {
-  const { cookie, first, second, sitting } = await threeSittings();
-  expect(scores(await finished(cookie, await f.summarize(cookie, thisSitting(sitting(first, 1)))))).toEqual([4, 1, 1]);
-  expect(scores(await finished(cookie, await f.summarize(cookie, thisSitting(sitting(first, 2)))))).toEqual([1, 0, 0]);
-  expect(scores(await finished(cookie, await f.summarize(cookie, thisSitting(sitting(second, 1)))))).toEqual([1, 0, 0]);
-  expect(scores(await finished(cookie, await f.summarize(cookie, thisSitting(sitting(first, 1), { street: ['turn', 'river'] }))))).toEqual([2, 1, 1]);
-  expect((await f.summarize(cookie, thisSitting(sitting(first, 1), { action: ['fold'] }))).summary).toMatchObject({ status: 'empty', decisionCount: 0 });
+test("Summarize this Session covers that one Session's decisions, with the hand filters applied", async () => {
+  const { cookie, first, second, session } = await threeSessions();
+  expect(scores(await finished(cookie, await f.summarize(cookie, thisSession(session(first, 1)))))).toEqual([4, 1, 1]);
+  expect(scores(await finished(cookie, await f.summarize(cookie, thisSession(session(first, 2)))))).toEqual([1, 0, 0]);
+  expect(scores(await finished(cookie, await f.summarize(cookie, thisSession(session(second, 1)))))).toEqual([1, 0, 0]);
+  expect(scores(await finished(cookie, await f.summarize(cookie, thisSession(session(first, 1), { street: ['turn', 'river'] }))))).toEqual([2, 1, 1]);
+  expect((await f.summarize(cookie, thisSession(session(first, 1), { action: ['fold'] }))).summary).toMatchObject({ status: 'empty', decisionCount: 0 });
 });
 
 test('a finished summary lists each decision it covers with its scores, so the sheet can show each Decision Score', async () => {
-  const { cookie, first, sitting } = await threeSittings();
+  const { cookie, first, session } = await threeSessions();
   f.hold();
   try {
-    const asked = await f.summarize(cookie, thisSitting(sitting(first, 1)));
+    const asked = await f.summarize(cookie, thisSession(session(first, 1)));
     expect(asked.summary.status).toBe('pending');
     expect(asked).not.toHaveProperty('decisions');
   } finally { f.release(); }
-  const done = await finished(cookie, await f.summarize(cookie, thisSitting(sitting(first, 1))));
-  const decisionIds = (await f.sittingHands(cookie, first.id, 1)).hands.flatMap(hand => hand.decisions.map(decision => decision.decisionId));
+  const done = await finished(cookie, await f.summarize(cookie, thisSession(session(first, 1))));
+  const decisionIds = (await f.sessionHands(cookie, first.id, 1)).hands.flatMap(hand => hand.decisions.map(decision => decision.decisionId));
   expect(decisionIds).toHaveLength(4);
   expect([...done.decisions!].sort((a, b) => a.decisionId.localeCompare(b.decisionId))).toEqual(decisionIds.sort().map(decisionId => ({ tableId: first.id, decisionId, decisionScore: 1, actionRankScore: 1 })));
   // A score range covers only the decisions it admits, and lists only those.
@@ -203,22 +203,22 @@ test('a finished summary lists each decision it covers with its scores, so the s
 });
 
 /** A bucket's value, how many decisions it has, and its Decision Score mean, once complete. */
-const buckets = (summary: SittingsSummary) => summary.buckets!.map(bucket => [bucket.value, bucket.summary.decisionCount, bucket.summary.status === 'complete' ? bucket.summary.averages.decisionScore : bucket.summary.status] as const);
+const buckets = (summary: SessionsSummary) => summary.buckets!.map(bucket => [bucket.value, bucket.summary.decisionCount, bucket.summary.status === 'complete' ? bucket.summary.averages.decisionScore : bucket.summary.status] as const);
 
 test('the Table breakdown gives one bucket per table, in the ledger order; Street, Position and Action are offered too, and Mode is not', async () => {
-  const { cookie, first, second, sitting } = await threeSittings();
-  // The second table's Sitting is the newest, so its bucket comes first.
+  const { cookie, first, second, session } = await threeSessions();
+  // The second table's Session is the newest, so its bucket comes first.
   expect(buckets(await finished(cookie, await f.summarize(cookie, {}, 'table')))).toEqual([[second.id, 1, 0], [first.id, 5, 0.8]]);
   expect(buckets(await finished(cookie, await f.summarize(cookie, { street: ['preflop'] }, 'table')))).toEqual([[second.id, 1, 0], [first.id, 2, 0.5]]);
   expect(buckets(await finished(cookie, await f.summarize(cookie, {}, 'street')))).toEqual([['preflop', 3, 1 / 3], ['flop', 1, 1], ['turn', 1, 1], ['river', 1, 1]]);
-  expect(buckets(await finished(cookie, await f.summarize(cookie, thisSitting(sitting(first, 1)), 'action')))).toEqual([['check', 3, 1], ['call', 1, 1]]);
+  expect(buckets(await finished(cookie, await f.summarize(cookie, thisSession(session(first, 1)), 'action')))).toEqual([['check', 3, 1], ['call', 1, 1]]);
   // The User was in the big blind at the first table's second Hand, and on the button (BTN/SB) otherwise.
   expect(buckets(await finished(cookie, await f.summarize(cookie, {}, 'position')))).toEqual([['BB', 1, 0], ['BTN/SB', 5, 0.8]]);
   expect((await f.request(cookie, {}, 'mode')).status).toBe(400);
 });
 
 test('Compare with: a summary under another Strategy gives its means beside the Reference Strategy, which stays unchanged', async () => {
-  const { cookie } = await threeSittings();
+  const { cookie } = await threeSessions();
   const reference = await finished(cookie, await f.summarize(cookie, {}, 'table'));
   const compared = await finished(cookie, await f.summarize(cookie, {}, 'table', baselinePlayingStrategy));
   expect(reference.referenceStrategy).toEqual(highestProbabilityPlayingStrategy);
@@ -231,7 +231,7 @@ test('Compare with: a summary under another Strategy gives its means beside the 
 });
 
 test('a failed analysis makes the summary an Error until a Retry succeeds, and its progress reports the whole set', async () => {
-  const { cookie } = await threeSittings();
+  const { cookie } = await threeSessions();
   f.fail(1);
   const asked = await f.summarize(cookie);
   expect(asked.summary).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 6 } });
@@ -244,15 +244,15 @@ test('a failed analysis makes the summary an Error until a Retry succeeds, and i
   expect(scores(await finished(cookie, asked))).toEqual([6, 4 / 6, 4 / 6]);
 });
 
-test("a Sittings summary is only its User's, and a request names a mode, a filter, a breakdown and a Strategy only", async () => {
-  const { cookie } = await threeSittings();
+test("a Sessions summary is only its User's, and a request names a mode, a filter, a breakdown and a Strategy only", async () => {
+  const { cookie } = await threeSessions();
   const asked = await f.summarize(cookie);
   const other = await f.guest('Zed');
   expect((await f.readSummary(other, asked.requestId)).status).toBe(404);
   expect((await f.retry(other, asked.requestId)).status).toBe(404);
-  expect((await fetch(f.base + '/api/sittings/summaries/' + asked.requestId)).status).toBe(401);
+  expect((await fetch(f.base + '/api/sessions/summaries/' + asked.requestId)).status).toBe(401);
   for (const body of [{}, { mode: 'all' }, { mode: 'practice', breakdown: 'hand' }, { mode: 'practice', filter: 'street=flop' }, { mode: 'practice', other: 1 }])
-    expect((await fetch(f.base + '/api/sittings/summaries', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) })).status).toBe(400);
+    expect((await fetch(f.base + '/api/sessions/summaries', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) })).status).toBe(400);
   await finished(cookie, asked);
 });
 

@@ -3,9 +3,9 @@ import { plural } from './table-model.js';
 
 /**
  * The hand filters of the Practice and Online pages (ADR-0042), pure: Street, Position, Action and Pot faced, which choose
- * which of a Sitting's Hands show. They live in the sheet, stay set as the User opens another Sitting, and are counted on
+ * which of a Session's Hands show. They live in the sheet, stay set as the User opens another Session, and are counted on
  * every ledger row. They are the hand part of the server's one history filter (`HistoryFilter`), in the flat
- * encoding (`historyFilterParams`), which the address and both Sitting reads share. The Decision Score and Action Rank
+ * encoding (`historyFilterParams`), which the address and both Session reads share. The Decision Score and Action Rank
  * Score ranges (More) are among them, under the address keys, but the server applies them only once
  * their analysis has finished (`score-analysis`).
  */

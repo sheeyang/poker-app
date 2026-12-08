@@ -38,7 +38,7 @@ export interface Owner {
 export type UserOwner = Owner & { readonly userId: string };
 /**
  * One ordinary Score Summary over a frozen set: a table's Hand or Table summary, or one set of a history request.
- * The score analysis a Sittings read waits on is one too, taking no mean (`list`), so it shares every rule of a summary's state.
+ * The score analysis a Sessions read waits on is one too, taking no mean (`list`), so it shares every rule of a summary's state.
  */
 export interface Entry {
   readonly owner: Owner; attempt: string; outcome: Outcome; readonly members: readonly Dependency[]; aggregating: boolean; notified?: string;
@@ -69,9 +69,9 @@ export const scoresOfMember = (member: SharedAnalysis): ScoreAverages | undefine
  * The analyses every Score Summary shares: one coordinator over the application's existing runner, so a decision that
  * more than one request needs is analyzed once. A table's summaries from play are admitted under this coordinator's
  * own small bound as `summary-analysis`. A summary from history, Table History's (a compared Strategy's and a former
- * Participant's included) and every Sittings summary, has its analyses submitted at once as the User's
+ * Participant's included) and every Sessions summary, has its analyses submitted at once as the User's
  * `history-analysis`, whose per-User bound (`history`) holds back the rest of a large set without a capacity
- * error, so its progress covers the whole set. The table summaries, the Sittings summaries and the
+ * error, so its progress covers the whole set. The table summaries, the Sessions summaries and the
  * score analysis requests are built on it. Each entry keeps a running total of its succeeded members, moved as each one
  * settles, which its owner hears of (`Owner.progress`) and every count is read from.
  */

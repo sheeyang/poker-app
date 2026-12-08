@@ -228,7 +228,7 @@ function ScopeChoice({ scope, onScope, counts }: { scope: HandScope; onScope: (s
  * table as the viewer may see it, Watched Hands included. It has three places that share the screen, as the table in
  * play does: the table, which always replays a Hand (the one the address names, at its step, or else the newest); the
  * list of Hands, which chooses it, below the table or beside it as the viewer prefers; and the analysis of the viewer's
- * decision, on the right. Reviewing a Sitting's decisions together is its sheet's, which each Sitting's divider leads to;
+ * decision, on the right. Reviewing a Session's decisions together is its sheet's, which each Session's divider leads to;
  * a decision there opens its replay here.
  *
  * It is its own screen, so opening it from a live table leaves play: while the viewer is seated, a "Your turn" bar follows
@@ -274,7 +274,7 @@ export function TableHistoryScreen({ mode, tableId }: { mode: TableMode; tableId
   const groups = useMemo(() => {
     if (!facts || !shown || !page) return undefined;
     const drawnKeys = new Set(page.rows.map(row => row.key));
-    return historyGroups(shown, facts.sittings, facts.stakes.bigBlind, Date.now()).flatMap(group => {
+    return historyGroups(shown, facts.sessions, facts.stakes.bigBlind, Date.now()).flatMap(group => {
       const kept = group.rows.filter(row => drawnKeys.has(row.key));
       return kept.length ? [{ ...group, rows: kept }] : [];
     });

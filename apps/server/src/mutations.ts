@@ -612,7 +612,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
   }
   /**
    * Tells each User dealt into a Hand these committed events complete, joined or former, that it did: their pages read
-   * their Sittings again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
+   * their Sessions again. Bots have no User and hear nothing. Delivery cannot change a confirmed poker outcome.
    */
   function announceCompletedHands(table: CommittedTable, events: readonly CashGameEvent[]) {
     const onCompleted = bots?.onHandCompleted;

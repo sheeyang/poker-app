@@ -4,7 +4,7 @@ import type { TableMode } from '@poker/contracts';
 import type { Card as CardCode } from '@poker/contracts';
 import { Card } from './cards.js';
 import type { HistoryContext } from './table-address.js';
-import type { HandRow as ReviewHand } from './sitting-sheet.js';
+import type { HandRow as ReviewHand } from './session-sheet.js';
 
 /**
  * A link into a table's Table History, at one Hand's replay when given, and at one of its Replay Steps. `context` carries
@@ -24,7 +24,7 @@ export function HistoryLink({ mode, tableId, handId, step, context, fromHere, cl
 export interface RowLinks { readonly mode: TableMode; readonly tableId: string; readonly fromHere?: boolean; readonly context?: HistoryContext }
 
 /**
- * One Hand of the User's review, in a Sitting's sheet and Find hands: its number, time and their Position; their cards
+ * One Hand of the User's review, in a Session's sheet and Find hands: its number, time and their Position; their cards
  * beside the board, then each of their decisions on its own line (the street, the action, the pot it faced and its
  * Decision Score once a finished summary covers it); their result. Pointing at or focusing a decision dims the board cards
  * still to come at it. Its number opens the Replay of the Hand, and the whole row is the link's target; each decision

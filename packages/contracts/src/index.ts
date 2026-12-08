@@ -470,13 +470,13 @@ export interface AnalysisUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A User-scoped request the user channel reports on, named after its HTTP resource: a Score Summary over Sittings
- * (`/api/sittings/summaries`), or the score analysis a Sittings read with a score range waits on
- * (`/api/sittings/score-analyses`).
+ * A User-scoped request the user channel reports on, named after its HTTP resource: a Score Summary over Sessions
+ * (`/api/sessions/summaries`), or the score analysis a Sessions read with a score range waits on
+ * (`/api/sessions/score-analyses`).
  */
-export type HistoryAnalysisResource = 'sittings-summary' | 'sittings-scored';
+export type HistoryAnalysisResource = 'sessions-summary' | 'sessions-scored';
 /**
- * One of the User's Sittings requests reached a terminal state: one of its summaries completed (or its score
+ * One of the User's Sessions requests reached a terminal state: one of its summaries completed (or its score
  * ranges left it empty), the score analysis a read waits on was decided, or it failed. Sent on the User's user channel only, once
  * that state is readable; like every notice it carries no result, and the client reads the request again over HTTP.
  */
@@ -488,7 +488,7 @@ export interface HistoryAnalysisUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A request whose pending count travels on the user channel, in `progress` messages: a Sittings request, or a
+ * A request whose pending count travels on the user channel, in `progress` messages: a Sessions request, or a
  * table's Score Summary (`summary`: a Hand's, the table's, or Table History's). Each one also publishes a completion
  * or failure notice (`HistoryAnalysisUpdate`, or an `AnalysisUpdate` of the `summary` resource), so a pending request is
  * never left waiting on progress alone.
@@ -505,8 +505,8 @@ export interface RequestProgress { readonly resource: ProgressResource; readonly
 export interface ProgressUpdate { readonly type: 'progress'; readonly progress: readonly RequestProgress[] }
 /**
  * A Hand the User was dealt into completed at a table, sent on their user channel only, once the Hand is readable. Like
- * every notice it carries no result: a page showing that mode's Sittings (the ledger, an open Sitting sheet, Find
- * hands) reads them again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap.
+ * every notice it carries no result: a page showing that mode's Sessions (the ledger, an open Session sheet, Find
+ * hands) reads them again over HTTP, which places the Hand in its Session, or in a new one after a 30-minute gap.
  */
 export interface HandCompletedUpdate { readonly type: 'hand-completed'; readonly tableId: TableId; readonly mode: TableMode }
 export interface UserChannelReady { readonly type: 'user-channel-ready' }
@@ -694,4 +694,4 @@ export interface ScoreAverages { readonly decisionScore: number; readonly action
 export * from './presentation.js';
 export * from './history.js';
 export * from './history-filter.js';
-export * from './sittings.js';
+export * from './sessions.js';

@@ -4,7 +4,7 @@ status: accepted
 
 # Group history by Session on the Practice and Online pages
 
-**Renamed on 8 December 2026:** this ADR first called a Session a "Sitting", because "Table Session" already meant the whole table. Players say "session", and "Sitting" reads like Sitting Out, so the glossary and the screen now say **Session**, and "Table Session" became **Table**. Code, API paths, addresses and [the server protocol](../server-protocol.md) keep the old names (`sitting`, `tableSession`) until they are renamed separately, as do earlier ADRs and specs.
+**Renamed on 8 December 2026:** this ADR first called a Session a "Sitting", because "Table Session" already meant the whole table. Players say "session", and "Sitting" reads like Sitting Out, so the glossary and the screen now say **Session**, and "Table Session" became **Table**. Code, API paths, addresses and the database follow, and "Observable Session History", which covers a whole Table, became **Observable Hand History**. Earlier ADRs and specs, and this file's name, keep the old names.
 
 [ADR-0041](0041-add-table-history-replay-and-overall-history.md)'s Overall History put every decision a User made, Practice and Online mixed, in one list on a History tab beside Practice and Online, under a wall of filters. Those two tabs already list every table the User has played at, so the same story was told twice and neither told it well. We retire Overall History: each mode's tables page becomes that mode's history, grouped into **Sessions**. This supersedes the Overall History part of ADR-0041; Table History and Replay are unchanged.
 

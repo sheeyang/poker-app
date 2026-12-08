@@ -9,8 +9,8 @@ import { nameGuest } from './guest.js';
 export type ScriptedTable = { id: string; owner: string; player: string; bots: string[] };
 
 /**
- * Practice Tables played by script, over the server's HTTP API (the Sittings tests): Guests, a three-handed table at blinds
- * 10/20 with the User in seat 1, and the scripted Hands the Sittings tests are made of. Time stands still until a test
+ * Practice Tables played by script, over the server's HTTP API (the Sessions tests): Guests, a three-handed table at blinds
+ * 10/20 with the User in seat 1, and the scripted Hands the Sessions tests are made of. Time stands still until a test
  * moves `clock`, so each script says when its Hand completes. `base` and `controller` are read when a helper runs,
  * as the test's server is up only then.
  */

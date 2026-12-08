@@ -172,7 +172,7 @@ describe('a table’s Table History address', () => {
 });
 
 describe('what a Table History address keeps as the viewer moves around it', () => {
-  const sheet = `/practice?sitting=${id}:3&street=flop,turn`;
+  const sheet = `/practice?session=${id}:3&street=flop,turn`;
   it('keeps "Dealt in" and the page the viewer came from, and reads both back', () => {
     const address = historyPath('practice', id, 'hand-37', 'flop', [], { hands: 'dealt-in', from: sheet });
     expect(address).toBe(`/practice/${id}/history?hand=hand-37&step=flop&hands=dealt-in&from=${encodeURIComponent(sheet)}`);
@@ -189,9 +189,9 @@ describe('what a Table History address keeps as the viewer moves around it', () 
       expect(returnPath(elsewhere)).toBeUndefined();
     expect(historyPath('practice', id, undefined, undefined, [], { from: 'https://evil.test' })).toBe(`/practice/${id}/history`);
   });
-  it('names the way back by what the page had open: the Sitting, Found hands, or the page itself', () => {
+  it('names the way back by what the page had open: the Session, Found hands, or the page itself', () => {
     expect(returnLabel(sheet)).toBe('Back to Session 3');
-    expect(returnLabel(`/online?find=hands&sitting=${id}:12`)).toBe('Back to Session 12');
+    expect(returnLabel(`/online?find=hands&session=${id}:12`)).toBe('Back to Session 12');
     expect(returnLabel('/online?find=hands&street=river')).toBe('Back to Found hands');
     expect(returnLabel('/practice?result=won')).toBe('Back to Practice tables');
     expect(returnLabel('/online')).toBe('Back to Online tables');

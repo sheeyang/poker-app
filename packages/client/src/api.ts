@@ -1,5 +1,5 @@
 import { historyFilterParams } from '@poker/contracts';
-import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableRequest, CreationAcknowledgement, ApplicationRejection, ObservableTable, FoundHands, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, SavedTables, ScoreSummary, SetTableOptionsRequest, SittingHands, Sittings, TableMode, SetTablePasswordRequest, SittingBreakdown, SittingsScoreAnalysis, SittingsSummary, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
+import type { SetPlayingStrategyRequest, SetTrainerConfigurationRequest, TrainerConfigurationAcknowledgement, RetryBotRequest, ActRequest, StartHandRequest, CreateTableRequest, CreationAcknowledgement, ApplicationRejection, ObservableTable, FoundHands, SeatParticipantRequest, MutationAcknowledgement, ParticipantManagementKind, ParticipantManagementRequest, AddBotRequest, CompletedHandInspectionOutcome, DecisionAnalysis, HistoryFilter, JoinAcknowledgement, JoinLinkPreview, JoinTableRequest, SavedTables, ScoreSummary, SetTableOptionsRequest, SessionHands, Sessions, TableMode, SetTablePasswordRequest, SessionBreakdown, SessionsScoreAnalysis, SessionsSummary, StrategyDescriptor, TableHandReplay, TableHistory } from '@poker/contracts';
 export class RequestFailure extends Error {
   /** With `current-table-elsewhere`: the User's Current Table, which they must leave first. */
   readonly currentTableId?: string;
@@ -46,29 +46,29 @@ export const api = {
   establishIdentity: () => request<{ ok: true; displayName?: string }>('/identity'),
   setDisplayName: (displayName: string) => request<{ ok: true; displayName: string }>('/display-name', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ displayName }) }),
   listTables: () => request<SavedTables>('/tables'),
-  /** The User's Sittings in one mode, newest first, a page of them (ten unless `limit` says otherwise), those the Sitting filters in `filter` (the history filter's flat encoding) admit. */
-  readSittings: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<Sittings>('/sittings?' + new URLSearchParams({ ...page.filter, mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
-  /** A page of one Sitting's Hands the hand filters admit (`filter`, their flat encoding), newest first (fifty unless `limit` says otherwise): the Sitting by its table and its number there. */
-  readSittingHands: (id: string, number: number, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<SittingHands>('/tables/' + encodeURIComponent(id) + '/sittings/' + number + '/hands?' + new URLSearchParams({ ...page.filter, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
+  /** The User's Sessions in one mode, newest first, a page of them (ten unless `limit` says otherwise), those the Session filters in `filter` (the history filter's flat encoding) admit. */
+  readSessions: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<Sessions>('/sessions?' + new URLSearchParams({ ...page.filter, mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
+  /** A page of one Session's Hands the hand filters admit (`filter`, their flat encoding), newest first (fifty unless `limit` says otherwise): the Session by its table and its number there. */
+  readSessionHands: (id: string, number: number, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<SessionHands>('/tables/' + encodeURIComponent(id) + '/sessions/' + number + '/hands?' + new URLSearchParams({ ...page.filter, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
   /**
-   * Find hands: a page of the Hands of every Sitting of `mode` that the Sitting filters list, those the hand filters admit
-   * (`filter`: both sets in their flat encoding), newest first and grouped by Sitting (fifty Hands unless `limit` says otherwise).
+   * Find hands: a page of the Hands of every Session of `mode` that the Session filters list, those the hand filters admit
+   * (`filter`: both sets in their flat encoding), newest first and grouped by Session (fifty Hands unless `limit` says otherwise).
    */
-  readFoundHands: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<FoundHands>('/sittings/hands?' + new URLSearchParams({ ...page.filter, mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
-  /** Retries the failed analyses a Sittings read's score range waits on (its `scoreAnalysis`); the reads are read again after. */
-  retrySittingsScoreAnalysis: (requestId: string) => request<SittingsScoreAnalysis>('/sittings/score-analyses/' + encodeURIComponent(requestId) + '/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+  readFoundHands: (mode: TableMode, page: { readonly limit?: number; readonly offset?: number; readonly filter?: Readonly<Record<string, string>> } = {}, signal?: AbortSignal) => request<FoundHands>('/sessions/hands?' + new URLSearchParams({ ...page.filter, mode, ...(page.limit !== undefined ? { limit: String(page.limit) } : {}), ...(page.offset !== undefined ? { offset: String(page.offset) } : {}) }), { signal }),
+  /** Retries the failed analyses a Sessions read's score range waits on (its `scoreAnalysis`); the reads are read again after. */
+  retrySessionsScoreAnalysis: (requestId: string) => request<SessionsScoreAnalysis>('/sessions/score-analyses/' + encodeURIComponent(requestId) + '/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** Says the User opened a table: the server times it, and it orders their saved lists. */
   markOpened: (id: string) => request<{ ok: true }>('/tables/' + encodeURIComponent(id) + '/opened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   /** The table's completed Hands, as this Participant may see them. */
   /**
-   * A Score Summary over Sittings (Summarize all, or Summarize this Sitting by its table and span) in one mode, with the
+   * A Score Summary over Sessions (Summarize all, or Summarize this Session by its table and span) in one mode, with the
    * hand filters, optionally broken down and under a named Strategy; it answers at once and runs in the background.
    */
-  requestSittingsSummary: (mode: TableMode, filter: HistoryFilter, breakdown?: SittingBreakdown, strategy?: StrategyDescriptor) => request<SittingsSummary>('/sittings/summaries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}), ...(strategy ? { strategy } : {}) }) }),
-  /** A Sittings summary request's current state, with its progress. */
-  readSittingsSummary: (requestId: string, signal?: AbortSignal) => request<SittingsSummary>('/sittings/summaries/' + encodeURIComponent(requestId), { signal }),
-  /** Retries every failed analysis of a Sittings summary request. */
-  retrySittingsSummary: (requestId: string) => request<SittingsSummary>('/sittings/summaries/' + encodeURIComponent(requestId) + '/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+  requestSessionsSummary: (mode: TableMode, filter: HistoryFilter, breakdown?: SessionBreakdown, strategy?: StrategyDescriptor) => request<SessionsSummary>('/sessions/summaries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, filter: historyFilterParams(filter), ...(breakdown ? { breakdown } : {}), ...(strategy ? { strategy } : {}) }) }),
+  /** A Sessions summary request's current state, with its progress. */
+  readSessionsSummary: (requestId: string, signal?: AbortSignal) => request<SessionsSummary>('/sessions/summaries/' + encodeURIComponent(requestId), { signal }),
+  /** Retries every failed analysis of a Sessions summary request. */
+  retrySessionsSummary: (requestId: string) => request<SessionsSummary>('/sessions/summaries/' + encodeURIComponent(requestId) + '/retry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   readTableHistory: (id: string, signal?: AbortSignal) => request<TableHistory>('/tables/' + encodeURIComponent(id) + '/history', { signal }),
   /** One completed Hand's Replay Steps, as this User may see them. */
   readHandReplay: (id: string, handId: string, signal?: AbortSignal) => request<TableHandReplay>('/tables/' + encodeURIComponent(id) + '/history/' + encodeURIComponent(handId), { signal }),
