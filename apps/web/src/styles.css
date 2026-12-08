@@ -1187,18 +1187,18 @@ fieldset.composer-field { display: block; }
 /* A Sitting's sheet and Find hands review the User's decisions: each on its own line, in columns under the head's own
    (street, action, the pot it faced, its Decision Score in brass once a Score Summary covering it has finished). */
 .sheet-kicker { margin: 0 0 -10px; color: var(--gold); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-.review-head, .review-decision { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px 40px; align-items: baseline; gap: 8px; }
-.review-head > span:first-child { grid-column: 1 / 3; }
-.review-head > span:nth-child(n + 2) { text-align: right; }
-.review-decisions { display: grid; gap: 1px; margin: 0 -8px -4px; padding: 0; list-style: none; }
-.review-decision { position: relative; z-index: 1; padding: 4px 8px; border-radius: 5px; color: var(--text); font-size: .86rem; text-decoration: none; transition: background-color 150ms, color 150ms; }
-.review-decision:hover { background: var(--raised); color: var(--gold-hover); }
-.review-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.review-street { color: var(--muted); font-size: .78rem; }
-.review-action { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.review-pot { color: var(--muted); font-size: .8rem; text-align: right; white-space: nowrap; }
-.review-score { color: var(--gold); font-size: 1rem; font-weight: 600; text-align: right; }
-.review-score.is-unscored { color: var(--muted); font-size: .86rem; font-weight: 400; }
+.sheet-review-head, .sheet-review-decision { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px 40px; align-items: baseline; gap: 8px; }
+.sheet-review-head > span:first-child { grid-column: 1 / 3; }
+.sheet-review-head > span:nth-child(n + 2) { text-align: right; }
+.sheet-review-decisions { display: grid; gap: 1px; margin: 0 -8px -4px; padding: 0; list-style: none; }
+.sheet-review-decision { position: relative; z-index: 1; padding: 4px 8px; border-radius: 5px; color: var(--text); font-size: .86rem; text-decoration: none; transition: background-color 150ms, color 150ms; }
+.sheet-review-decision:hover { background: var(--raised); color: var(--gold-hover); }
+.sheet-review-decision:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.sheet-review-street { color: var(--muted); font-size: .78rem; }
+.sheet-review-action { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-review-pot { color: var(--muted); font-size: .8rem; text-align: right; white-space: nowrap; }
+.sheet-review-score { color: var(--gold); font-size: 1rem; font-weight: 600; text-align: right; }
+.sheet-review-score.is-unscored { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .sheet-no-decision { color: var(--muted); font-size: .84rem; font-style: italic; }
 .sheet-more { padding: 10px 24px 24px; }
 .sheet-loading > div > div { display: grid; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
@@ -1218,8 +1218,8 @@ fieldset.hand-filters { margin: 0; padding: 0; border: 0; min-width: 0; }
 .hand-more { display: grid; gap: 14px; }
 .hand-more > .text-button { justify-self: start; }
 .hand-unit { padding-bottom: 9px; color: var(--muted); font-size: .8rem; }
-.review-decision.is-dimmed { opacity: .42; }
-.review-decision.is-dimmed:hover, .review-decision.is-dimmed:focus-visible { opacity: 1; }
+.sheet-review-decision.is-dimmed { opacity: .42; }
+.sheet-review-decision.is-dimmed:hover, .sheet-review-decision.is-dimmed:focus-visible { opacity: 1; }
 /* A score range that has not applied yet: a brass count over a fine brass rule, or the warm Error notice with Retry. */
 .score-wait { display: grid; gap: 6px; flex-basis: 100%; margin: 0 0 12px; max-width: 640px; }
 .sheet-tools .score-wait { margin: 0; }

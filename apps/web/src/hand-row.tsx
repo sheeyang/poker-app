@@ -33,7 +33,7 @@ export interface RowLinks { readonly mode: TableMode; readonly tableSessionId: s
  */
 export function ReviewRow({ row, links }: { row: ReviewHand; links: RowLinks }) {
   const [seen, setSeen] = useState<number>();
-  return <tr className="sheet-hand review-hand">
+  return <tr className="sheet-hand sheet-review-hand">
     <th scope="row"><span className="sheet-hand-id">
       <HistoryLink {...links} className="sheet-hand-open" handId={row.handId}>{row.label}</HistoryLink>
       <span className="numeric">{row.time} · {row.position}</span>
@@ -41,14 +41,14 @@ export function ReviewRow({ row, links }: { row: ReviewHand; links: RowLinks }) 
     <td>
       <HandCards holeCards={row.holeCards} board={row.board} seen={seen} />
       {row.decisions.length === 0 ? <span className="sheet-no-decision">{row.noDecision}</span>
-        : <ol className="review-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key}
+        : <ol className="sheet-review-decisions" aria-label="Your decisions">{row.decisions.map(decision => <li key={decision.key}
           onPointerEnter={() => setSeen(decision.boardSeen)} onPointerLeave={() => setSeen(undefined)} onFocus={() => setSeen(decision.boardSeen)} onBlur={() => setSeen(undefined)}>
-          <HistoryLink {...links} className={`review-decision${decision.dimmed ? ' is-dimmed' : ''}`} handId={row.handId} step={decision.step}
+          <HistoryLink {...links} className={`sheet-review-decision${decision.dimmed ? ' is-dimmed' : ''}`} handId={row.handId} step={decision.step}
             label={`${row.label}, ${decision.street}: ${decision.action}, facing ${decision.pot}${decision.scoreLabel ? `, ${decision.scoreLabel}` : ''}. Open the Replay at this decision`}>
-            <span className="review-street">{decision.street}</span>
-            <span className="review-action">{decision.action}</span>
-            <span className="review-pot numeric">{decision.pot}</span>
-            <span className={`review-score numeric${decision.score === undefined ? ' is-unscored' : ''}`}>{decision.score ?? '—'}</span>
+            <span className="sheet-review-street">{decision.street}</span>
+            <span className="sheet-review-action">{decision.action}</span>
+            <span className="sheet-review-pot numeric">{decision.pot}</span>
+            <span className={`sheet-review-score numeric${decision.score === undefined ? ' is-unscored' : ''}`}>{decision.score ?? '—'}</span>
           </HistoryLink>
         </li>)}</ol>}
     </td>
@@ -58,7 +58,7 @@ export function ReviewRow({ row, links }: { row: ReviewHand; links: RowLinks }) 
 
 /** The review's column heads over its decisions, aligned with each decision's line. */
 export function ReviewHead() {
-  return <span className="review-head"><span>Your decisions</span><span>Pot faced</span><span>Score</span></span>;
+  return <span className="sheet-review-head"><span>Your decisions</span><span>Pot faced</span><span>Score</span></span>;
 }
 
 /**
