@@ -156,7 +156,7 @@ describe('why a viewer of Table History cannot play there', () => {
     expect(historyStanding(list)).toBeUndefined();
   });
   it('tells a former Participant that every Hand stays readable, those after they left included, and the Join Link returns them', () => {
-    expect(historyStanding({ ...list, left: true })).toEqual({ kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its Join Link returns you to play.' });
+    expect(historyStanding({ ...list, left: true })).toEqual({ kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its join link returns you to play.' });
   });
   it('makes clear that nobody can join or play at a Closed Table', () => {
     expect(historyStanding({ ...list, left: true, closed: true })).toEqual({ kind: 'closed', title: 'This table is closed.', detail: 'Nobody can join or play here again. Its hands stay here for everyone who played.' });

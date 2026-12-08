@@ -30,7 +30,7 @@ describe('the ledger of Sessions', () => {
   it('opens the Current Table with Back to game, its live details only on its latest Session', () => {
     const live = { tableId: 'now', handInProgress: true, stack: 2140 };
     const rows = ledgerRows([saved('now', 'online')], list('online', [session('now', 2, { mode: 'online', latest: true }), session('now', 1, { mode: 'online' })]), 'online', now, live);
-    expect(rows[0]).toMatchObject({ kind: 'current', status: 'Current Table', action: 'Back to game', actionShows: 'always', live: { handInProgress: true, stack: 2140 } });
+    expect(rows[0]).toMatchObject({ kind: 'current', status: 'Current table', action: 'Back to game', actionShows: 'always', live: { handInProgress: true, stack: 2140 } });
     expect(rows[1]).toMatchObject({ kind: 'current', action: 'Back to game', actionShows: 'on-hover-or-focus' });
     expect(rows[1]).not.toHaveProperty('live');
     expect(rows[1]).not.toHaveProperty('status');
@@ -43,7 +43,7 @@ describe('the ledger of Sessions', () => {
       'online', now,
     );
     expect(rows.map(row => row.row === 'session' && [row.kind, row.session, row.status, row.action, row.actionShows])).toEqual([
-      ['away', 'Session 1', 'Not at this table', 'Return to table', 'always'],
+      ['away', 'Session 1', 'Not at this table', 'Rejoin table', 'always'],
       ['closed', 'Session 3', 'Closed', 'Table History', 'always'],
       ['closed', 'Session 2', undefined, 'Table History', 'on-hover-or-focus'],
     ]);

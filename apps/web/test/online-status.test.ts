@@ -67,7 +67,7 @@ describe('the next Hand at an Online Table, between Hands', () => {
     expect(waitingReason(table([seated('you', 1), seated('rex', 2)], ['you']))).toBeUndefined();
   });
   it('explains the wait in plain words, offering everyone the Join Link and the owner Bots too', () => {
-    expect(waitingDetail({ kind: 'participants', needed: 1, reconnecting: [], sittingOut: [] }, true)).toBe('Hands start once one more participant is seated. Share the join link, or add a Bot.');
+    expect(waitingDetail({ kind: 'participants', needed: 1, reconnecting: [], sittingOut: [] }, true)).toBe('Hands start once one more participant is seated. Share the join link, or add a bot.');
     expect(waitingDetail({ kind: 'participants', needed: 1, reconnecting: [], sittingOut: [] }, false)).toBe('Hands start once one more participant takes a seat. Share the join link to invite someone.');
     expect(waitingDetail({ kind: 'participants', needed: 1, reconnecting: ['Ann'], sittingOut: ['Rex'] }, false)).toBe('Ann is disconnected. Rex is sitting out. Hands start once one more participant is ready.');
   });

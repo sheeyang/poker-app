@@ -53,8 +53,8 @@ function StrategyColumn({ replay, target, reference, hub, step, onRemove }: { re
   const waiting = !complete && !failed && !display?.error;
   return <article className="strategy-column" aria-labelledby={`strategy-${strategyToken(target.strategy)}`} aria-busy={waiting || undefined}>
     <ColumnHead headingId={`strategy-${strategyToken(target.strategy)}`} name={name} reference={reference} onRemove={onRemove} level={4} />
-    {display?.error ? <div className="notice-error" role="alert"><p>{display.error}</p><button type="button" onClick={analysis.request}>Retry analysis</button></div>
-      : failed ? <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{failed.error.message}</p><button type="button" disabled={display?.retrying} onClick={analysis.retry}>{display?.retrying ? 'Retrying…' : 'Retry analysis'}</button></div>
+    {display?.error ? <div className="notice-error" role="alert"><p>{display.error}</p><button type="button" onClick={analysis.request}>Try again</button></div>
+      : failed ? <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{failed.error.message}</p><button type="button" disabled={display?.retrying} onClick={analysis.retry}>{display?.retrying ? 'Trying again…' : 'Try again'}</button></div>
       : <div className="strategy-body">
         <div className="strategy-scores">
           {complete?.scores ? <DecisionScores scores={complete.scores} /> : <div className="decision-scores" role="status" aria-label={`Loading the scores under ${name}`}><div className="score-main"><span>Decision Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div><div className="score-secondary"><span>Action Rank Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div></div>}
@@ -90,11 +90,11 @@ function ReplayAnalysis({ replay, analysis, step, compared, onCompare }: { repla
           <label htmlFor="compare-add">Compare with</label>
           {addable.length > 0
             ? <select id="compare-add" value="" onChange={event => { const added = addable.find(strategy => strategyToken(strategy) === event.target.value); if (added) onCompare([...shown, added]); }}>
-              <option value="">Add a Strategy…</option>
+              <option value="">Add a strategy…</option>
               {addable.map(strategy => <option key={strategyToken(strategy)} value={strategyToken(strategy)}>{strategyName(strategy)}</option>)}
             </select>
-            : <span className="compare-full" id="compare-add">Every other Strategy is shown.</span>}
-          <p>Same inputs and seeds for each. This doesn’t change your Trainer Configuration.</p>
+            : <span className="compare-full" id="compare-add">Every other strategy is shown.</span>}
+          <p>Same inputs and seeds for each. Your Reference Strategy stays the same.</p>
         </div>}
         <div className="replay-strategies">
           {targets.map((target, position) => <StrategyColumn key={target.key} replay={replay} target={target} reference={position === 0} hub={analysis.hub} step={step} onRemove={() => onCompare(shown.filter(strategy => strategyToken(strategy) !== strategyToken(target.strategy)))} />)}
@@ -179,7 +179,7 @@ function HandReplay({ mode, tableId, handId, step, compare, context, neighbours,
       </nav>}
     </header>
     {notFound ? <div className="replay-missing"><p>This hand isn’t in the table’s history yet. A hand can be replayed once it is complete.</p></div>
-      : read.isError ? <div className="notice-error" role="alert"><p>{read.error.message}</p><button type="button" onClick={() => void read.refetch()}>Retry</button></div>
+      : read.isError ? <div className="notice-error" role="alert"><p>{read.error.message}</p><button type="button" onClick={() => void read.refetch()}>Try again</button></div>
       : !replay || !current || !controls ? <ReplaySkeleton />
       : <>
         <ReplayFelt replay={replay} index={index} move={intent.current?.to === stepKey(current) ? intent.current.how : 'jump'} />
@@ -216,7 +216,7 @@ function ReplaySkeleton() {
 
 /** Every Hand, or only those the viewer was dealt into, each choice with its count. */
 function ScopeChoice({ scope, onScope, counts }: { scope: HandScope; onScope: (scope: HandScope) => void; counts: Readonly<Record<HandScope, number>> }) {
-  const options: readonly { value: HandScope; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'dealt-in', label: 'Dealt in' }];
+  const options: readonly { value: HandScope; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'dealt-in', label: 'My hands' }];
   return <fieldset className="history-scope"><legend className="visually-hidden">Which hands</legend><div className="segmented">{options.map(option => <label key={option.value}>
     <input type="radio" name="history-scope" checked={scope === option.value} onChange={() => onScope(option.value)} />
     <span>{option.label} <span className="history-scope-count numeric">{counts[option.value]}</span></span>
@@ -309,7 +309,7 @@ export function TableHistoryScreen({ mode, tableId }: { mode: TableMode; tableId
   const tableHand = rows?.find(row => row.key === onTable);
   const notices = <>
     {standing && <div className={`history-standing is-${standing.kind}`} role="note"><Icon name={standing.kind === 'closed' ? 'lock' : 'exit'} size={18} /><div><strong>{standing.title}</strong><p>{standing.detail}</p></div></div>}
-    {list.isError && !missing && <div className="notice-error" role="alert"><p>{list.error.message}</p><button type="button" onClick={() => { if (read.isError) void read.refetch(); void list.refetch(); }}>Retry</button></div>}
+    {list.isError && !missing && <div className="notice-error" role="alert"><p>{list.error.message}</p><button type="button" onClick={() => { if (read.isError) void read.refetch(); void list.refetch(); }}>Try again</button></div>}
   </>;
   return <>
     {bar && <aside className="live-strip is-turn history-return" aria-label="Your turn">
@@ -323,7 +323,7 @@ export function TableHistoryScreen({ mode, tableId }: { mode: TableMode; tableId
       ? <main id="main-table" className="history-page">
         <header className="history-heading">{back}<h1>Table History</h1>{formatLine && <p>{formatLine}</p>}</header>
         {notices}
-        {rows?.length === 0 && <div className="ledger-empty"><SeatGlyph seats={format?.seatCount ?? 6} /><div><h3>No completed hands yet</h3><p>A Hand appears here as soon as it is complete.</p></div></div>}
+        {rows?.length === 0 && <div className="ledger-empty"><SeatGlyph seats={format?.seatCount ?? 6} /><div><h3>No completed hands yet</h3><p>A hand appears here as soon as it is complete.</p></div></div>}
       </main>
       : <main id="main-table" className={`history-desk${beside ? ' is-beside' : ''}${analysisOpen ? ' is-analyzing' : ''}`}>
         <div className="history-table">

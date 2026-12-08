@@ -48,7 +48,7 @@ function SummaryColumn({ mode, scope, filter, breakdown, strategy, reference, id
       <Means summary={data.summary} />
       <Progress summary={data.summary} />
       {data.summary.status === 'empty' && <p className="history-summary-note">{data.summary.progress.total ? 'No decisions fall in these score ranges, so there is no score.' : 'No decisions match these filters, so there is no score.'}</p>}
-      {failed(data) && <RetryNotice message={summary.error ? summary.error.message : `Some analyses failed, so ${data.summary.status === 'error' ? 'this summary has' : 'some buckets have'} no score. ${data.summary.progress.succeeded.toLocaleString('en')} of ${data.summary.progress.total.toLocaleString('en')} succeeded; Retry analyzes only the failed ones again.`} retrying={summary.retrying} onRetry={summary.retry} />}
+      {failed(data) && <RetryNotice message={summary.error ? summary.error.message : `Some analyses failed, so ${data.summary.status === 'error' ? 'this summary has' : 'some buckets have'} no score. ${data.summary.progress.succeeded.toLocaleString('en')} of ${data.summary.progress.total.toLocaleString('en')} succeeded; trying again analyzes only the failed ones.`} retrying={summary.retrying} onRetry={summary.retry} />}
       {!failed(data) && summary.error && <RequestAgainNotice message={summary.error.message} onAgain={summary.again} />}
       {data.breakdown && data.buckets && data.buckets.length > 0 && <table className="history-summary-table">
         <caption className="visually-hidden">Score Summary by {breakdownName(data.breakdown).toLowerCase()}, under {strategyName(data.referenceStrategy)}</caption>
@@ -76,8 +76,8 @@ export function SessionsSummaryPanel({ mode, scope, filter, breakdown, compared,
   return <div className={`sessions-summary is-${scope}`}>
     <HistorySummaryPanel idPrefix={idPrefix} compared={compared} onCompare={onCompare} asked
       description={reference => scope === 'all'
-        ? <>Mean scores of every decision in the Sessions listed, against your Reference Strategy{reference}, or side by side with others.</>
-        : <>Mean scores of this Session’s decisions, against your Reference Strategy{reference}, or side by side with others.</>}
+        ? <>Mean scores of every decision in the sessions listed, against your Reference Strategy{reference}, or side by side with others.</>
+        : <>Mean scores of this session’s decisions, against your Reference Strategy{reference}, or side by side with others.</>}
       controls={<div className="sessions-summary-controls">
         <fieldset className="history-summary-breakdown">
           <legend>Break down by</legend>

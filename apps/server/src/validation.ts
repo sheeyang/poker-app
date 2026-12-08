@@ -34,27 +34,27 @@ export function validateTableOptionChanges(value: unknown): ApplicationRejection
   const names = Object.keys(value);
   if (names.length === 0) return reject('options', 'Name at least one option to change.');
   const unknown = names.find(name => !['actionTimeLimitSeconds', 'allowLiveAnalysis', 'allowSeatChanges'].includes(name));
-  if (unknown) return reject(unknown, 'Only the Action Time Limit, Allow Live Analysis and seat changes can be changed.');
-  if (value.actionTimeLimitSeconds !== undefined && !(actionTimeLimits as readonly unknown[]).includes(value.actionTimeLimitSeconds)) return reject('actionTimeLimitSeconds', 'Choose an Action Time Limit of 15, 30 or 60 seconds.');
+  if (unknown) return reject(unknown, 'Only the action time limit, Allow Live Analysis and seat changes can be changed.');
+  if (value.actionTimeLimitSeconds !== undefined && !(actionTimeLimits as readonly unknown[]).includes(value.actionTimeLimitSeconds)) return reject('actionTimeLimitSeconds', 'Choose an action time limit of 15, 30 or 60 seconds.');
   for (const name of ['allowLiveAnalysis', 'allowSeatChanges'] as const) if (value[name] !== undefined && typeof value[name] !== 'boolean') return reject(name, 'Choose on or off.');
 }
 export function validateCreationRequest(request: CreateTableRequest, supportsStrategy: (descriptor: unknown) => boolean = isSupportedStrategy): ApplicationRejection | undefined {
   const reject = (field: string, message: string): ApplicationRejection => ({ ok: false, rejection: { code: 'invalid-creation-settings', field, message } });
   for (const key of Object.keys(request)) {
-    if (!['requestId', 'mode', 'configuration', 'options', 'bots', 'tablePassword'].includes(key)) return reject(key, 'Creation accepts only a mode, observable configuration, table options, Bot controller intentions and a Table Password.');
+    if (!['requestId', 'mode', 'configuration', 'options', 'bots', 'tablePassword'].includes(key)) return reject(key, 'Creation accepts only a mode, observable configuration, table options, bot controller intentions and a table password.');
   }
-  if (request.mode !== undefined && request.mode !== 'practice' && request.mode !== 'online') return reject('mode', 'Choose a Practice Table or an Online Table.');
+  if (request.mode !== undefined && request.mode !== 'practice' && request.mode !== 'online') return reject('mode', 'Choose a practice table or an online table.');
   if (request.tablePassword !== undefined) {
-    if (request.mode !== 'online') return reject('tablePassword', 'Only an Online Table has a Table Password: a Practice Table has no Join Link.');
+    if (request.mode !== 'online') return reject('tablePassword', 'Only an online table has a table password: a practice table has no join link.');
     const problem = tablePasswordProblem(request.tablePassword);
     if (problem) return problem;
   }
   if (request.options !== undefined) {
     const options = request.options as unknown;
-    if (!object(options) || Object.keys(options).some(key => !['actionTimeLimitSeconds', 'allowLiveAnalysis'].includes(key))) return reject('options', 'Table options are an Action Time Limit and whether Live Analysis is allowed.');
+    if (!object(options) || Object.keys(options).some(key => !['actionTimeLimitSeconds', 'allowLiveAnalysis'].includes(key))) return reject('options', 'Table options are an action time limit and whether Live Analysis is allowed.');
     const limit = options.actionTimeLimitSeconds;
-    if (limit !== undefined && limit !== null && !(actionTimeLimits as readonly unknown[]).includes(limit)) return reject('actionTimeLimitSeconds', 'Choose an Action Time Limit of 15, 30 or 60 seconds.');
-    if (limit === null && request.mode === 'online') return reject('actionTimeLimitSeconds', 'An Online Table always has an Action Time Limit of 15, 30 or 60 seconds.');
+    if (limit !== undefined && limit !== null && !(actionTimeLimits as readonly unknown[]).includes(limit)) return reject('actionTimeLimitSeconds', 'Choose an action time limit of 15, 30 or 60 seconds.');
+    if (limit === null && request.mode === 'online') return reject('actionTimeLimitSeconds', 'An online table always has an action time limit of 15, 30 or 60 seconds.');
     if (options.allowLiveAnalysis !== undefined && typeof options.allowLiveAnalysis !== 'boolean') return reject('allowLiveAnalysis', 'Allow Live Analysis is on or off.');
   }
   if (request.configuration !== undefined) {
@@ -64,13 +64,13 @@ export function validateCreationRequest(request: CreateTableRequest, supportsStr
     }
   }
   if (request.bots !== undefined) {
-    if (!Array.isArray(request.bots)) return reject('bots', 'Supply a list of configured Bots.');
+    if (!Array.isArray(request.bots)) return reject('bots', 'Supply a list of configured bots.');
     const seatCount = request.configuration?.seatCount ?? defaultConfiguration.seatCount;
-    if (request.bots.length > seatCount - 1) return reject('bots', 'Reserve one Participant for the player and at most one Bot per remaining seat.');
+    if (request.bots.length > seatCount - 1) return reject('bots', 'Reserve one participant for the player and at most one bot per remaining seat.');
     for (const bot of request.bots) {
       if (!object(bot) || Object.keys(bot).some(key => !['name', 'playingStrategy'].includes(key)) || participantName(bot.name) === undefined)
-        return reject('bots', 'Each Bot requires a name and a Playing Strategy. ' + participantNameRules);
-      if (!supportsStrategy(bot.playingStrategy)) return reject('playingStrategy', 'Choose a supported complete Playing Strategy and its declared configuration.');
+        return reject('bots', 'Each bot requires a name and a playing strategy. ' + participantNameRules);
+      if (!supportsStrategy(bot.playingStrategy)) return reject('playingStrategy', 'Choose a supported complete playing strategy and its declared configuration.');
     }
   }
 }

@@ -16,8 +16,8 @@ export function CurrentTableRefusal({ error }: { error: unknown }) {
   const refusal = currentTableRefusal(error, tables.data?.tables);
   if (!refusal) return null;
   return <div className="current-table-refusal" role="alert">
-    <p className="current-table-refusal-title">Leave your <b>Current Table</b> first</p>
-    <p>You’re already at an Online Table{refusal.table ? <>: <span className="numeric">{refusal.table}</span></> : ''}. You can be at one at a time, and Practice tables don’t count.</p>
-    <Link className="text-button current-table-refusal-link" to="/online/$tableId" params={{ tableId: refusal.tableId }}>Go to your Current Table<Icon name="arrow" size={15} /></Link>
+    <p className="current-table-refusal-title">Leave your <b>Current table</b> first</p>
+    <p>You’re already at an online table{refusal.table ? <>: <span className="numeric">{refusal.table}</span></> : ''}. You can be at one at a time, and Practice tables don’t count.</p>
+    <Link className="text-button current-table-refusal-link" to="/online/$tableId" params={{ tableId: refusal.tableId }}>Go to your current table<Icon name="arrow" size={15} /></Link>
   </div>;
 }

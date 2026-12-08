@@ -62,7 +62,7 @@ function SettingsForm({ table, command, handOpen, busy }: { table: ObservableTab
       </div>
       <p className="muted">{rules.editable ? 'Everyone at the table sees the change, and it applies from the next hand.' : 'Rules change between hands, once the payout has been shown.'}</p>
     </section>}
-    {password.shown && password.editable && <section className="settings-section"><h3>Table Password</h3>
+    {password.shown && password.editable && <section className="settings-section"><h3>Table password</h3>
       <div className="rules-form">
         <PasswordField id="table-password-field" label={password.set ? 'New password' : 'Password'} name="tablePassword" value={typed} autoComplete="new-password" disabled={busy || removePassword} aria-describedby="table-password-hint" onChange={event => setTyped(event.target.value)}
           note={<small id="table-password-hint" className={typed && problem ? 'field-hint is-short' : 'field-hint'}>{typed && problem ? '4 to 64 characters. Capitals count.' : 'Capitals count.'}</small>} />

@@ -31,7 +31,7 @@ export function useScoreAnalysis(analysis: SessionsScoreAnalysis | undefined, re
     if (!analysis || retrying) return;
     setRetrying(true); setProblem(undefined);
     try { await api.retrySessionsScoreAnalysis(analysis.requestId); latest.current.readAgain(); }
-    catch { setProblem('Retry couldn’t start. Try again.'); }
+    catch { setProblem('That didn’t start. Try again.'); }
     finally { setRetrying(false); }
   }
   return { analysis: shown, retrying, problem, retry };
@@ -47,7 +47,7 @@ export function ScoreAnalysisLine({ followed }: { followed: ReturnType<typeof us
   if (!line || !followed.analysis) return null;
   if (line.retry) return <div className="notice-error score-wait is-error" role="alert">
     <p><strong>{line.state}</strong> · {followed.problem ?? line.note}</p>
-    <button type="button" className="small-button" disabled={followed.retrying} onClick={() => void followed.retry()}>{followed.retrying ? 'Retrying…' : 'Retry'}</button>
+    <button type="button" className="small-button" disabled={followed.retrying} onClick={() => void followed.retry()}>{followed.retrying ? 'Trying again…' : 'Try again'}</button>
   </div>;
   return <div className="score-wait" role="status" aria-live="polite">
     <p><strong className="numeric">{line.state}</strong> <span>{line.note}</span></p>

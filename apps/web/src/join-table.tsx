@@ -67,8 +67,8 @@ export function JoinTable({ tableId, preview, joined }: { tableId: string; previ
         <h1 id="join-title">{preview.ownerName}’s table</h1>
         {preview.passwordRequired
           ? <>
-            <FeltPreview seats={[]} label="A table protected by a Table Password"><span className="felt-locked"><Icon name="lock" size={15} />Password required</span></FeltPreview>
-            <p className="join-protected">Protected by a Table Password. The table’s details appear once you join.</p>
+            <FeltPreview seats={[]} label="A table protected by a password"><span className="felt-locked"><Icon name="lock" size={15} />Password required</span></FeltPreview>
+            <p className="join-protected">Protected by a password. The table’s details appear once you join.</p>
           </>
           : <OpenTable preview={preview} />}
       </section>
@@ -79,7 +79,7 @@ export function JoinTable({ tableId, preview, joined }: { tableId: string; previ
         if (locked && !tablePassword) { passwordField.current?.focus(); return; }
         join.mutate();
       }}>
-        <h2 id="join-form-title">{alreadyJoined ? 'You’re at this table' : returning ? `Return as ${returning}` : 'Join as a Guest'}</h2>
+        <h2 id="join-form-title">{alreadyJoined ? 'You’re at this table' : returning ? `Return as ${returning}` : 'Join as a guest'}</h2>
         {named
           ? <label>Your name at this table<input ref={nameField} name="displayName" value={value} maxLength={20} autoComplete="nickname" required aria-describedby={nameProblem ? 'join-name-problem' : 'join-name-hint'} aria-invalid={!!nameProblem} onChange={e => { setTyped(e.target.value); edited(); }} />
             {nameProblem ? <small id="join-name-problem" className="field-problem" role="alert">{nameProblem}</small> : <small id="join-name-hint" className="muted">Fixed for this table once you join.</small>}</label>
@@ -89,7 +89,7 @@ export function JoinTable({ tableId, preview, joined }: { tableId: string; previ
         {!preview.passwordRequired && named && <RoomNote placesTaken={preview.placesTaken} />}
         {formProblem && <p className="notice-error" role="alert">{formProblem}</p>}
         <CurrentTableRefusal error={join.error} />
-        <button type="submit" className="primary start-practice" disabled={join.isPending}>{join.isPending ? 'Joining…' : alreadyJoined ? 'Open table' : returning ? 'Return to table' : 'Join table'}<Icon name="arrow" size={19} /></button>
+        <button type="submit" className="primary start-practice" disabled={join.isPending}>{join.isPending ? 'Joining…' : alreadyJoined ? 'Open table' : returning ? 'Rejoin table' : 'Join table'}<Icon name="arrow" size={19} /></button>
         {named && <p className="muted join-note">You’ll watch first, then take an open seat when you’re ready.</p>}
       </form>
     </div>
@@ -119,13 +119,13 @@ function OpenTable({ preview }: { preview: OpenJoinLinkPreview }) {
 function RoomNote({ placesTaken }: { placesTaken: number }) {
   const left = onlineTableCapacity - placesTaken;
   if (left > 3) return null;
-  return <p className="join-room">{left <= 0 ? 'This table is full. Ask the Table Owner to make room.' : `Only ${left} ${left === 1 ? 'place is' : 'places are'} left at this table.`}</p>;
+  return <p className="join-room">{left <= 0 ? 'This table is full. Ask the table owner to make room.' : `Only ${left} ${left === 1 ? 'place is' : 'places are'} left at this table.`}</p>;
 }
 
 /** The join form's shape while its Join Link is read: no fabricated table, only where its parts will be. */
 export function JoinTableSkeleton() {
   return <main id="main-table" className="join-page">
-    <div className="join-card" role="status" aria-label="Opening the Join Link">
+    <div className="join-card" role="status" aria-label="Opening the join link">
       <div className="join-table" aria-hidden="true"><Skeleton className="skeleton-join-address" /><Skeleton className="skeleton-join-title" /><FeltPreview seats={[]} label="" /></div>
       <div className="join-form" aria-hidden="true"><Skeleton className="skeleton-join-heading" /><Skeleton className="skeleton-join-field" /><Skeleton className="skeleton-join-button" /></div>
     </div>
@@ -147,8 +147,8 @@ export function JoinLinkDialog({ table, close }: { table: ObservableTable; close
   return <Dialog title="Join link" close={close}>
     <div className="dialog-stack">
       <p className="muted">{table.options.hasTablePassword
-        ? 'This table’s address is its Join Link. Anyone you send it to can join with the Table Password, then watch and take an open seat.'
-        : 'This table’s address is its Join Link. Anyone you send it to can join, watch, and take an open seat.'}</p>
+        ? 'This table’s address is its join link. Anyone you send it to can join with the password, then watch and take an open seat.'
+        : 'This table’s address is its join link. Anyone you send it to can join, watch, and take an open seat.'}</p>
       <div className="link-field">
         <input aria-label="Join link" ref={field} readOnly value={link} onFocus={e => e.target.select()} />
         <button className="primary" data-autofocus onClick={() => void copyLink()}>{copy === 'copied' ? <><Icon name="check" size={18} />Copied</> : <><Icon name="link" size={18} />Copy link</>}</button>

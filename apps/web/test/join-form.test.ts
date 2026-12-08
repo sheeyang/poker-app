@@ -11,7 +11,7 @@ describe('the join request', () => {
 describe('what a refused join tells the User, and where', () => {
   it('puts a wrong or missing password on the password field, naming the owner to ask', () => {
     expect(joinProblem({ code: 'wrong-table-password', message: 'server words' }, 'Sam')).toEqual({ field: 'tablePassword', message: 'That password isn’t right. Check it with Sam and try again.' });
-    expect(joinProblem({ code: 'table-password-required', message: 'server words' }, 'Sam')).toEqual({ field: 'tablePassword', message: 'Enter the Table Password. Sam can tell you what it is.' });
+    expect(joinProblem({ code: 'table-password-required', message: 'server words' }, 'Sam')).toEqual({ field: 'tablePassword', message: 'Enter the table password. Sam can tell you what it is.' });
   });
   it('puts a taken or invalid name on the name field', () => {
     expect(joinProblem({ code: 'name-taken', message: 'Someone at this table already uses that name.' }, 'Sam')).toEqual({ field: 'displayName', message: 'Someone at this table already uses that name.' });

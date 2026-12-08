@@ -32,14 +32,14 @@ export function onlineSetupProblem(setup: OnlineSetup): string | undefined {
   if (!whole(setup.minimumBuyInBB) || setup.minimumBuyInBB < 1) return 'The minimum buy-in must be at least 1 big blind.';
   if (!whole(setup.startingStackBB) || setup.startingStackBB < setup.minimumBuyInBB) return 'The starting stack cannot be below the minimum buy-in.';
   if (!whole(setup.maximumBuyInBB) || setup.maximumBuyInBB < setup.startingStackBB || !whole(setup.bigBlind * setup.maximumBuyInBB)) return 'The maximum buy-in cannot be below the starting stack.';
-  if (!whole(setup.bots) || setup.bots < 0 || setup.bots > setup.seatCount - 1) return 'Leave at least one seat for a person: add at most ' + (setup.seatCount - 1) + ' Bots.';
+  if (!whole(setup.bots) || setup.bots < 0 || setup.bots > setup.seatCount - 1) return 'Leave at least one seat for a person: add at most ' + (setup.seatCount - 1) + ' bots.';
   return tablePasswordProblem(setup.tablePassword);
 }
 
 /** Why a typed Table Password cannot be used; an empty one is none, which is fine. */
 export function tablePasswordProblem(password: string): string | undefined {
   const length = [...password].length;
-  if (length > 0 && (length < tablePasswordLength.minimum || length > tablePasswordLength.maximum)) return `A Table Password is ${tablePasswordLength.minimum} to ${tablePasswordLength.maximum} characters, or leave it empty.`;
+  if (length > 0 && (length < tablePasswordLength.minimum || length > tablePasswordLength.maximum)) return `A table password is ${tablePasswordLength.minimum} to ${tablePasswordLength.maximum} characters, or leave it empty.`;
 }
 
 export function onlineCreationRequest(setup: OnlineSetup, requestId: string): CreateTableRequest | undefined {

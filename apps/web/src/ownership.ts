@@ -15,7 +15,7 @@ export interface LeaveWarning {
   readonly confirm: string;
 }
 
-const manages = 'the Bots, the table rules and the Table Password';
+const manages = 'the bots, the table rules and the table password';
 
 /**
  * The warning on the owner's Leave Table confirmation, at the table and on the banner's Leave game alike: who becomes
@@ -33,7 +33,7 @@ export function leaveWarning(table: ObservableTable, timing: 'now' | 'after-hand
   };
   const name = table.bindings.find(binding => binding.participantId === succession.successorParticipantId)?.name ?? 'The earliest-joined player';
   return {
-    kind: 'successor', heading: `${name} becomes the Table Owner${later ? ' when this hand ends' : ''}`,
+    kind: 'successor', heading: `${name} becomes the table owner${later ? ' when this hand ends' : ''}`,
     detail: `${name} joined earliest of everyone still here, so they take over ${manages}.`,
     confirm: 'Leave table',
   };
@@ -45,7 +45,7 @@ export function leaveWarning(table: ObservableTable, timing: 'now' | 'after-hand
  */
 export function ownershipChange(previousOwnerId: string | undefined, table: ObservableTable): string | undefined {
   if (previousOwnerId === undefined || previousOwnerId === table.ownerParticipantId) return undefined;
-  if (table.ownerParticipantId === table.viewerParticipantId) return `You’re now the Table Owner. You manage ${manages}.`;
+  if (table.ownerParticipantId === table.viewerParticipantId) return `You’re now the table owner. You manage ${manages}.`;
   const owner = table.bindings.find(binding => binding.participantId === table.ownerParticipantId);
-  return `${owner?.name ?? 'Someone else'} is now the Table Owner.`;
+  return `${owner?.name ?? 'Someone else'} is now the table owner.`;
 }

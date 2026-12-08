@@ -100,7 +100,7 @@ export async function createServer(options: ServerOptions) {
   const limitMessages: Record<RateLimitKind, string> = {
     creation: 'Too many tables were created from your network recently.',
     joining: 'Too many join attempts were made from your network recently.',
-    'table-password': 'Too many Table Password attempts were made from your network recently.',
+    'table-password': 'Too many table password attempts were made from your network recently.',
   };
   /** Answers 429 with when to try again if this address has used up its allowance for `kind`; otherwise records the request. */
   function refuseIfLimited(kind: RateLimitKind, request: FastifyRequest, reply: FastifyReply) {
@@ -113,7 +113,7 @@ export async function createServer(options: ServerOptions) {
   /** The 400 for a request body that names a Strategy this server cannot run; undefined when it names none or a supported one. */
   const unsupportedStrategy = (body: object, reply: FastifyReply): FastifyReply | undefined =>
     'strategy' in body && !supportsStrategy((body as { strategy?: unknown }).strategy)
-      ? reply.code(400).send({ ok: false, rejection: { code: 'unsupported-strategy', message: 'Choose a supported complete Strategy.' } }) : undefined;
+      ? reply.code(400).send({ ok: false, rejection: { code: 'unsupported-strategy', message: 'Choose a supported complete strategy.' } }) : undefined;
   const acceptance = new AcceptanceTransactions(pool, options.databaseUrl, options.schema, options.journalConnectionTimeoutMs);
   // Creating and joining share each User's turn, so a User is never let in at two Online Tables at once.
   const userQueue = createUserQueue();
@@ -374,11 +374,11 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const { mode } = request.query;
-    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Sessions to read: practice or online.' } });
+    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose sessions to read: practice or online.' } });
     const page = pageOf(request.query, sessionsPageSize);
     try { return await sessions.readSessions(userId, mode, page, decodeHistoryFilter(request.query)); }
     catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your Sessions could not be read. Try again.' } });
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'Your sessions could not be read. Try again.' } });
     }
   });
   /**
@@ -391,7 +391,7 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     const { mode } = request.query;
-    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose Hands to find: practice or online.' } });
+    if (!isTableMode(mode)) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-mode', message: 'Name the mode whose hands to find: practice or online.' } });
     const page = pageOf(request.query, sessionHandsPageSize);
     try { return await sessions.readFoundHands(userId, mode, page, decodeHistoryFilter(request.query)); }
     catch (error) {
@@ -408,12 +408,12 @@ export async function createServer(options: ServerOptions) {
   app.get<{ Params: { id: string; number: string }; Querystring: Record<string, unknown> }>('/api/tables/:id/sessions/:number/hands', async (request, reply) => {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
-    const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This Session is unavailable to this local identity.' } });
+    const notFound = () => reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This session is unavailable to this local identity.' } });
     if (!tableIdPattern.test(request.params.id) || !/^[1-9]\d{0,8}$/.test(request.params.number)) return notFound();
     const page = pageOf(request.query, sessionHandsPageSize);
     try { return (await sessions.readSessionHands(userId, request.params.id, Number(request.params.number), page, decodeHistoryFilter(request.query))) ?? notFound(); }
     catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Session could not be read. Try again.' } });
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This session could not be read. Try again.' } });
     }
   });
   /**
@@ -438,7 +438,7 @@ export async function createServer(options: ServerOptions) {
     if (!userId) return reply.code(401).send(unauthenticated());
     const body: unknown = request.body ?? {};
     if (!plain(body) || Object.keys(body).some(key => key !== 'mode' && key !== 'filter' && key !== 'breakdown' && key !== 'strategy') || !isTableMode(body.mode) || body.filter !== undefined && (!plain(body.filter) || Object.values(body.filter).some(value => typeof value !== 'string' && typeof value !== 'number' || String(value).length > 512)) || body.breakdown !== undefined && !isSessionBreakdown(body.breakdown))
-      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply a mode, practice or online; an optional filter, in the Sessions address encoding; an optional breakdown: street, position, action or table; and an optional Strategy.' } });
+      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply a mode, practice or online; an optional filter, in the sessions address encoding; an optional breakdown: street, position, action or table; and an optional strategy.' } });
     const unsupported = unsupportedStrategy(body, reply);
     if (unsupported) return unsupported;
     try {
@@ -469,10 +469,10 @@ export async function createServer(options: ServerOptions) {
     try {
       const replay = await tableHistory.readReplay(request.params.id, userId, request.params.handId);
       if (!replay) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
-      if (replay === 'hand-not-found') return reply.code(404).send({ ok: false, rejection: { code: 'hand-not-found', message: 'This Hand is not a completed Hand of this table.' } });
+      if (replay === 'hand-not-found') return reply.code(404).send({ ok: false, rejection: { code: 'hand-not-found', message: 'This hand is not a completed hand of this table.' } });
       return replay;
     } catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This Hand’s replay is unavailable. Refresh to try reading it again.' } });
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'This hand’s replay is unavailable. Refresh to try reading it again.' } });
     }
   });
   for (const kind of ['seat-participant', 'start-hand', 'act', 'stand-up-participant', 'move-participant', 'set-sitting-out', 'top-up-to', 'set-button', 'leave-table', 'remove-participant', 'add-bot', 'remove-bot'] as const) app.post<{ Params: { id: string }; Body: PokerMutationRequest }>('/api/tables/:id/' + kind, async (request, reply) => {
@@ -517,8 +517,8 @@ export async function createServer(options: ServerOptions) {
     } catch (error) {
       const restored = restorationFailure(error, reply);
       if (restored) return restored;
-      if (error instanceof CommitOutcomeUnknown) return reply.code(503).send({ ok: false, rejection: { code: 'commit-outcome-unknown', message: 'The Table Password change’s commit outcome is unknown. This table is paused pending durable recovery.' } });
-      return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The Table Password change could not be confirmed. Refresh the table before trying again.' } });
+      if (error instanceof CommitOutcomeUnknown) return reply.code(503).send({ ok: false, rejection: { code: 'commit-outcome-unknown', message: 'The table password change’s commit outcome is unknown. This table is paused pending durable recovery.' } });
+      return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The table password change could not be confirmed. Refresh the table before trying again.' } });
     }
   });
   app.post<{ Params: { id: string; requestId: string }; Body: Record<string, never> }>('/api/tables/:id/summaries/:requestId/retry', async (request, reply) => {
@@ -549,7 +549,7 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
-    if (request.body !== undefined && (!plain(request.body) || request.body.history !== undefined && request.body.history !== true || Object.keys(request.body).some(key => key !== 'strategy' && key !== 'history'))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Table summaries capture the committed decisions. Supply an empty request, or a Strategy to summarize them under and whether Table History asks.' } });
+    if (request.body !== undefined && (!plain(request.body) || request.body.history !== undefined && request.body.history !== true || Object.keys(request.body).some(key => key !== 'strategy' && key !== 'history'))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Table summaries capture the committed decisions. Supply an empty request, or a strategy to summarize them under and whether Table History asks.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
     try {
@@ -563,13 +563,13 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
-    if (!request.body || typeof request.body.handId !== 'string' || request.body.handId.length < 1 || request.body.handId.length > 128 || Object.keys(request.body).some(key => key !== 'handId' && key !== 'strategy')) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply the Hand ID, and optionally a Strategy.' } });
+    if (!request.body || typeof request.body.handId !== 'string' || request.body.handId.length < 1 || request.body.handId.length > 128 || Object.keys(request.body).some(key => key !== 'handId' && key !== 'strategy')) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-summary-request', message: 'Supply the hand ID, and optionally a strategy.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
     try {
       const input = await mutations.captureHandSummary(request.params.id, userId, request.body.handId, request.body.strategy ? { strategy: request.body.strategy } : {});
       if (input === undefined) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
-      if (input === null) return reply.code(400).send({ ok: false, rejection: { code: 'hand-unavailable', message: 'Choose an existing Hand.' } });
+      if (input === null) return reply.code(400).send({ ok: false, rejection: { code: 'hand-unavailable', message: 'Choose an existing hand.' } });
       const state = await summaries.create(input, userId);
       return reply.code(state.status === 'error' && state.error.code === 'capacity' ? 503 : 200).send(state);
     } catch { return reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The summary snapshot could not be captured.' } }); }
@@ -584,7 +584,7 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
-    if (!request.body || typeof request.body.decisionId !== 'string' || request.body.decisionId.length < 1 || request.body.decisionId.length > 128 || request.body.live !== undefined && request.body.live !== true || request.body.history !== undefined && request.body.history !== true || request.body.live && request.body.history || request.body.live && 'strategy' in request.body || Object.keys(request.body).some(key => !['decisionId', 'live', 'history', 'strategy'].includes(key))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-analysis-request', message: 'Supply a Decision ID and either an optional Live Analysis request or an optional history request, with an optional Strategy for an accepted decision.' } });
+    if (!request.body || typeof request.body.decisionId !== 'string' || request.body.decisionId.length < 1 || request.body.decisionId.length > 128 || request.body.live !== undefined && request.body.live !== true || request.body.history !== undefined && request.body.history !== true || request.body.live && request.body.history || request.body.live && 'strategy' in request.body || Object.keys(request.body).some(key => !['decisionId', 'live', 'history', 'strategy'].includes(key))) return reply.code(400).send({ ok: false, rejection: { code: 'invalid-analysis-request', message: 'Supply a Decision ID and either an optional Live Analysis request or an optional history request, with an optional strategy for an accepted decision.' } });
     const unsupported = unsupportedStrategy(request.body ?? {}, reply);
     if (unsupported) return unsupported;
     try {
@@ -630,13 +630,13 @@ export async function createServer(options: ServerOptions) {
     const userId = await authenticatedUser(request);
     if (!userId) return reply.code(401).send(unauthenticated());
     if (!tableIdPattern.test(request.params.id)) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable.' } });
-    if (options.adminMode !== true) return reply.code(403).send({ ok: false, rejection: { code: 'admin-mode-disabled', message: 'Completed-Hand inspection is disabled on this server.' } });
+    if (options.adminMode !== true) return reply.code(403).send({ ok: false, rejection: { code: 'admin-mode-disabled', message: 'Completed-hand inspection is disabled on this server.' } });
     if (!request.body || typeof request.body.handId !== 'string' || request.body.handId.length < 1 || request.body.handId.length > 128 || Object.keys(request.body).some(key => key !== 'handId'))
-      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-inspection-request', message: 'Supply only the completed Hand ID.' } });
+      return reply.code(400).send({ ok: false, rejection: { code: 'invalid-inspection-request', message: 'Supply only the completed hand ID.' } });
     try {
       const access = await mutations.access(request.params.id, userId);
-      if (access && !access.owner) return reply.code(403).send({ ok: false, rejection: { code: 'table-owner-required', message: 'Only the Table Owner can inspect completed Hands.' } });
-      if (access?.mode === 'online') return reply.code(403).send({ ok: false, rejection: { code: 'unavailable-at-online-tables', message: 'Admin Mode and completed-Hand inspection are not available at Online Tables.' } });
+      if (access && !access.owner) return reply.code(403).send({ ok: false, rejection: { code: 'table-owner-required', message: 'Only the table owner can inspect completed hands.' } });
+      if (access?.mode === 'online') return reply.code(403).send({ ok: false, rejection: { code: 'unavailable-at-online-tables', message: 'Admin Mode and completed-hand inspection are not available at online tables.' } });
       const input = access && await loadCompletedHandInspection(request.params.id, request.body.handId, async id => {
         // Load authorized durable inputs; reconstruction belongs to the admitted Research job.
         const owned = await db.select({ aggregate: pokerTables.aggregate }).from(pokerTables).where(and(eq(pokerTables.id, id), eq(pokerTables.ownerUserId, userId)));
@@ -647,11 +647,11 @@ export async function createServer(options: ServerOptions) {
       });
       if (!input) return reply.code(404).send({ ok: false, rejection: { code: 'not-found', message: 'This table is unavailable to this local identity.' } });
       const result = await jobRunner.submit('interactive-analysis', input, inspectCompletedHand).result;
-      if (!result.ok) return reply.code(503).send({ ok: false, rejection: { code: 'inspection-' + result.code, message: result.code === 'capacity' ? 'The computation queue is full. Try revealing this completed Hand again.' : 'Inspection could not complete. Try revealing this completed Hand again.' } });
+      if (!result.ok) return reply.code(503).send({ ok: false, rejection: { code: 'inspection-' + result.code, message: result.code === 'capacity' ? 'The computation queue is full. Try revealing this completed hand again.' : 'Inspection could not complete. Try revealing this completed hand again.' } });
       const outcome = result.value;
       return reply.code(outcome.ok ? 200 : outcome.rejection.code === 'hand-not-found' ? 404 : outcome.rejection.code === 'record-restoration-failed' ? 503 : 400).send(outcome);
     } catch (error) {
-      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The committed Hand could not be read. Try revealing it again.' } });
+      return restorationFailure(error, reply) ?? reply.code(503).send({ ok: false, rejection: { code: 'persistence-unavailable', message: 'The committed hand could not be read. Try revealing it again.' } });
     }
   });
   let guestSweep: ReturnType<typeof startGuestSweep> | undefined;

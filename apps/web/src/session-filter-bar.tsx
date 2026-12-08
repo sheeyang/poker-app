@@ -40,9 +40,9 @@ export function SessionFilterBar({ filter, onChange, tables, total, hands, match
   const [first, ...rest] = count.text.split(' · ');
 
   return <div className="session-bar">
-    <div className="session-filters" role="group" aria-label="Filter Sessions">
+    <div className="session-filters" role="group" aria-label="Filter sessions">
       <Popover label={labels.table} active={!!filter.tables?.length}>
-        {tables.length === 0 ? <p className="session-pop-note">No tables with Sessions yet.</p>
+        {tables.length === 0 ? <p className="session-pop-note">No tables with sessions yet.</p>
           : <ul className="session-checks">{tables.map(table => <li key={table.tableId}><label className="session-check"><input type="checkbox" checked={!!filter.tables?.includes(table.tableId)} onChange={() => onChange(toggledTable(filter, table.tableId))} /><span>{table.label}</span></label></li>)}</ul>}
       </Popover>
       <Popover label={labels.played} active={!!filter.window}>
@@ -53,7 +53,7 @@ export function SessionFilterBar({ filter, onChange, tables, total, hands, match
             <span aria-hidden="true">–</span>
             <label><span>To</span><input type="date" value={playedDay(filter, 'max')} min={playedDay(filter, 'min') || undefined} onChange={event => onChange(withPlayedDay(filter, 'max', event.target.value))} /></label>
           </div>
-          <p className="session-pop-note">Your own calendar days. A Session counts when any part of it falls inside.</p>
+          <p className="session-pop-note">Your own calendar days. A session counts when any part of it falls inside.</p>
         </fieldset>
       </Popover>
       <Popover label={labels.result} active={!!filter.result}>
@@ -62,7 +62,7 @@ export function SessionFilterBar({ filter, onChange, tables, total, hands, match
           <div className="session-seg">
             {([[undefined, 'Any'], ['won', 'Won'], ['lost', 'Lost']] as const).map(([value, name]) => <button key={name} type="button" aria-pressed={filter.result === value} onClick={() => onChange(withResult(filter, value))}>{name}</button>)}
           </div>
-          <p className="session-pop-note">A Session that broke exactly even shows only with this off.</p>
+          <p className="session-pop-note">Break-even sessions appear only under Any.</p>
         </fieldset>
       </Popover>
       {filtered && <button type="button" className="text-button" onClick={() => onChange({})}>Clear</button>}

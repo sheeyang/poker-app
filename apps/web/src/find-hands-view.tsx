@@ -45,19 +45,19 @@ export function FindHandsSheet({ mode, saved, live, now, sessionParams, sessionF
   useSheetKeys(onClose, scroller, heading);
   return <aside id="find-sheet" className="session-sheet find-sheet" ref={scroller} aria-labelledby="find-sheet-title">
     <header className="sheet-head">
-      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sessions</button>
+      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All sessions</button>
       <button type="button" className="icon-button sheet-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
       <h2 id="find-sheet-title" tabIndex={-1} ref={heading}>Find hands{first && <> <span className="sheet-number">· {foundHandsTitle(first.listedSessions)}</span></>}</h2>
       <p className="sheet-note-line">{foundHandsNote(sessionFiltered)}</p>
     </header>
     <div className="sheet-tools">
-      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you open a Session; the ledger’s Hands column counts what matches." />
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you open a session; the ledger’s Hands column counts what matches." />
       {first && <p className="sheet-count numeric" role="status"><strong>{foundHandsCount(first.total, first.sessions)}</strong></p>}
       <ScoreAnalysisLine followed={scoring} />
     </div>
-    {found.isPending && <div className="sheet-loading" role="status" aria-label="Finding Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
-    {found.isError && !found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t find Hands.</p><button type="button" onClick={() => void found.refetch()}>Retry</button></div>}
-    {first && first.total === 0 && <div className="sheet-note"><p>{first.listedSessions === 0 ? 'No Sessions shown, so there are no Hands to find.' : 'No Hands match.'}</p>{filtered && <button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button>}</div>}
+    {found.isPending && <div className="sheet-loading" role="status" aria-label="Finding hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
+    {found.isError && !found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t find hands.</p><button type="button" onClick={() => void found.refetch()}>Try again</button></div>}
+    {first && first.total === 0 && <div className="sheet-note"><p>{first.listedSessions === 0 ? 'No sessions shown, so there are no hands to find.' : 'No hands match.'}</p>{filtered && <button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button>}</div>}
     {!!groups.length && <table className="ledger sheet-hands found-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       {groups.map(group => <tbody key={group.key} aria-label={group.label}>
@@ -69,6 +69,6 @@ export function FindHandsSheet({ mode, saved, live, now, sessionParams, sessionF
       </tbody>)}
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{found.isFetchingNextPage ? 'Loading…' : more}</button></div>}
-    {found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more Hands.</p><button type="button" onClick={() => void found.fetchNextPage()}>Retry</button></div>}
+    {found.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more hands.</p><button type="button" onClick={() => void found.fetchNextPage()}>Try again</button></div>}
   </aside>;
 }

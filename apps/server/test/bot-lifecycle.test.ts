@@ -360,7 +360,7 @@ test('confirmed Bot-action rollback exposes a safe persistence failure and retry
     const failed = f.evaluations[0]!; failed.result.resolve(answer({ type: 'fold' }));
     await expect.poll(() => live.messages.at(-1)).toMatchObject({ type: 'table-status', status: {
       phase: 'failed', participantId: t.bot, code: 'persistence-unavailable',
-      message: 'The Bot action could not be saved. Retry this decision.',
+      message: 'The bot action could not be saved. Try again.',
     } });
     expect(await f.commands.readPersistedTable(t.id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     expect(JSON.stringify(live.messages)).not.toMatch(/untrusted|PostgreSQL|private input|evaluationSeed|selectionSeed/);

@@ -84,6 +84,6 @@ export function RequestAgainNotice({ message, onAgain }: { message: string; onAg
 export function RetryNotice({ message, retrying, onRetry }: { message: string; retrying: boolean; onRetry: () => void }) {
   return <div className="notice-error" role="alert">
     <p>{message}</p>
-    <button type="button" disabled={retrying} onClick={onRetry}>{retrying ? 'Retrying…' : 'Retry'}</button>
+    <button type="button" disabled={retrying} onClick={onRetry}>{retrying ? 'Trying again…' : 'Try again'}</button>
   </div>;
 }

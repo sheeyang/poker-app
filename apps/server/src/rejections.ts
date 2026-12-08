@@ -15,20 +15,20 @@ export const unauthenticated = () => reject('unauthenticated', 'Open the Trainer
  * A transient request the server does not hold for this User, or an ID it never issued: 404, telling them how to ask
  * again. One per kind of request.
  */
-export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your Sessions again to ask for it.');
+export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your sessions again to ask for it.');
 export const summaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new summary explicitly.');
 export const tableSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new snapshot explicitly.');
 export const analysisNotFound = () => reject('not-found', 'This analysis is unavailable.');
-export const ownerRequired =() => reject('table-owner-required', 'Only the Table Owner can deal, manage Bots, remove players, or change table options.');
+export const ownerRequired =() => reject('table-owner-required', 'Only the table owner can deal, manage bots, remove players, or change table options.');
 export const unavailableOnline = (message: string) => reject('unavailable-at-online-tables', message);
 /** A User is at one Online Table at a time: creating, joining or returning to another waits until they leave it. */
 export const currentTableElsewhere = (currentTableId: string): ApplicationRejection => ({ ok: false, rejection: { code: 'current-table-elsewhere', currentTableId,
-  message: 'You’re already at another Online Table, your Current Table. Leave it first, then try again.' } });
+  message: 'You’re already at another online table. Leave it first, then try again.' } });
 /** A Closed Table: told to anyone who asks to join it or opens its Join Link. */
 export const tableClosed = () => reject('table-closed', 'This table has closed. Nobody can join or play at it any more.');
-export const tablePasswordRequired = () => reject('table-password-required', 'This table has a Table Password. Ask the Table Owner for it, then join with it.');
-export const wrongTablePassword = () => reject('wrong-table-password', 'That password isn’t right. Check it with the Table Owner and try again.');
-export const tableFull = (advice: string) => reject('table-full', `This table already has ${onlineTableCapacity} Participants, Bots included. ${advice}`);
+export const tablePasswordRequired = () => reject('table-password-required', 'This table has a password. Ask the table owner for it, then join with it.');
+export const wrongTablePassword = () => reject('wrong-table-password', 'That password isn’t right. Check it with the table owner and try again.');
+export const tableFull = (advice: string) => reject('table-full', `This table already has ${onlineTableCapacity} participants, bots included. ${advice}`);
 export const liveAnalysisDisallowed = () => reject('live-analysis-disallowed', 'This table did not allow Live Analysis when this decision began. Your decision is analyzed and scored after you act.');
 
 /** Rejections that refuse who is asking: 403. */

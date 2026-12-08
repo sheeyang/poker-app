@@ -67,7 +67,7 @@ export function createTableCreator(db: Database, acceptance: AcceptanceTransacti
       // At an Online Table everyone is told apart by name, ignoring case, so the owner's name cannot be a Bot's.
       const names = created.ok ? [displayName, ...(request.bots ?? []).map(bot => participantName(bot.name))].map(name => nameKey(String(name))) : [];
       const rejection = mode === 'online' && new Set(names).size !== names.length
-        ? { ok: false as const, rejection: { code: 'name-taken', field: 'bots', message: 'Every Participant at an Online Table needs a different name, ignoring case. Rename a Bot.' } } : undefined;
+        ? { ok: false as const, rejection: { code: 'name-taken', field: 'bots', message: 'Every participant at an online table needs a different name, ignoring case. Rename a bot.' } } : undefined;
       let outcome: CreationOutcome;
       if (rejection) outcome = rejection;
       else if (!created.ok) outcome = { ok: false, rejection: created.rejection };
@@ -107,5 +107,5 @@ export function createTableCreator(db: Database, acceptance: AcceptanceTransacti
 }
 /** Rolls a creation back: its owner is at another Online Table, their Current Table. */
 class CurrentTableElsewhere extends Error {
-  constructor(readonly currentTableId: string) { super('The User is at another Online Table.'); }
+  constructor(readonly currentTableId: string) { super('The user is at another online table.'); }
 }

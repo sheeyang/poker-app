@@ -15,7 +15,7 @@ const derive = (password: string, salt: Buffer, options: ScryptOptions) => new P
 export function tablePasswordProblem(value: unknown, field = 'tablePassword'): ApplicationRejection | undefined {
   const length = typeof value === 'string' ? [...value].length : 0;
   if (typeof value === 'string' && length >= tablePasswordLength.minimum && length <= tablePasswordLength.maximum) return undefined;
-  return { ok: false, rejection: { code: 'invalid-table-password', field, message: `A Table Password is ${tablePasswordLength.minimum} to ${tablePasswordLength.maximum} characters.` } };
+  return { ok: false, rejection: { code: 'invalid-table-password', field, message: `A table password is ${tablePasswordLength.minimum} to ${tablePasswordLength.maximum} characters.` } };
 }
 
 /** The stored form of a Table Password: `scrypt$N$r$p$salt$key`, salt and key in base64. */

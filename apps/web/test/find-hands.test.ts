@@ -63,21 +63,21 @@ describe('Find hands in the page address', () => {
 
 describe('what Find hands says', () => {
   it('titles the sheet by how many Sessions the ledger shows', () => {
-    expect(foundHandsTitle(3)).toBe('in 3 Sessions shown');
-    expect(foundHandsTitle(1)).toBe('in 1 Session shown');
-    expect(foundHandsTitle(0)).toBe('in 0 Sessions shown');
+    expect(foundHandsTitle(3)).toBe('in 3 sessions shown');
+    expect(foundHandsTitle(1)).toBe('in 1 session shown');
+    expect(foundHandsTitle(0)).toBe('in 0 sessions shown');
   });
 
   it('counts the Hands found and the Sessions they are in', () => {
-    expect(foundHandsCount(12, 3)).toBe('12 hands in 3 Sessions');
-    expect(foundHandsCount(1, 1)).toBe('1 hand in 1 Session');
-    expect(foundHandsCount(1_204, 20)).toBe('1,204 hands in 20 Sessions');
-    expect(foundHandsCount(0, 0)).toBe('0 hands in 0 Sessions');
+    expect(foundHandsCount(12, 3)).toBe('12 hands in 3 sessions');
+    expect(foundHandsCount(1, 1)).toBe('1 hand in 1 session');
+    expect(foundHandsCount(1_204, 20)).toBe('1,204 hands in 20 sessions');
+    expect(foundHandsCount(0, 0)).toBe('0 hands in 0 sessions');
   });
 
   it('says which Sessions it covers: all of them, or those the Table, Played and Result filters list', () => {
-    expect(foundHandsNote(false)).toBe('Every Session. Table, Played and Result on the ledger narrow which.');
-    expect(foundHandsNote(true)).toBe('Only the Sessions your Table, Played and Result filters list.');
+    expect(foundHandsNote(false)).toBe('Every session. Table, Played and Result on the ledger narrow which.');
+    expect(foundHandsNote(true)).toBe('Only the sessions your Table, Played and Result filters list.');
   });
 
 });

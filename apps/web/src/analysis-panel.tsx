@@ -72,9 +72,9 @@ export function AnalysisPanel({ table, analysis, summary, tableSummary, command,
   const handSummary = summary.handId === table.view.state.handId ? summary : undefined;
   const content = <>
     {data?.status === 'complete' && data.scores && <DecisionScores scores={data.scores} />}
-    {analysis.display?.error && <div className="notice-error" role="alert"><p>{analysis.display.error}</p><button onClick={analysis.evaluate}>Retry analysis</button></div>}
+    {analysis.display?.error && <div className="notice-error" role="alert"><p>{analysis.display.error}</p><button onClick={analysis.evaluate}>Try again</button></div>}
     {loadingAnalysis && <AnalysisSkeleton actions={context.legalActions} scores={!!selected} sampled={reference.selector.id === 'seeded-sampling'} />}
-    {analysisError && <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{analysisError.error.message}</p><button disabled={analysis.display?.retrying} onClick={() => void analysis.retry()}>{analysis.display?.retrying ? 'Retrying…' : 'Retry analysis'}</button></div>}
+    {analysisError && <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{analysisError.error.message}</p><button disabled={analysis.display?.retrying} onClick={() => void analysis.retry()}>{analysis.display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {data?.status === 'complete' && <DecisionResult data={data} />}
     {selected ? <div className="decision-context"><span>{`${street[0]!.toUpperCase()}${street.slice(1)} · Before your action`}</span>{viewerId && <DecisionSituation state={context} viewerId={viewerId} bindings={table.bindings} earlierActions={earlierActions} seatCount={table.view.configuration.seatCount} />}</div> : !liveOn && <div className="decision-context"><span>Reference appears after you act</span></div>}
     {viewerId && selected && <EarlierActions actions={earlierActions} viewerId={viewerId} bindings={table.bindings} />}
@@ -112,8 +112,8 @@ export function AnalysisPanel({ table, analysis, summary, tableSummary, command,
       })}</ol>}
     </section>}
     </>}</section>
-    <section id="analysis-table-panel" role="tabpanel" aria-labelledby="analysis-table-tab" tabIndex={0} hidden={tab !== 'table'}>{tab === 'table' && <div className="decision-section table-summary"><p className="summary-intro">Your accepted decisions in completed Hands, scored against your current Reference Strategy. The Hand in progress is not included.</p><SummaryResult summary={tableSummary} currentReference={table.trainerConfiguration.referenceStrategy} /></div>}</section>
-    <details className="analysis-explainer"><summary><Icon name="info" size={16} />About these scores</summary><div className="details-content"><p>Scores compare your play with the Reference Strategy. They do not measure poker skill, EV or profit.</p><p>Decision Score measures alignment with the reference Policy, including bet sizing. Action Rank Score measures the rank of your action type’s probability.</p><p>Probabilities run from 0.00 to 1.00. Bet and raise sizes show their original probabilities. Simple Heuristic uses basic rules; Uniform Choice is a testing baseline.</p></div></details>
+    <section id="analysis-table-panel" role="tabpanel" aria-labelledby="analysis-table-tab" tabIndex={0} hidden={tab !== 'table'}>{tab === 'table' && <div className="decision-section table-summary"><p className="summary-intro">Your decisions in completed hands, scored against your current Reference Strategy. The hand in progress is not included.</p><SummaryResult summary={tableSummary} currentReference={table.trainerConfiguration.referenceStrategy} /></div>}</section>
+    <details className="analysis-explainer"><summary><Icon name="info" size={16} />About these scores</summary><div className="details-content"><p>Scores compare your play with the Reference Strategy. They do not measure poker skill, EV or profit.</p><p>Decision Score: how closely your action and bet size match the Reference Strategy. Action Rank Score: how your action type (fold, check, call, bet or raise) ranks by its probability in the Reference Strategy.</p><p>Probabilities run from 0.00 to 1.00. Bet and raise sizes show their original probabilities. Simple Heuristic uses basic rules; Uniform Choice is a testing baseline.</p></div></details>
   </aside>;
 }
 
@@ -154,7 +154,7 @@ function HandMeans({ summary, currentReference }: { summary: HandSummary; curren
   return <>
     <div className="summary-averages" aria-live="polite" aria-atomic="true"><div><span>Mean Decision Score</span><strong>{data ? (data.averages.decisionScore * 100).toFixed(1) : pending ? <ScoreSkeleton /> : '—'}<small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong>{data ? (data.averages.actionRankScore * 100).toFixed(1) : pending ? <ScoreSkeleton /> : '—'}<small>/100</small></strong></div></div>
     {summary.display?.error && <div className="notice-error" role="alert"><p>{summary.display.error}{retainedCount}</p><button onClick={summary.request}>Request summary again</button></div>}
-    {candidate?.status === 'error' && <div className="notice-error" role="alert"><p>{candidate.error.message}{retainedCount}</p><button disabled={summary.display?.retrying} onClick={() => void summary.retry()}>{summary.display?.retrying ? 'Retrying…' : 'Retry summary'}</button></div>}
+    {candidate?.status === 'error' && <div className="notice-error" role="alert"><p>{candidate.error.message}{retainedCount}</p><button disabled={summary.display?.retrying} onClick={() => void summary.retry()}>{summary.display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {candidate?.status === 'empty' && <p className="muted">No accepted decisions in this summary.</p>}
     {differentReference && <p className="analysis-provenance">Reference Strategy: <strong>{strategyName(data.referenceStrategy)}</strong></p>}
   </>;
@@ -167,7 +167,7 @@ export function SummaryResult({ summary, currentReference }: { summary: HandSumm
     {!display?.error && (!data || data.status === 'pending') && (display?.loading || data?.status === 'pending' || !display && summary.canRequest) && <div className="summary-averages" role="status" aria-label="Loading complete summary"><div><span>Mean Decision Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div></div>}
     {!display?.error && data?.status === 'pending' && <Progress summary={data} />}
     {display?.error && <div className="notice-error" role="alert"><p>{display.error}</p><button onClick={summary.request}>Request summary again</button></div>}
-    {data?.status === 'error' && <div className="notice-error" role="alert"><p>{data.error.message}</p><button disabled={display?.retrying} onClick={() => void summary.retry()}>{display?.retrying ? 'Retrying…' : 'Retry summary'}</button></div>}
+    {data?.status === 'error' && <div className="notice-error" role="alert"><p>{data.error.message}</p><button disabled={display?.retrying} onClick={() => void summary.retry()}>{display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {data?.status === 'empty' && <p className="muted">No accepted decisions in this summary.</p>}
     {data?.status === 'complete' && <div className="summary-averages"><div><span>Mean Decision Score</span><strong>{(data.averages.decisionScore * 100).toFixed(1)}<small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong>{(data.averages.actionRankScore * 100).toFixed(1)}<small>/100</small></strong></div></div>}
     {data && (currentReference ? differentReference && <p className="analysis-provenance">Reference Strategy: <strong>{strategyName(data.referenceStrategy)}</strong></p> : <p className="analysis-provenance">{data.decisionCount} {data.decisionCount === 1 ? 'decision' : 'decisions'} · Fixed reference: {policyName(data.referenceStrategy)} + {data.referenceStrategy.selector.id}<br />This summary retains its original decision set and reference.</p>)}

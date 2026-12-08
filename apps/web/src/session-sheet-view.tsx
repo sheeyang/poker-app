@@ -104,7 +104,7 @@ export function SessionSheet({ mode, session, saved, live, now, handFilter, onHa
   return <aside className="session-sheet" ref={scroller} aria-labelledby="session-sheet-title">
     <header className="sheet-head">
       {onFoundHands && <button type="button" className="text-button sheet-found" onClick={onFoundHands}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>Found hands</button>}
-      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sessions</button>
+      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All sessions</button>
       <button type="button" className="icon-button sheet-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
       <p className="sheet-kicker">Review</p>
       <h2 id="session-sheet-title" tabIndex={-1} ref={heading}>{row ? <>{row.name} <span className="sheet-number">{row.session}</span></> : label}</h2>
@@ -118,27 +118,27 @@ export function SessionSheet({ mode, session, saved, live, now, handFilter, onHa
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
           <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableId={tableId}><Icon name="cards" size={15} />Full Table History</HistoryLink>
-          {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Session</button>}
+          {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this session</button>}
         </div>
       </>}
     </header>
     <div className="sheet-tools">
-      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you move between Sessions; the ledger’s Hands column counts what matches." />
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you move between sessions; the ledger’s Hands column counts what matches." />
       {first && <p className="sheet-count numeric" role="status">{matchCount(first.total, first.session.handCount)}</p>}
       <ScoreAnalysisLine followed={scoring} />
     </div>
     {summary.open && first && <SessionsSummaryPanel mode={mode} scope="session" filter={summaryFilter(summary.filter, first.session)} breakdown={summary.breakdown} compared={summary.compared} tableName={summary.tableName}
       onBreakdown={summary.onBreakdown} onCompare={summary.onCompare} onClose={() => summary.onOpen(false)} onReference={setOwn} />}
-    {hands.isPending && <div className="sheet-loading" role="status" aria-label="Loading the Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
+    {hands.isPending && <div className="sheet-loading" role="status" aria-label="Loading the hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
     {hands.isError && !hands.isFetchNextPageError && (missing
-      ? <div className="sheet-note"><p>This Session isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to the ledger</button></div>
-      : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Session’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
-    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Session match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
+      ? <div className="sheet-note"><p>This session isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to all sessions</button></div>
+      : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this session’s hands.</p><button type="button" onClick={() => void hands.refetch()}>Try again</button></div>)}
+    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No hands in this session match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       <tbody>{rows.map(hand => <ReviewRow key={hand.key} row={hand} links={{ mode, tableId, fromHere: true }} />)}</tbody>
     </table>}
     {more && <div className="sheet-more"><button type="button" className="text-button" disabled={hands.isFetchingNextPage} onClick={() => void hands.fetchNextPage()}>{hands.isFetchingNextPage ? 'Loading…' : more}</button></div>}
-    {hands.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more Hands.</p><button type="button" onClick={() => void hands.fetchNextPage()}>Retry</button></div>}
+    {hands.isFetchNextPageError && <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load more hands.</p><button type="button" onClick={() => void hands.fetchNextPage()}>Try again</button></div>}
   </aside>;
 }

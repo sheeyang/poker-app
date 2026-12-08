@@ -62,9 +62,9 @@ export function duringHand(state: ObservableCashGameState, aggregate: PersistedT
   if ((kind === 'remove-bot' || kind === 'leave-table') && mine?.seat == null) return undefined;
   // The owner can ask for a Bot's sit-out or removal now too; everything else about a Bot waits for the Hand.
   const change = isPlayer(target) || isBot(target) && (kind === 'set-sitting-out' || kind === 'remove-bot') ? afterHandRequestFor(kind, request) : undefined;
-  if (!target || !change) return { rejection: reject('active-hand', 'Manage Participants between Hands.') };
-  if (mine?.seat == null) return { rejection: { ok: false, rejection: { code: 'participant-not-seated', message: 'Choose a seated Participant.', field: 'participantId' } } };
-  if (kind === 'set-sitting-out' && mine.sittingOut) return { rejection: reject('sitting-out-unchanged', 'This Participant already has the requested sitting-out status.') };
+  if (!target || !change) return { rejection: reject('active-hand', 'Manage participants between hands.') };
+  if (mine?.seat == null) return { rejection: { ok: false, rejection: { code: 'participant-not-seated', message: 'Choose a seated participant.', field: 'participantId' } } };
+  if (kind === 'set-sitting-out' && mine.sittingOut) return { rejection: reject('sitting-out-unchanged', 'This participant already has the requested sitting-out status.') };
   return { pending: recordAfterHandRequest(aggregate.pendingChanges, target.participantId, change) };
 }
 

@@ -91,7 +91,7 @@ export function handOnTable(hands: readonly TableHistoryHand[], scope: HandScope
 }
 
 /**
- * The rows the ledger lists under `scope`. The Hand open in the replay always stays, so choosing "Dealt in" never closes a
+ * The rows the ledger lists under `scope`. The Hand open in the replay always stays, so choosing "My hands" never closes a
  * Watched Hand.
  */
 export function scopedRows(rows: readonly HandRow[], scope: HandScope, open: string | undefined): readonly HandRow[] {
@@ -157,7 +157,7 @@ export function neighbourHands(rows: readonly HandRow[], open: string | undefine
  */
 export function historyStanding(history: TableHistory): { readonly kind: 'left' | 'closed'; readonly title: string; readonly detail: string } | undefined {
   if (history.closed) return { kind: 'closed', title: 'This table is closed.', detail: 'Nobody can join or play here again. Its hands stay here for everyone who played.' };
-  if (history.left) return { kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its Join Link returns you to play.' };
+  if (history.left) return { kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its join link returns you to play.' };
   return undefined;
 }
 

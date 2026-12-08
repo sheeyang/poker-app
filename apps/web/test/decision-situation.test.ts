@@ -61,7 +61,7 @@ describe('decision situation', () => {
       expect(html).not.toContain('aria-busy');
       if (status !== 'pending') {
         expect(html).toContain('The mean shown covers 1 decision.');
-        expect(html).toContain(status === 'error' ? 'Retry summary' : 'Request summary again');
+        expect(html).toContain(status === 'error' ? 'Try again' : 'Request summary again');
       }
     }
   });
@@ -110,7 +110,7 @@ describe('decision situation', () => {
     for (const [display, expected, empty] of [
       [{ loading: true }, 'Mean Decision Score', false],
       [{ data: { status: 'pending' } }, 'Mean Decision Score', false],
-      [{ data: { status: 'error', error: { message: 'Reference evaluation failed.' } } }, 'Retry summary', false],
+      [{ data: { status: 'error', error: { message: 'Reference evaluation failed.' } } }, 'Try again', false],
       [{ error: 'Connection unavailable.' }, 'Request summary again', false],
       [{ data: { status: 'empty' } }, 'No accepted decisions in this summary.', true],
     ] as const) {
@@ -154,7 +154,7 @@ describe('decision situation', () => {
       expect(html.replace(/<[^>]*>/g, '')).toContain('94.0/100');
       expect(html).not.toContain('Loading reference analysis');
       expect(html).toContain('1.00');
-      if (status === 'error') expect(html).toContain('Retry analysis');
+      if (status === 'error') expect(html).toContain('Try again');
     }
   });
 

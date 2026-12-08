@@ -65,14 +65,14 @@ describe('choosing the filters', () => {
 
 describe('the count line', () => {
   it('follows the filters: Sessions and the hands they hold', () => {
-    expect(countLine({ total: 12, hands: 136 }, false)).toEqual({ text: '12 Sessions · 136 hands', empty: false });
-    expect(countLine({ total: 1, hands: 1 }, true)).toEqual({ text: '1 Session · 1 hand', empty: false });
-    expect(countLine({ total: 1204, hands: 12000 }, true).text).toBe('1,204 Sessions · 12,000 hands');
+    expect(countLine({ total: 12, hands: 136 }, false)).toEqual({ text: '12 sessions · 136 hands', empty: false });
+    expect(countLine({ total: 1, hands: 1 }, true)).toEqual({ text: '1 session · 1 hand', empty: false });
+    expect(countLine({ total: 1204, hands: 12000 }, true).text).toBe('1,204 sessions · 12,000 hands');
   });
 
   it('says No hands match, with Clear, when the filters pass nothing, and has nothing to say with no filters and no Sessions', () => {
     expect(countLine({ total: 0, hands: 0 }, true)).toEqual({ text: 'No hands match', empty: true });
-    expect(countLine({ total: 0, hands: 0 }, false)).toEqual({ text: '0 Sessions · 0 hands', empty: false });
+    expect(countLine({ total: 0, hands: 0 }, false)).toEqual({ text: '0 sessions · 0 hands', empty: false });
   });
 });
 

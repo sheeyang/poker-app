@@ -51,7 +51,7 @@ function InfoTip({ label, children }: { label: string; children: string }) {
  */
 export function HandFilterBar({ filter, onChange, note }: { filter: HandFilter; onChange: (filter: HandFilter) => void; note?: string }) {
   const labels = handFilterLabels(filter), more = !!(filter.pot || filter.decisionScore || filter.actionRankScore);
-  return <fieldset className="session-filters hand-filters" aria-label="Filter Hands">
+  return <fieldset className="session-filters hand-filters" aria-label="Filter hands">
     <Popover label={labels.street} active={!!filter.street?.length}>
       <Checks values={decisionStreets} chosen={filter.street} label={street => streetNames[street]} onToggle={street => onChange(toggledHand(filter, 'street', street))} />
     </Popover>

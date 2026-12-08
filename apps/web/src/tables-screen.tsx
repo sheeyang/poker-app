@@ -31,8 +31,8 @@ import { summaryFilter, summaryOfSearch, withSummaryBreakdown, withSummaryCompar
 import { sessionsKey } from './live-sessions.js';
 
 const copy = {
-  practice: { title: 'Practice tables', lead: 'Your practice history. Every table waits exactly where you left it.', create: 'New practice table', empty: 'No practice tables yet.', emptyHint: 'Start practice to play your first hand against Bots.' },
-  online: { title: 'Online tables', lead: 'Tables you created or joined to play with friends, and every hand you played there.', create: 'New online table', empty: 'No online tables yet.', emptyHint: 'Create one for your friends, or open the Join Link a friend sent you.' },
+  practice: { title: 'Practice tables', lead: 'Your practice history. Every table waits exactly where you left it.', create: 'New practice table', empty: 'No practice tables yet.', emptyHint: 'Start practice to play your first hand against bots.' },
+  online: { title: 'Online tables', lead: 'Tables you created or joined to play with friends, and every hand you played there.', create: 'New online table', empty: 'No online tables yet.', emptyHint: 'Create one for your friends, or open the join link a friend sent you.' },
 } as const;
 
 /** The Practice screen or the Online screen: that mode's creation form, opened inline, above that mode's saved tables. */
@@ -109,15 +109,15 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       ? <PracticeComposer id={formId} command={command} ready={ready} launch={launch} />
       : <OnlineComposer id={formId} command={command} ready={ready} displayName={displayName} launch={launch} />)}
     <section className="saved-tables" aria-labelledby={`${mode}-saved-title`}>
-      <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sessions</h2>
+      <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} sessions</h2>
       {!rows && !savedTables.isError && !sessions.isError && (identity.isPending || ready && (savedTables.isPending || sessions.isPending)) && <LedgerSkeleton />}
-      {(savedTables.isError || sessions.isError && !sessions.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
+      {(savedTables.isError || sessions.isError && !sessions.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Try again</button></div>}
       {loadedSessions && (loadedSessions.tableIds.length > 0 || filtered) && <SessionFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSessions.total} hands={loadedSessions.hands} matchingHands={loadedSessions.matchingHands}
         handChip={<HandFilterChip filter={handFilter} onClear={() => setHandFilter({})} />}
         trailing={<span className="sessions-tools"><button type="button" className={`quiet-button small-button sessions-find${finding ? ' is-on' : ''}`} aria-expanded={finding} aria-controls={finding ? 'find-sheet' : undefined} onClick={toggleFind}><Icon name="cards" size={16} />Find hands</button><button type="button" className="quiet-button small-button sessions-summarize" aria-pressed={summaries.all.open} disabled={!summaries.all.open && loadedSessions.total === 0} onClick={() => all.onOpen(!summaries.all.open)}><Icon name="chart" size={16} />Summarize all</button></span>} />}
       {loadedSessions && <ScoreAnalysisLine followed={scoring} />}
       {summaries.all.open && <SessionsSummaryPanel mode={mode} scope="all" filter={summaryOver} breakdown={all.breakdown} compared={all.compared} tableName={tableName} onBreakdown={all.onBreakdown} onCompare={all.onCompare} onClose={() => all.onOpen(false)} onReference={setAllSummary} />}
-      {loadedSessions && filtered && loadedSessions.total === 0 && <div className="ledger-empty session-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>Loosen a filter to see more.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter({})}>Clear filters</button></div>}
+      {loadedSessions && filtered && loadedSessions.total === 0 && <div className="ledger-empty session-no-match"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><p>No sessions match these filters.</p></div><button type="button" className="quiet-button small-button" onClick={() => setFilter({})}>Clear filters</button></div>}
       {rows?.length === 0 && !filtered && <div className="ledger-empty"><SeatGlyph seats={mode === 'practice' ? 6 : 9} /><div><h3>{text.empty}</h3><p>{text.emptyHint}</p></div></div>}
       {!!rows?.length && <table className="ledger sessions-ledger">
         <thead><tr>
@@ -128,9 +128,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
         <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} opened={sheet?.tableId === row.tableId && row.row === 'session' && sheet.number === row.number} onHands={showSession} />)}</tbody>
       </table>}
       {earlier > 0 && <div className="sessions-more"><button type="button" className="quiet-button small-button" disabled={sessions.isFetchingNextPage} onClick={() => void sessions.fetchNextPage()}>
-        {sessions.isFetchingNextPage ? 'Loading earlier Sessions…' : <>Show earlier Sessions <span className="muted numeric">{chips(earlier)} more</span></>}
+        {sessions.isFetchingNextPage ? 'Loading earlier sessions…' : <>Show earlier sessions <span className="muted numeric">{chips(earlier)} more</span></>}
       </button></div>}
-      {sessions.isFetchNextPageError && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load earlier Sessions.</p><button type="button" onClick={() => void sessions.fetchNextPage()}>Retry</button></div>}
+      {sessions.isFetchNextPageError && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load earlier sessions.</p><button type="button" onClick={() => void sessions.fetchNextPage()}>Try again</button></div>}
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>
@@ -170,7 +170,7 @@ function RowLink({ mode, row, children }: { mode: TableMode; row: Extract<Ledger
  * Session in the sheet beside the ledger, to review the User's decisions there. An earlier Session's action appears only while its row is pointed at or focused.
  */
 function LedgerEntry({ mode, row, retry, opened, onHands }: { mode: TableMode; row: LedgerRow; retry: () => void; opened: boolean; onHands: (session: SessionRef | undefined) => void }) {
-  if (row.row === 'unreadable') return <tr className="ledger-row is-unreadable"><th scope="row" colSpan={6}><span className="muted">This saved table couldn’t be read.</span></th><td className="ledger-action"><button type="button" className="text-button" onClick={retry}>Retry</button></td></tr>;
+  if (row.row === 'unreadable') return <tr className="ledger-row is-unreadable"><th scope="row" colSpan={6}><span className="muted">This saved table couldn’t be read.</span></th><td className="ledger-action"><button type="button" className="text-button" onClick={retry}>Try again</button></td></tr>;
   const { kind, seatCount, name, blinds, ante, action } = row;
   const seated = kind === 'current' && (row.row === 'no-hands' || row.latest);
   const blindsCell = <td className="numeric sessions-blinds">{blinds}{ante ? <span className="ledger-ante"> · ante {ante}</span> : null}</td>;
@@ -245,21 +245,21 @@ function PracticeComposer({ id, command, ready, launch }: { id: string; command:
   // Practice is untimed unless the player asks for an Action Time Limit.
   const [timeLimit, setTimeLimit] = useState<ActionTimeLimitSeconds | null>(null);
   const valid = [smallBlind, bigBlind, ante, depth, minimumBB, maximumBB].every(Number.isSafeInteger) && smallBlind > 0 && bigBlind >= smallBlind && ante >= 0 && depth >= minimumBB && minimumBB > 0 && depth <= maximumBB && Number.isSafeInteger(bigBlind * maximumBB);
-  const bots = seatCount - 1, others = `You and ${bots} ${bots === 1 ? 'Bot' : 'Bots'}`;
+  const bots = seatCount - 1, others = `You and ${bots} ${bots === 1 ? 'bot' : 'bots'}`;
   const seats = Array.from({ length: seatCount }, (_, i): SeatMark => i === 0 ? 'viewer' : 'taken');
   return <Composer id={id} label="New practice table" seats={seats} felt={`${tableFormat(seatCount)} table: ${others.replace('You', 'you')}`} summary={feltCentre(smallBlind, bigBlind, bigBlind * depth)}>
     <form onSubmit={e => { e.preventDefault(); if (!valid) return; launch({ requestId: crypto.randomUUID(), configuration: { ...defaultConfiguration, seatCount, smallBlind, bigBlind, ante, minimumBuyIn: bigBlind * minimumBB, defaultBuyIn: bigBlind * depth, maximumBuyIn: bigBlind * maximumBB, allowSeatChanges: seatChanges }, bots: Array.from({ length: bots }, (_, i) => ({ name: `Bot ${i + 1}`, playingStrategy: strategy })), ...(timeLimit ? { options: { actionTimeLimitSeconds: timeLimit } } : {}) }); }}>
       <fieldset disabled={command.busy || !ready}>
         <p className="composer-summary"><strong>{tableFormat(seatCount)} Hold’em</strong><span>{others}{timeLimit ? ` · ${timeLimit}s to act` : ''}</span></p>
-        <Segmented legend="Table Format" name="practice-size" options={sizes} value={seatCount} onChange={setSeatCount} />
+        <Segmented legend="Table format" name="practice-size" options={sizes} value={seatCount} onChange={setSeatCount} />
         <Segmented legend="Starting stack" name="practice-stack" options={[50, 100, 200].map(n => ({ value: n, label: `${n} BB` }))} value={depth} onChange={setDepth} />
         <BlindsField smallBlind={smallBlind} bigBlind={bigBlind} onChange={(small, big) => { setSmallBlind(small); setBigBlind(big); }} />
-        <details className="composer-more"><summary>Customize table & Bots<Icon name="chevron" size={15} /></summary><div className="details-content">
+        <details className="composer-more"><summary>Customize table & bots<Icon name="chevron" size={15} /></summary><div className="details-content">
           <div className="form-pair"><label>Seats<select value={seatCount} onChange={e => setSeatCount(Number(e.target.value))}>{Array.from({ length: 8 }, (_, i) => <option key={i} value={i + 2}>{i + 2} seats</option>)}</select></label><label>Starting stack · BB<input required type="number" min={minimumBB} max={maximumBB} step="1" value={depth} onChange={e => setDepth(Number(e.target.value))} /></label></div>
           <div className="form-pair"><label>Small blind<input required type="number" min="1" step="1" value={smallBlind} onChange={e => setSmallBlind(Number(e.target.value))} /></label><label>Big blind<input required type="number" min={smallBlind} step="1" value={bigBlind} onChange={e => setBigBlind(Number(e.target.value))} /></label></div>
           <div className="form-pair"><label>Minimum buy-in · BB<input required type="number" min="1" max={depth} step="1" value={minimumBB} onChange={e => setMinimumBB(Number(e.target.value))} /></label><label>Maximum buy-in · BB<input required type="number" min={depth} step="1" value={maximumBB} onChange={e => setMaximumBB(Number(e.target.value))} /></label></div>
           <label>Ante<input required type="number" min="0" step="1" value={ante} onChange={e => setAnte(Number(e.target.value))} /></label>
-          <label>Bot Playing Strategy<StrategySelect value={strategy} onChange={setStrategy} /></label>
+          <label>Bot playing strategy<StrategySelect value={strategy} onChange={setStrategy} /></label>
           <label>Time to act<select value={timeLimit ?? ''} onChange={e => setTimeLimit(e.target.value ? Number(e.target.value) as ActionTimeLimitSeconds : null)}><option value="">No time limit</option>{actionTimeLimits.map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select><small className="muted">When time runs out, you check, or fold if you can’t check.</small></label>
           <label className="check-label"><input type="checkbox" checked={seatChanges} onChange={e => setSeatChanges(e.target.checked)} />Allow seat changes between hands</label>
         </div></details>
@@ -279,12 +279,12 @@ function OnlineComposer({ id, command, ready, displayName, launch }: { id: strin
   const number = (key: keyof typeof setup) => (e: { target: { value: string } }) => setSetup({ ...setup, [key]: Number(e.target.value) });
   const resize = (seatCount: number) => setSetup({ ...setup, seatCount, bots: Math.min(setup.bots, seatCount - 1) });
   const seats = Array.from({ length: setup.seatCount }, (_, i): SeatMark => i === 0 ? 'viewer' : i <= setup.bots ? 'taken' : 'open');
-  const botCount = setup.bots ? ` · ${setup.bots} ${setup.bots === 1 ? 'Bot' : 'Bots'}` : '';
+  const botCount = setup.bots ? ` · ${setup.bots} ${setup.bots === 1 ? 'bot' : 'bots'}` : '';
   return <Composer id={id} label="New online table" seats={seats} felt={`${tableFormat(setup.seatCount)} table with ${setup.seatCount} seats${botCount}`} summary={feltCentre(setup.smallBlind, setup.bigBlind, setup.bigBlind * setup.startingStackBB)}>
     <form onSubmit={e => { e.preventDefault(); const request = onlineCreationRequest(setup, crypto.randomUUID()); if (request) launch(request); }}>
       <fieldset disabled={command.busy || !ready}>
         <p className="composer-summary"><strong>{tableFormat(setup.seatCount)} Hold’em</strong><span>{setup.seatCount} seats{botCount} · {setup.actionTimeLimitSeconds}s to act</span></p>
-        <Segmented legend="Table Format" name="online-size" options={sizes} value={setup.seatCount} onChange={resize} />
+        <Segmented legend="Table format" name="online-size" options={sizes} value={setup.seatCount} onChange={resize} />
         {/* Not an error while it is still being typed: the hint says what it takes, and Create waits for it. */}
         <PasswordField className="composer-field" id={`${id}-password`} label={<>Table password <span className="field-optional">optional</span></>} name="tablePassword" value={setup.tablePassword} placeholder="None: anyone with the address joins" autoComplete="new-password" aria-describedby={setup.tablePassword ? `${id}-password-hint` : undefined} onChange={e => setSetup({ ...setup, tablePassword: e.target.value })}
           note={setup.tablePassword && <small id={`${id}-password-hint`} className={passwordProblem ? 'field-hint is-short' : 'field-hint'}>{passwordProblem ? '4 to 64 characters. Capitals count.' : 'Capitals count. Tell it to the people you invite.'}</small>} />
@@ -297,7 +297,7 @@ function OnlineComposer({ id, command, ready, displayName, launch }: { id: strin
           <label>Time to act<select value={setup.actionTimeLimitSeconds} onChange={e => setSetup({ ...setup, actionTimeLimitSeconds: Number(e.target.value) as ActionTimeLimitSeconds })}>{actionTimeLimits.map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></label>
           <label className="check-label"><input type="checkbox" checked={setup.allowLiveAnalysis} onChange={e => setSetup({ ...setup, allowLiveAnalysis: e.target.checked })} />Allow Live Analysis at this table</label>
           <label className="check-label"><input type="checkbox" checked={setup.allowSeatChanges} onChange={e => setSetup({ ...setup, allowSeatChanges: e.target.checked })} />Allow seat changes between hands</label>
-          <div className="form-pair"><label>Bots<select value={setup.bots} onChange={number('bots')}>{Array.from({ length: setup.seatCount }, (_, i) => <option key={i} value={i}>{i === 0 ? 'No Bots' : i === 1 ? '1 Bot' : `${i} Bots`}</option>)}</select></label>{setup.bots > 0 && <label>Bot Playing Strategy<StrategySelect value={setup.botStrategy} onChange={botStrategy => setSetup({ ...setup, botStrategy })} /></label>}</div>
+          <div className="form-pair"><label>Bots<select value={setup.bots} onChange={number('bots')}>{Array.from({ length: setup.seatCount }, (_, i) => <option key={i} value={i}>{i === 0 ? 'No bots' : i === 1 ? '1 bot' : `${i} bots`}</option>)}</select></label>{setup.bots > 0 && <label>Bot playing strategy<StrategySelect value={setup.botStrategy} onChange={botStrategy => setSetup({ ...setup, botStrategy })} /></label>}</div>
         </div></details>
         {problem && problem !== passwordProblem && <p className="notice-error" role="alert">{problem}</p>}
         <CurrentTableRefusal error={command.error} />

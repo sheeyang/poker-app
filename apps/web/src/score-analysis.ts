@@ -23,7 +23,7 @@ export function scoreAnalysisLine(analysis: SessionsScoreAnalysis | undefined): 
   if (!analysis || analysis.status === 'complete') return undefined;
   const { state, fraction } = progressFigures(analysis);
   return analysis.status === 'error'
-    ? { state: state!, note: 'Some analyses failed, so your score range hasn’t applied. Retry analyzes only those again.', retry: true }
+    ? { state: state!, note: 'Some analyses failed, so your score range hasn’t applied. Trying again analyzes only those.', retry: true }
     : { state: state!, note: 'Your score range applies once every analysis has finished.', fraction: fraction!, retry: false };
 }
 /**

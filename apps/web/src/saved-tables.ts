@@ -16,7 +16,7 @@ export type SavedRow =
     readonly blinds: string;
     readonly ante?: string;
     readonly status: string;
-    readonly action: 'Continue' | 'Back to game' | 'Return to table';
+    readonly action: 'Continue' | 'Back to game' | 'Rejoin table';
     /** Only the Current Table's row, and only while its live copy is loaded. */
     readonly live?: Pick<LiveDetails, 'handInProgress' | 'stack'>;
     readonly openedAt?: number;
@@ -67,8 +67,8 @@ export function savedRows(saved: readonly SavedTable[], mode: TableMode, live?: 
     const details = kind === 'current' && live?.tableId === tableId ? { handInProgress: live.handInProgress, ...(live.stack !== undefined ? { stack: live.stack } : {}) } : undefined;
     return {
       kind, ...described,
-      status: kind === 'practice' ? 'Practice' : kind === 'away' ? 'Not at this table' : 'Current Table',
-      action: kind === 'practice' ? 'Continue' : kind === 'away' ? 'Return to table' : 'Back to game',
+      status: kind === 'practice' ? 'Practice' : kind === 'away' ? 'Not at this table' : 'Current table',
+      action: kind === 'practice' ? 'Continue' : kind === 'away' ? 'Rejoin table' : 'Back to game',
       ...(details ? { live: details } : {}), history,
     };
   });

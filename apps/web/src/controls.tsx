@@ -52,7 +52,7 @@ export function ActionTray({ table, actionOpen, dealOpen, nextHand, command, ope
   // A Timeout Action at an Online Table queues the viewer's sit-out, so they learn it while the Hand plays on.
   const pending = afterHandRequestOf(table, viewerId);
   const watching = participant?.seat == null;
-  if (state.actorId !== viewerId) return <div className="action-tray idle-tray" role="status"><div><strong>{participant?.folded ? 'You folded.' : participant?.allIn ? 'You’re all-in.' : participant?.sittingOut ? 'You’re sitting out.' : watching ? 'You’re watching this hand.' : 'The hand is in play.'}</strong><p>{pending ? `${afterHandRequestLabel(pending)}. ` : ''}{table.runtimeStatus?.phase === 'failed' && table.mode === 'practice' ? 'Use Retry bot decision above the table to continue.' : `Waiting for ${table.bindings.find(b => b.participantId === state.actorId)?.name ?? 'the table'}.`}{watching && online ? ' Sit down now to be dealt in from the next hand.' : ''}</p></div>
+  if (state.actorId !== viewerId) return <div className="action-tray idle-tray" role="status"><div><strong>{participant?.folded ? 'You folded.' : participant?.allIn ? 'You’re all-in.' : participant?.sittingOut ? 'You’re sitting out.' : watching ? 'You’re watching this hand.' : 'The hand is in play.'}</strong><p>{pending ? `${afterHandRequestLabel(pending)}. ` : ''}{table.runtimeStatus?.phase === 'failed' && table.mode === 'practice' ? 'Use Try again above the table to continue.' : `Waiting for ${table.bindings.find(b => b.participantId === state.actorId)?.name ?? 'the table'}.`}{watching && online ? ' Sit down now to be dealt in from the next hand.' : ''}</p></div>
     {/* Taking a Seat at an Online Table never waits for the Hand: the newcomer is dealt in from the next one. */}
     <span className="waiting-dots" aria-hidden="true"><i /><i /><i /></span></div>;
   return <div className="action-tray">
@@ -82,7 +82,7 @@ function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSet
     <div className="next-hand-copy" role="timer"><strong>{nextHandLabel(nextHand) ?? 'Waiting for the next hand'}</strong><p>{detail}</p></div>
     <div className="next-hand-actions">
       {state.status === 'completed-hand' && review && decisions.length > 0 && <button className="quiet-button" onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
-      {needsParticipants && online?.addBot && <button className="quiet-button" disabled={busy} onClick={online.addBot}>Add a Bot</button>}
+      {needsParticipants && online?.addBot && <button className="quiet-button" disabled={busy} onClick={online.addBot}>Add a bot</button>}
       {needsParticipants && online?.openJoinLink && <button className="primary" onClick={online.openJoinLink}><Icon name="link" size={18} />Share join link</button>}
       {/* A stack shows its winnings once the payout is presented, so an empty stack waits for it before offering a rebuy. */}
       {seated && !pending && (viewer.stack === 0
@@ -104,7 +104,7 @@ function NextHand({ table, busy, openSettings, review }: { table: ObservableTabl
     {(preparing || refills.length > 0 || needsSeat || viewer?.sittingOut) && <p>{preparing ? 'Preparing your next hand…' : refills.length ? `${refills.map(p => p === viewer ? 'You' : table.bindings.find(b => b.participantId === p.participantId)?.name).join(', ')}: rebuy to ${chips(table.view.configuration.defaultBuyIn)} chips each.` : needsSeat ? 'We’ll return you to an open seat.' : 'You’ll return from sitting out.'}</p>}
     <div className="next-hand-actions">
     {state.status === 'completed-hand' && review && <button className="quiet-button" disabled={!decisions.length} onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
-    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a Bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || preparing} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableId, afterHandId: state.handId ?? null })}><Icon name="cards" />{refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
+    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || preparing} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableId, afterHandId: state.handId ?? null })}><Icon name="cards" />{refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
     </div>
   </div>;
 }

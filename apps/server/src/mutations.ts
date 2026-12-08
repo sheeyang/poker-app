@@ -98,7 +98,7 @@ function refill(game: CashGame, aggregate: PersistedTable, refills: readonly Ref
   const events: CashGameEvent[] = [];
   for (const { participantId, targetStack } of refills) {
     if ((publicView(game, aggregate).state.participants.find(p => p.participantId === participantId)?.stack ?? 0) > 0)
-      return { ok: false, rejection: { code: 'refill-not-empty', field: 'refills', message: 'Only a Participant with no chips is refilled with the deal. Top up their stack before dealing instead.' } };
+      return { ok: false, rejection: { code: 'refill-not-empty', field: 'refills', message: 'Only a participant with no chips is refilled with the deal. Top up their stack before dealing instead.' } };
     const rebought = game.topUpTo(participantId, targetStack);
     if (!rebought.ok) return rebought;
     events.push(...rebought.events);
@@ -314,7 +314,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
     if (recovering.has(id)) await reconcile(id);
     const rows = await db.select().from(processedRequests).where(and(eq(processedRequests.tableId, id), eq(processedRequests.requestId, requestId)));
     if (rows[0]) return rows[0].fingerprint === fingerprint ? rows[0].outcome : requestIdConflict();
-    if (attempt || recovering.has(id)) return reject('table-recovering', 'This table is paused while a commit outcome is unknown.');
+    if (attempt || recovering.has(id)) return reject('table-recovering', 'We’re checking whether the last change was saved. Try again in a moment.');
   }
   async function startRecovery() {
     for (const attempt of await acceptance.attempts()) if (attempt.state === 'pending' && attempt.tableId) pause(attempt.tableId);
@@ -679,13 +679,13 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
     if (stopped) return;
     if (recovering.has(id) && status.phase !== 'recovering') return;
     if (status.phase !== 'failed') failedHands.delete(id);
-    const failures: Record<NonNullable<TableRuntimeStatus['status']['code']>, string> = { capacity: 'The computation queue is full. Retry this Bot decision.', cancelled: 'Bot computation was cancelled. Retry this decision.', timeout: 'Bot computation timed out. Retry or change its Playing Strategy.', failed: 'Bot computation failed. Retry or change its Playing Strategy.', incompatible: 'This Playing Strategy does not support the current decision.', 'invalid-policy': 'The Policy returned an invalid distribution. Retry or change its Playing Strategy.', 'selection-failed': 'The Action Selector could not select a valid Choice.', 'persistence-unavailable': 'The Bot action could not be saved. Retry this decision.' };
+    const failures: Record<NonNullable<TableRuntimeStatus['status']['code']>, string> = { capacity: 'The computation queue is full. Try again.', cancelled: 'Bot computation was cancelled. Try again.', timeout: 'Bot computation timed out. Try again, or change its playing strategy.', failed: 'Bot computation failed. Try again, or change its playing strategy.', incompatible: 'This playing strategy does not support the current decision.', 'invalid-policy': 'The Policy returned an invalid distribution. Try again, or change its playing strategy.', 'selection-failed': 'The Action Selector could not select a valid Choice.', 'persistence-unavailable': 'The bot action could not be saved. Try again.' };
     const code = status.code && Object.hasOwn(failures, status.code) ? status.code : 'failed';
     // At an Online Table nobody repairs a Bot mid-Hand: the server has already played its Timeout Action.
     const online = tables.get(id)?.aggregate.mode === 'online';
-    const message = online ? 'This Bot’s decision failed twice, so the server played its Timeout Action. It sits out after this hand.' : failures[code];
+    const message = online ? 'This bot’s decision failed twice, so the server played its timeout action. It sits out after this hand.' : failures[code];
     const safeStatus: TableRuntimeStatus['status'] = { phase: status.phase, ...(status.participantId ? { participantId: status.participantId } : {}),
-      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'This table is paused while its commit outcome is unknown.' } : {}) };
+      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'We’re checking whether the last change was saved.' } : {}) };
     statuses.set(id, safeStatus);
     deliver(id, () => ({ type: 'table-status', tableId: id, status: safeStatus }));
   }
@@ -863,7 +863,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
         const fingerprint = createHash('sha256').update('poker-mutation-v1:' + canonical({ source: authority.kind === 'user' ? 'player' : authority.kind, kind, contents })).digest('hex');
         const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing;
         table = tables.get(id)!;
-        if (authority.kind === 'bot' && authority.identity && !current(id, authority.identity)) return reject('obsolete-bot-work', 'The Bot decision changed.');
+        if (authority.kind === 'bot' && authority.identity && !current(id, authority.identity)) return reject('obsolete-bot-work', 'The bot decision changed.');
         let proposed: CommittedTable | undefined;
         let acceptedPlayerDecision: string | undefined;
         let acceptedEvents: readonly CashGameEvent[] = [];
@@ -875,25 +875,25 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
             let result = malformedPokerRequest(kind, request);
             // A late act is told so even after its Timeout Action has moved the table on.
             if (!result && kind === 'act' && authority.kind === 'user' && missedActionDeadline(table.aggregate, request as ActRequest, authority.receivedAt))
-              result = reject('action-deadline-passed', 'Your action reached the server after your Action Deadline, so the Timeout Action was played for you: Check, or Fold when Check was not legal.');
+              result = reject('action-deadline-passed', 'Your action reached the server after your action deadline, so the timeout action was played for you: Check, or Fold when Check was not legal.');
             if (!result && request.expectedPokerRevision !== table.aggregate.pokerRevision) result = reject('stale-poker-revision', 'The table changed. Refresh its committed view before submitting a new attempt.');
             const binding = findBinding(table.aggregate, 'participantId' in request ? request.participantId : undefined);
-            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a Participant assigned to this table.');
-            if (!result && isBot(binding) && binding.removed) result = reject('bot-removed', 'The Table Owner removed this Bot from the table.');
-            if (!result && kind === 'remove-participant' && !(isPlayer(binding) && binding.membership === 'joined')) result = reject('participant-not-joined', 'This Participant has already left the table or been removed.');
+            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a participant assigned to this table.');
+            if (!result && isBot(binding) && binding.removed) result = reject('bot-removed', 'The table owner removed this bot from the table.');
+            if (!result && kind === 'remove-participant' && !(isPlayer(binding) && binding.membership === 'joined')) result = reject('participant-not-joined', 'This participant has already left the table or been removed.');
             // The scheduler's own Timeout Action may act for whoever holds the expired decision.
             if (!result && kind === 'act' && authority.kind !== 'server' && (authority.kind === 'user'
               ? !isPlayer(binding) || binding.userId !== authority.userId
               : !isBot(binding))) result = reject('actor-not-authorized', authority.kind === 'user'
                 ? 'This local identity can act only through its bound player.'
-                : 'Trusted controller commands can act only through a bound Bot.');
+                : 'Trusted controller commands can act only through a bound bot.');
             // Timing is judged by when a player's request arrived, and by now for the server's own work.
             const arrivedAt = authority.kind === 'user' ? authority.receivedAt : clock.now();
             // No one acts during a Presentation Phase, and the next Hand is not dealt before the last one has ended.
             if (!result && kind === 'act' && beforeActionWindow(table.aggregate.schedule, (request as ActRequest).participantId, arrivedAt))
-              result = reject('action-window-not-open', 'This decision’s Action Window opens when the current Presentation Phase ends. Act once it opens.');
+              result = reject('action-window-not-open', 'This decision’s action window opens when the current presentation phase ends. Act once it opens.');
             if (!result && kind === 'start-hand' && beforeHandEnd(table.aggregate.schedule, arrivedAt))
-              result = reject('hand-not-ended', 'The last Hand has not ended yet. Deal once it has.');
+              result = reject('hand-not-ended', 'The last hand has not ended yet. Deal once it has.');
             // Judged when the request is processed, not when it arrived: the Hand ends for management when the Settle after its payout does.
             const during = !result && authority.kind === 'user' ? duringHand(tableState(table), table.aggregate, kind, binding, request, clock.now()) : undefined;
             if (during && 'rejection' in during) result = during.rejection;
@@ -931,13 +931,13 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
                     const intent = request as AddBotRequest;
                     const name = participantName(intent.name);
                     const invalid = (code: string, field: string, message: string) => ({ ok: false as const, rejection: { code, field, message } });
-                    if (table.aggregate.mode === 'online' && placesTaken(table.aggregate) >= onlineTableCapacity) return tableFull('Remove a Bot, or wait for someone to leave, before adding another.');
+                    if (table.aggregate.mode === 'online' && placesTaken(table.aggregate) >= onlineTableCapacity) return tableFull('Remove a bot, or wait for someone to leave, before adding another.');
                     if (name === undefined) return invalid('invalid-bot-name', 'name', participantNameRules);
-                    if (!supportsStrategy(intent.playingStrategy)) return invalid('unsupported-strategy', 'playingStrategy', 'Choose a supported complete Playing Strategy.');
-                    if (table.aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(name))) return invalid('name-taken', 'name', 'Someone at this table already uses that name, ignoring case. Choose a different name for the Bot.');
+                    if (!supportsStrategy(intent.playingStrategy)) return invalid('unsupported-strategy', 'playingStrategy', 'Choose a supported complete playing strategy.');
+                    if (table.aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(name))) return invalid('name-taken', 'name', 'Someone at this table already uses that name, ignoring case. Choose a different name for the bot.');
                     const { configuration, state } = publicView(working, table.aggregate);
                     const seat = intent.seat ?? Array.from({ length: configuration.seatCount }, (_, index) => index + 1).find(open => !state.participants.some(p => p.seat === open));
-                    if (seat === undefined) return invalid('no-empty-seat', 'seat', 'Every Seat is taken. Make room before adding a Bot.');
+                    if (seat === undefined) return invalid('no-empty-seat', 'seat', 'Every seat is taken. Make room before adding a bot.');
                     const participantId = randomUUID();
                     const seated = working.seatParticipant(participantId, seat, intent.buyIn);
                     if (seated.ok) addedBot = { participantId, name, controller: { kind: 'bot', playingStrategy: immutableData(intent.playingStrategy) }, assignmentId: randomUUID() };
@@ -1019,7 +1019,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
         if (stopped) return reject('server-closing', 'The server is closing.');
         if (table.aggregate.ownerUserId !== userId) return ownerRequired();
         // Explicit Bot recovery is Practice's: an Online Table retries a failed decision once, then plays its Timeout Action.
-        if (kind === 'retry-bot' && table.aggregate.mode === 'online') return unavailableOnline('At an Online Table the server retries a failed Bot decision itself, then plays its Timeout Action.');
+        if (kind === 'retry-bot' && table.aggregate.mode === 'online') return unavailableOnline('At an online table the server retries a failed bot decision itself, then plays its timeout action.');
         const { requestId, ...contents } = request;
         const fingerprint = createHash('sha256').update('controller-mutation-v3:' + canonical({ userId, kind, contents })).digest('hex');
         const existing = await resolveRequest(id, requestId, fingerprint); if (existing) return existing;
@@ -1035,8 +1035,8 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
             if (!result && request.expectedTableRevision !== table.aggregate.tableRevision) result = reject('stale-table-revision', 'The table changed. Refresh before submitting a new configuration request.');
             if (!result && tableOptions) {
               // A Practice Table keeps the options it was created with. At an Online Table they change between Hands only: a Hand lasts until the Settle after its payout ends.
-              if (table.aggregate.mode !== 'online') result = reject('unavailable-at-practice-tables', 'A Practice Table keeps the options it was created with.');
-              else if (handInProgress(tableState(table).status, table.aggregate.schedule, clock.now())) result = reject('active-hand', 'Change table options between Hands, once the payout has been shown.');
+              if (table.aggregate.mode !== 'online') result = reject('unavailable-at-practice-tables', 'A practice table keeps the options it was created with.');
+              else if (handInProgress(tableState(table).status, table.aggregate.schedule, clock.now())) result = reject('active-hand', 'Change table options between hands, once the payout has been shown.');
             }
             if (!result && tableOptions) {
               const changes = (request as SetTableOptionsRequest).options, current = table.aggregate.options;
@@ -1053,10 +1053,10 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
                 proposed = { aggregate, game: seatChanges ? working : table.game };
               }
             }
-            if (!result && bot && !isBot(findBinding(table.aggregate, (request as RetryBotRequest).participantId))) result = reject('participant-not-bot', 'Choose a bound Bot.');
-            if (!result && bot && (findBinding(table.aggregate, (request as RetryBotRequest).participantId) as PersistedBotBinding).removed) result = reject('bot-removed', 'The Table Owner removed this Bot from the table.');
-            if (!result && kind === 'set-playing-strategy' && !supportsStrategy((request as SetPlayingStrategyRequest).playingStrategy)) result = reject('unsupported-strategy', 'Choose a supported complete Playing Strategy.');
-            if (!result && kind === 'retry-bot' && capture(table, '')?.identity.participantId !== (request as RetryBotRequest).participantId) result = reject('bot-not-current', 'Retry is available only for the current Bot decision.');
+            if (!result && bot && !isBot(findBinding(table.aggregate, (request as RetryBotRequest).participantId))) result = reject('participant-not-bot', 'Choose a bound bot.');
+            if (!result && bot && (findBinding(table.aggregate, (request as RetryBotRequest).participantId) as PersistedBotBinding).removed) result = reject('bot-removed', 'The table owner removed this bot from the table.');
+            if (!result && kind === 'set-playing-strategy' && !supportsStrategy((request as SetPlayingStrategyRequest).playingStrategy)) result = reject('unsupported-strategy', 'Choose a supported complete playing strategy.');
+            if (!result && kind === 'retry-bot' && capture(table, '')?.identity.participantId !== (request as RetryBotRequest).participantId) result = reject('bot-not-current', 'Trying again is available only for the current bot decision.');
             if (!result && kind === 'set-playing-strategy') {
               const aggregate: PersistedTable = { ...table.aggregate, tableRevision: table.aggregate.tableRevision + 1,
                 bindings: table.aggregate.bindings.map(item => isBot(item) && item.participantId === (request as SetPlayingStrategyRequest).participantId ? { ...item, assignmentId: randomUUID(), controller: { kind: 'bot', playingStrategy: immutableData((request as SetPlayingStrategyRequest).playingStrategy) } } : item) };
@@ -1087,7 +1087,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
           if (!table || !memberBinding(table.aggregate, userId)) return notFound();
           if (stopped) return reject('server-closing', 'The server is closing.');
           if (table.aggregate.ownerUserId !== userId) return ownerRequired();
-          if (table.aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A Practice Table has no Join Link, so it has no Table Password.');
+          if (table.aggregate.mode !== 'online') return reject('unavailable-at-practice-tables', 'A practice table has no join link, so it has no table password.');
         };
         // Refused before hashing, and again in the table's turn, where ownership is decided.
         const refused = permitted(tables.get(id));
@@ -1130,7 +1130,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
       if ('refusal' in found) return found.refusal;
       const { stored } = found;
       const { requestId, tablePassword, ...contents } = request;
-      if (Object.keys(contents).length || tablePassword !== undefined && typeof tablePassword !== 'string') return reject('invalid-mutation-request', 'Joining carries only a requestId, and the Table Password when the table has one.');
+      if (Object.keys(contents).length || tablePassword !== undefined && typeof tablePassword !== 'string') return reject('invalid-mutation-request', 'Joining carries only a requestId, and the table password when the table has one.');
       // The User's turn is taken before the table's handle and FIFO, never inside them.
       return await userQueue.run(userId, async (): Promise<JoinOutcome> => {
         const upgraded = upgradeTable(stored);
@@ -1163,7 +1163,7 @@ export function createTableMutations(db: Database, acceptance: AcceptanceTransac
             let result: JoinOutcome | undefined;
             if (binding?.membership === 'joined') result = acknowledged(binding.participantId);
             else if (!binding && !displayName) result = reject('display-name-required', 'Choose a display name before joining a table.');
-            else if (placesTaken(aggregate) >= onlineTableCapacity) result = tableFull('Ask the Table Owner to make room.');
+            else if (placesTaken(aggregate) >= onlineTableCapacity) result = tableFull('Ask the table owner to make room.');
             else if (!binding && aggregate.bindings.some(candidate => nameKey(candidate.name) === nameKey(displayName!))) result = reject('name-taken', 'Someone at this table already uses that name, ignoring case. Choose a different display name.');
             if (!result) {
               const participantId = binding?.participantId ?? randomUUID();

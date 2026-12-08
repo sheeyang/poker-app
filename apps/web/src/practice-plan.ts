@@ -16,7 +16,7 @@ export function practiceStep(table: ObservableTable, afterHandId: string | null 
   }
   // Deal returns the player from a sit-out they chose in the commit that starts the Hand, so they count as playing.
   const playing = (p: ObservableTable['view']['state']['participants'][number]) => p.seat !== null && (!p.sittingOut || p.participantId === table.viewerParticipantId);
-  if (state.participants.filter(playing).length < 2) throw new Error('Add a Bot in table options before dealing.');
+  if (state.participants.filter(playing).length < 2) throw new Error('Add a bot in table options before dealing.');
   // Rebuy & deal: every empty stack is refilled in the commit that deals, so the refill lands with the deal.
   const refills = state.participants.filter(p => playing(p) && p.stack === 0).map(p => ({ participantId: p.participantId, targetStack: table.view.configuration.defaultBuyIn }));
   return { kind: 'start', tableId, body: refills.length ? { ...metadata, refills } : metadata };

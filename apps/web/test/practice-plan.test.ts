@@ -30,7 +30,7 @@ describe('practice preparation from confirmed state', () => {
     const t = table();
     const paused = { ...t, view: { ...t.view, state: { ...t.view.state, handId: 'h1', participants: [{ participantId: 'you', seat: 1, stack: 1000, sittingOut: true }] } } };
     // A sitting-out player still counts as a player: only a Bot is missing.
-    expect(() => practiceStep(paused, 'h1', 'r')).toThrow('Add a Bot');
+    expect(() => practiceStep(paused, 'h1', 'r')).toThrow('Add a bot');
     const withBot = { ...paused, view: { ...paused.view, state: { ...paused.view.state, participants: [...paused.view.state.participants, { participantId: 'bot', seat: 2, stack: 1000, sittingOut: false }] } } };
     expect(practiceStep(withBot, 'h1', 'r')).toMatchObject({ kind: 'start', body: { expectedPokerRevision: 7 } });
   });
@@ -42,6 +42,6 @@ describe('practice preparation from confirmed state', () => {
   it('needs a Bot with chips or a refill to deal', () => {
     const t = table();
     const alone = { ...t, view: { ...t.view, state: { ...t.view.state, handId: 'h1', participants: [{ participantId: 'you', seat: 1, stack: 0, sittingOut: false }] } } };
-    expect(() => practiceStep(alone, 'h1', 'r')).toThrow('Add a Bot');
+    expect(() => practiceStep(alone, 'h1', 'r')).toThrow('Add a bot');
   });
 });

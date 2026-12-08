@@ -106,7 +106,7 @@ export function AppShell() {
       {identity.isSuccess && currentTable && <CurrentTableBanner key={currentTable} tableId={currentTable} command={command} />}
       {!atTable && <>
         <CommandFeedback command={command} />
-        {identity.isError && <div className="global-notice notice-error" role="alert"><div><strong>Couldn’t connect to the poker server.</strong><p>Your tables are saved. Try again in a moment.</p></div><button onClick={() => void identity.refetch()}>Retry connection</button></div>}
+        {identity.isError && <div className="global-notice notice-error" role="alert"><div><strong>Couldn’t connect to the poker server.</strong><p>Your tables are saved. Try again in a moment.</p></div><button onClick={() => void identity.refetch()}>Try again</button></div>}
         {notice && <div className="global-notice" role="status"><div><strong>{notice}</strong></div><button onClick={() => setNotice(null)}>Dismiss</button></div>}
       </>}
       <OverlayScroll><Outlet /></OverlayScroll>

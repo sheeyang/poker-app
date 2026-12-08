@@ -58,8 +58,8 @@ describe('the Table Password', () => {
     expect(tablePasswordControl(table('ben'))).toMatchObject({ shown: true, editable: false });
   });
   it('is shown to everyone at an Online Table as set or not, never as the password', () => {
-    expect(tablePasswordControl(table('ben')).summary).toBe('No Table Password');
-    expect(tablePasswordControl(table('ben', locked)).summary).toBe('Table Password set');
+    expect(tablePasswordControl(table('ben')).summary).toBe('No table password');
+    expect(tablePasswordControl(table('ben', locked)).summary).toBe('Table password set');
   });
   it('does not exist at a Practice Table', () => {
     expect(tablePasswordControl(table('ann', {}, 'practice'))).toEqual({ shown: false, editable: false, set: false });

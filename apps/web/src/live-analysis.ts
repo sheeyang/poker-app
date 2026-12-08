@@ -20,5 +20,5 @@ export function liveAnalysisOn(table: Pick<LiveAnalysisTable, 'options' | 'sched
 /** The table's Allow Live Analysis as everyone at an Online Table sees it. A Practice Table has no such setting. */
 export function tableLiveAnalysisNote(table: Pick<LiveAnalysisTable, 'mode' | 'options' | 'schedule' | 'viewerParticipantId'>): string | undefined {
   if (table.mode !== 'online') return undefined;
-  return liveAnalysisAllowed(table) ? 'This table allows Live Analysis.' : 'The Table Owner has turned off Live Analysis at this table. Your decisions are still analyzed and scored after you act.';
+  return liveAnalysisAllowed(table) ? 'This table allows Live Analysis.' : 'The table owner has turned off Live Analysis at this table. Your decisions are still analyzed and scored after you act.';
 }

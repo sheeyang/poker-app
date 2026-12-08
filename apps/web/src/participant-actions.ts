@@ -26,12 +26,12 @@ export function participantActions(table: ObservableTable, participantId: string
     if (empty.length) actions.push({ id: 'move', label: 'Move seat', timing: !handOpen && table.view.configuration.allowSeatChanges ? 'now' : 'unavailable', reason: !table.view.configuration.allowSeatChanges ? 'Seat changes aren’t allowed' : handOpen ? 'Available between hands' : undefined });
     available('stand-up', 'Stand up', service.standUp);
   } else if (empty.length && (!own || empty.length > 1)) {
-    actions.push({ id: 'choose-seat', label: own ? 'Choose a seat' : 'Seat Bot', timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
+    actions.push({ id: 'choose-seat', label: own ? 'Choose a seat' : 'Seat bot', timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
   }
   if (own) available('leave', 'Leave table', selfService(table, handOpen).leaveTable);
   if (binding.controller.kind === 'bot') {
-    actions.push({ id: 'strategy', label: 'Playing Strategy', timing: 'now' });
-    available('remove-bot', 'Remove Bot', botControls(table, participantId, handOpen).remove);
+    actions.push({ id: 'strategy', label: 'Playing strategy', timing: 'now' });
+    available('remove-bot', 'Remove bot', botControls(table, participantId, handOpen).remove);
   }
   return actions;
 }
@@ -46,7 +46,7 @@ export function seatActions(table: ObservableTable, seat: number, handOpen: bool
     if (participant?.seat != null) actions.push({ id: 'move', label: own ? 'Move here' : `Move ${binding.name} here`, timing: !handOpen && table.view.configuration.allowSeatChanges ? 'now' : 'unavailable', reason: !table.view.configuration.allowSeatChanges ? 'Seat changes aren’t allowed' : handOpen ? 'Available between hands' : undefined });
     else actions.push({ id: 'take-seat', label: own ? 'Take this seat' : `Seat ${binding.name} here`, timing: table.mode === 'online' || !handOpen ? 'now' : 'unavailable', reason: table.mode === 'practice' && handOpen ? 'Available between hands' : undefined });
   }
-  if (table.viewerParticipantId === table.ownerParticipantId) actions.push({ id: 'add-bot', label: 'Add a Bot here', timing: 'now' });
+  if (table.viewerParticipantId === table.ownerParticipantId) actions.push({ id: 'add-bot', label: 'Add a bot here', timing: 'now' });
   return actions;
 }
 

@@ -57,8 +57,8 @@ describe('a score range waiting for analysis', () => {
   });
 
   it('says Error with Retry once an analysis has failed, and nothing once every analysis has succeeded', () => {
-    const failed: SessionsScoreAnalysis = { ...analysis('pending', 5, 6), status: 'error', error: { code: 'failed', message: 'The Strategy failed.' } };
-    expect(scoreAnalysisLine(failed)).toEqual({ state: 'Error', note: 'Some analyses failed, so your score range hasn’t applied. Retry analyzes only those again.', retry: true });
+    const failed: SessionsScoreAnalysis = { ...analysis('pending', 5, 6), status: 'error', error: { code: 'failed', message: 'The strategy failed.' } };
+    expect(scoreAnalysisLine(failed)).toEqual({ state: 'Error', note: 'Some analyses failed, so your score range hasn’t applied. Trying again analyzes only those.', retry: true });
     expect(scoreAnalysisLine(analysis('complete', 6, 6))).toBeUndefined();
     expect(scoreAnalysisLine(undefined)).toBeUndefined();
   });

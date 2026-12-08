@@ -101,7 +101,7 @@ body:has(.table-active) { overflow: hidden; }
 .table-title { display: flex; gap: 16px; align-items: baseline; }
 .table-title > span { color: var(--muted); font-size: .86rem; }
 .toolbar-actions { gap: 8px; }
-.toolbar-actions .quiet-button { font-size: .85rem; min-height: 36px; }
+.toolbar-actions .quiet-button { font-size: .85rem; min-height: 36px; white-space: nowrap; }
 .hand-status { color: var(--muted); font-size: .79rem; }
 .hand-status strong { color: var(--text); font-size: .86rem; }
 .hand-status > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -110,7 +110,7 @@ test('when the retry fails too, the server plays the Bot’s Timeout Action, sit
   const failed = await t.view(t.ben);
   expect(failed.view.history[0]!.decisions.map(decision => decision.action)).toEqual([{ participantId: t.rex, action: { type: 'fold' } }]);
   expect(failed.pendingChanges).toEqual([{ participantId: t.rex, change: 'sit-out' }]);
-  for (const connection of [t.annLive, t.benLive]) await expect.poll(() => statuses(connection).at(-1)).toMatchObject({ phase: 'failed', participantId: t.rex, code: 'failed', message: expect.stringContaining('Timeout Action') });
+  for (const connection of [t.annLive, t.benLive]) await expect.poll(() => statuses(connection).at(-1)).toMatchObject({ phase: 'failed', participantId: t.rex, code: 'failed', message: expect.stringContaining('timeout action') });
   expect(failed.runtimeStatus).toMatchObject({ phase: 'failed', participantId: t.rex });
   expect(JSON.stringify(t.benLive.messages)).not.toContain('untrusted');
   // Practice's explicit Retry is not offered: the server has already handled the failure.

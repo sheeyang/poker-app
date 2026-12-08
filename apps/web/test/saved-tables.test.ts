@@ -14,7 +14,7 @@ describe('the saved rows of one mode', () => {
 
   it('shows an Online Table the User is not at as "Not at this table", returning them to its address, with its Table History still open to them', () => {
     const [row] = savedRows([online('o', true)], 'online');
-    expect(row).toMatchObject({ kind: 'away', action: 'Return to table', status: 'Not at this table', tableId: 'o', history: '/online/o/history' });
+    expect(row).toMatchObject({ kind: 'away', action: 'Rejoin table', status: 'Not at this table', tableId: 'o', history: '/online/o/history' });
     expect(row).not.toHaveProperty('live');
   });
 

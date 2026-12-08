@@ -53,7 +53,7 @@ export function tablePasswordControl(table: ObservableTable): { shown: boolean; 
   if (table.mode !== 'online') return { shown: false, editable: false, set: false };
   const set = !!table.options.hasTablePassword;
   return { shown: true, editable: table.viewerParticipantId === table.ownerParticipantId, set,
-    summary: set ? 'Table Password set' : 'No Table Password' };
+    summary: set ? 'Table password set' : 'No table password' };
 }
 
 export interface BotControls {

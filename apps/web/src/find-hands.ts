@@ -12,12 +12,12 @@ import { matchCount } from './hand-filters.js';
 
 
 /** What follows the sheet's name: the Sessions the ledger shows, "in 3 Sessions shown". */
-export const foundHandsTitle = (listedSessions: number): string => `in ${plural(listedSessions, 'Session')} shown`;
+export const foundHandsTitle = (listedSessions: number): string => `in ${plural(listedSessions, 'session')} shown`;
 /** The size of what was found, "12 hands in 3 Sessions": the Hands the hand filters admit and the Sessions they are in. */
-export const foundHandsCount = (hands: number, sessions: number): string => `${plural(hands, 'hand')} in ${plural(sessions, 'Session')}`;
+export const foundHandsCount = (hands: number, sessions: number): string => `${plural(hands, 'hand')} in ${plural(sessions, 'session')}`;
 /** Which Sessions it covers: all of them, or only those the Session filters (Table, Played, Result) list. */
 export const foundHandsNote = (sessionFiltered: boolean): string =>
-  sessionFiltered ? 'Only the Sessions your Table, Played and Result filters list.' : 'Every Session. Table, Played and Result on the ledger narrow which.';
+  sessionFiltered ? 'Only the sessions your Table, Played and Result filters list.' : 'Every session. Table, Played and Result on the ledger narrow which.';
 
 /** One Session's group of found Hands: its header, which opens that Session, and its Hands. */
 export interface FoundGroup {
