@@ -45,9 +45,9 @@ export async function loadCompletedHandInspection(tableSessionId: string, handId
 /** Bounded M1 reconstruction runs only within the authoritative deployment's JobRunner. */
 export function inspectCompletedHand(input: CompletedHandInspectionInput): CompletedHandInspectionOutcome {
   const restored = CashGame.fromRecord(input.pokerRecord);
-  if (!restored.ok) return { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed Table Session could not be restored.' } };
+  if (!restored.ok) return { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed table could not be restored.' } };
   const facts = restored.game.getHand(input.handId);
-  if (!facts) return { ok: false, rejection: { code: 'hand-not-found', message: 'Choose a completed Hand from this Table Session.' } };
+  if (!facts) return { ok: false, rejection: { code: 'hand-not-found', message: 'Choose a completed Hand from this table.' } };
   if (!facts.completed) return { ok: false, rejection: { code: 'active-hand', message: 'Complete this Hand before revealing its hidden information.' } };
   // Deliberate field mapping confines disclosure to the requested completed Hand.
   return { ok: true, tableSessionId: input.tableSessionId, hand: {

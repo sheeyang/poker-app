@@ -112,8 +112,8 @@ test('a malformed committed suffix is rejected after restart without serving a p
   expect((await deniedUpgrade(t, stranger.cookie)).status).toBe(404);
   const failure = await response(t);
   expect(failure.status).toBe(503);
-  expect(await failure.json()).toEqual({ ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed Table Session could not be restored.' } });
-  expect(await deniedUpgrade(t)).toEqual({ status: 503, body: { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed Table Session could not be restored.' } } });
+  expect(await failure.json()).toEqual({ ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed table could not be restored.' } });
+  expect(await deniedUpgrade(t)).toEqual({ status: 503, body: { ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed table could not be restored.' } } });
   const mutation = await submit(t, 'act', { requestId: 'no-prefix-action', expectedPokerRevision: 3, participantId: t.player, action: { type: 'fold' } });
   expect(mutation.status).toBe(503);
   expect(await mutation.json()).toMatchObject({ ok: false, rejection: { code: 'record-restoration-failed' } });

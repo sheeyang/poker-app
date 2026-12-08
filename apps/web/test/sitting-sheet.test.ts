@@ -51,7 +51,7 @@ describe('the sheet of a Sitting', () => {
 
   it('describes the latest Sitting by its row of the ledger: table, number, when, blinds, status, result and the table action', () => {
     expect(sheetRow(saved, sitting(2, { latest: true }), 'practice', now)).toMatchObject({
-      row: 'sitting', key: `${table}/2`, name: '6-max Hold’em', sitting: 'Sitting 2', blinds: '10 / 20', status: 'Practice', action: 'Continue', actionShows: 'always',
+      row: 'sitting', key: `${table}/2`, name: '6-max Hold’em', sitting: 'Session 2', blinds: '10 / 20', status: 'Practice', action: 'Continue', actionShows: 'always',
       played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, result: '+9.5 BB', history: `/practice/${table}/history`,
     });
   });
@@ -59,7 +59,7 @@ describe('the sheet of a Sitting', () => {
   it('gives an earlier Sitting no status, and shows no table action on it', () => {
     const row = sheetRow(saved, sitting(1), 'practice', now);
     expect(row).not.toHaveProperty('status');
-    expect(row).toMatchObject({ sitting: 'Sitting 1', latest: false, actionShows: 'on-hover-or-focus' });
+    expect(row).toMatchObject({ sitting: 'Session 1', latest: false, actionShows: 'on-hover-or-focus' });
   });
 
   it('is nothing while its table is not among the saved tables, or belongs to the other mode', () => {

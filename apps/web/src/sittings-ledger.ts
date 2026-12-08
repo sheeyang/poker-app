@@ -70,7 +70,7 @@ export function ledgerRows(saved: readonly SavedTable[], sittings: Sittings, mod
 
 /** A Sitting's own row of the ledger, at its table's row: the sheet describes the Sitting the same way. */
 export function sittingRow(table: TableRow, sitting: Sitting, now: number): Extract<LedgerRow, { row: 'sitting' }> {
-  const name = `Sitting ${sitting.number}`;
+  const name = `Session ${sitting.number}`;
   return {
     row: 'sitting', key: `${sitting.tableSessionId}/${sitting.number}`, number: sitting.number, ...tableFacts(table), sitting: name, latest: sitting.latest,
     ...(sitting.latest ? shown(table) : {}), actionShows: sitting.latest ? 'always' : 'on-hover-or-focus',

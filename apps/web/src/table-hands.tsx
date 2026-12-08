@@ -9,7 +9,7 @@ import { ledgerPath } from './sitting-sheet.js';
 import type { HandRow, HistoryGroup } from './table-history.js';
 
 /**
- * The divider over a run of the list's Hands: a Sitting, with "Review Sitting 2" leading to its sheet, where the viewer's
+ * The divider over a run of the list's Hands: a Sitting, with "Review Session 2" leading to its sheet, where the viewer's
  * decisions are, when it was played, its own Hands and its result; or, quieter, a run of Watched Hands with when and how
  * many.
  */
@@ -17,7 +17,7 @@ function GroupDivider({ group, mode, tableSessionId }: { group: HistoryGroup; mo
   const navigate = useNavigate();
   const sheet = group.kind === 'sitting' ? ledgerPath(mode, { tableSessionId, number: group.number }) : undefined;
   return <h2 className={`history-divider is-${group.kind}`}>
-    {group.kind === 'sitting' ? <a className="history-divider-name" href={sheet} onClick={event => { if (!sheet || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void navigate({ href: sheet }); }}>Review Sitting {group.number}<Icon name="chevron" size={12} /></a> : <span className="history-divider-name">Watched</span>}
+    {group.kind === 'sitting' ? <a className="history-divider-name" href={sheet} onClick={event => { if (!sheet || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); void navigate({ href: sheet }); }}>Review Session {group.number}<Icon name="chevron" size={12} /></a> : <span className="history-divider-name">Watched</span>}
     <span className="numeric">{group.played.day} {group.played.span}</span>
     <span className="numeric">{group.hands}</span>
     {group.kind === 'sitting' && <span className="numeric history-divider-result">{group.result}</span>}

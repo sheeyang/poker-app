@@ -190,8 +190,8 @@ describe('what a Table History address keeps as the viewer moves around it', () 
     expect(historyPath('practice', id, undefined, undefined, [], { from: 'https://evil.test' })).toBe(`/practice/${id}/history`);
   });
   it('names the way back by what the page had open: the Sitting, Found hands, or the page itself', () => {
-    expect(returnLabel(sheet)).toBe('Back to Sitting 3');
-    expect(returnLabel(`/online?find=hands&sitting=${id}:12`)).toBe('Back to Sitting 12');
+    expect(returnLabel(sheet)).toBe('Back to Session 3');
+    expect(returnLabel(`/online?find=hands&sitting=${id}:12`)).toBe('Back to Session 12');
     expect(returnLabel('/online?find=hands&street=river')).toBe('Back to Found hands');
     expect(returnLabel('/practice?result=won')).toBe('Back to Practice tables');
     expect(returnLabel('/online')).toBe('Back to Online tables');

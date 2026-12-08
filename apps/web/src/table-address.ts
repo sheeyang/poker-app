@@ -39,7 +39,7 @@ export function returnLabel(from: string): string {
   const [path, query = ''] = from.split('?');
   const search = new URLSearchParams(query);
   const sitting = /:([1-9]\d*)$/.exec(search.get('sitting') ?? '');
-  if (sitting) return `Back to Sitting ${sitting[1]}`;
+  if (sitting) return `Back to Session ${sitting[1]}`;
   if (search.get('find') === 'hands') return 'Back to Found hands';
   return `Back to ${modeLabel(path === '/online' ? 'online' : 'practice')} tables`;
 }

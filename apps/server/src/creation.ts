@@ -35,7 +35,7 @@ export function createTableSessionCreator(db: Database, acceptance: AcceptanceTr
     if (attempt) {
       const status = await acceptance.status(attempt);
       if (status === 'pending') throw new CommitOutcomeUnknown('The earlier creation transaction remains unresolved.');
-      if (status === 'noncommit') return { ok: false, rejection: { code: 'commit-not-applied', message: 'The creation did not commit. Submit a new requestId to deliberately create a Table Session.' } };
+      if (status === 'noncommit') return { ok: false, rejection: { code: 'commit-not-applied', message: 'The creation did not commit. Submit a new requestId to deliberately create a table.' } };
     }
     const priorRows = await db.select().from(creationRequests).where(and(eq(creationRequests.userId, ownerUserId), eq(creationRequests.requestId, requestId)));
     if (priorRows[0]) {

@@ -15,13 +15,13 @@ describe('the ledger of Sittings', () => {
     const rows = ledgerRows([saved('p', 'practice')], list('practice', [sitting('p', 2, { latest: true }), sitting('p', 1)]), 'practice', now);
     expect(rows).toEqual([
       {
-        row: 'sitting', key: 'p/2', number: 2, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 2', blinds: '10 / 20',
-        latest: true, status: 'Practice', action: 'Continue', actionShows: 'always', label: 'Continue: 6-max Hold’em, Sitting 2, 10 / 20 blinds',
+        row: 'sitting', key: 'p/2', number: 2, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 2', blinds: '10 / 20',
+        latest: true, status: 'Practice', action: 'Continue', actionShows: 'always', label: 'Continue: 6-max Hold’em, Session 2, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
       {
-        row: 'sitting', key: 'p/1', number: 1, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Sitting 1', blinds: '10 / 20',
-        latest: false, action: 'Continue', actionShows: 'on-hover-or-focus', label: 'Continue: 6-max Hold’em, Sitting 1, 10 / 20 blinds',
+        row: 'sitting', key: 'p/1', number: 1, kind: 'practice', tableSessionId: 'p', seatCount: 6, name: '6-max Hold’em', sitting: 'Session 1', blinds: '10 / 20',
+        latest: false, action: 'Continue', actionShows: 'on-hover-or-focus', label: 'Continue: 6-max Hold’em, Session 1, 10 / 20 blinds',
         played: { day: 'Today', span: '19:05–21:20 · 2 h 15 min' }, hands: '14', result: '+9.5 BB', history: '/practice/p/history',
       },
     ]);
@@ -43,11 +43,11 @@ describe('the ledger of Sittings', () => {
       'online', now,
     );
     expect(rows.map(row => row.row === 'sitting' && [row.kind, row.sitting, row.status, row.action, row.actionShows])).toEqual([
-      ['away', 'Sitting 1', 'Not at this table', 'Return to table', 'always'],
-      ['closed', 'Sitting 3', 'Closed', 'Table History', 'always'],
-      ['closed', 'Sitting 2', undefined, 'Table History', 'on-hover-or-focus'],
+      ['away', 'Session 1', 'Not at this table', 'Return to table', 'always'],
+      ['closed', 'Session 3', 'Closed', 'Table History', 'always'],
+      ['closed', 'Session 2', undefined, 'Table History', 'on-hover-or-focus'],
     ]);
-    expect(rows[1]).toMatchObject({ label: 'Table History: 6-max Hold’em, Sitting 3, 10 / 20 blinds, closed', history: '/online/gone/history' });
+    expect(rows[1]).toMatchObject({ label: 'Table History: 6-max Hold’em, Session 3, 10 / 20 blinds, closed', history: '/online/gone/history' });
   });
 
   it('lists tables with no Hands yet first, then saved tables that could not be read, then the Sittings in the order given', () => {

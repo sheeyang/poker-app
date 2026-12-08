@@ -36,7 +36,7 @@ export function useAnalysisResource<T extends ResourceState>(target: Target<T> |
           if (creating && !active.recoverMissing && version === active.version && active.accepts(data)) active.data = data;
           if (connection.current !== generation) { active.dirty++; continue; }
           if (version !== active.version || signals !== active.signals) { active.dirty++; continue; }
-          if (!active.accepts(data)) { setDisplay({ key: active.key, loading: false, error: 'The analysis target changed. Refresh the Table Session and request again.' }); return; }
+          if (!active.accepts(data)) { setDisplay({ key: active.key, loading: false, error: 'The analysis target changed. Refresh the table and request again.' }); return; }
           if (active.data && data.requestId !== active.data.requestId || active.obsoleteAttempts.has(data.attemptId)) continue;
           if (active.data && data.attemptId !== active.data.attemptId) active.obsoleteAttempts.add(active.data.attemptId);
           active.data = data;

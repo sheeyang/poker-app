@@ -42,7 +42,7 @@ export interface StudiedEvaluation { readonly input: FrozenEvaluationInput; read
 type Database = ReturnType<typeof openDatabase>['db'];
 type CommittedSession = { aggregate: PersistedTableSession; game: CashGame };
 export class TableSessionRestorationError extends Error {
-  constructor() { super('The complete committed Table Session could not be restored.'); }
+  constructor() { super('The complete committed table could not be restored.'); }
 }
 export type { PokerMutationKind } from './permissions.js';
 /** Internal controller authority. No browser route receives this capability. */
@@ -314,7 +314,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     if (recovering.has(id)) await reconcile(id);
     const rows = await db.select().from(processedRequests).where(and(eq(processedRequests.tableSessionId, id), eq(processedRequests.requestId, requestId)));
     if (rows[0]) return rows[0].fingerprint === fingerprint ? rows[0].outcome : requestIdConflict();
-    if (attempt || recovering.has(id)) return reject('session-recovering', 'This Table Session is paused while a commit outcome is unknown.');
+    if (attempt || recovering.has(id)) return reject('session-recovering', 'This table is paused while a commit outcome is unknown.');
   }
   async function startRecovery() {
     for (const attempt of await acceptance.attempts()) if (attempt.state === 'pending' && attempt.tableSessionId) pause(attempt.tableSessionId);
@@ -685,7 +685,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
     const online = tables.get(id)?.aggregate.mode === 'online';
     const message = online ? 'This Bot’s decision failed twice, so the server played its Timeout Action. It sits out after this hand.' : failures[code];
     const safeStatus: TableRuntimeStatus['status'] = { phase: status.phase, ...(status.participantId ? { participantId: status.participantId } : {}),
-      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'This Table Session is paused while its commit outcome is unknown.' } : {}) };
+      ...(status.phase === 'failed' ? { code, message } : status.phase === 'recovering' ? { message: 'This table is paused while its commit outcome is unknown.' } : {}) };
     statuses.set(id, safeStatus);
     deliver(id, () => ({ type: 'table-status', tableSessionId: id, status: safeStatus }));
   }
@@ -878,7 +878,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
               result = reject('action-deadline-passed', 'Your action reached the server after your Action Deadline, so the Timeout Action was played for you: Check, or Fold when Check was not legal.');
             if (!result && request.expectedPokerRevision !== session.aggregate.pokerRevision) result = reject('stale-poker-revision', 'The table changed. Refresh its committed view before submitting a new attempt.');
             const binding = findBinding(session.aggregate, 'participantId' in request ? request.participantId : undefined);
-            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a Participant assigned to this Table Session.');
+            if (!result && kind !== 'start-hand' && kind !== 'set-button' && kind !== 'add-bot' && !binding) result = reject('participant-not-bound', 'Choose a Participant assigned to this table.');
             if (!result && isBot(binding) && binding.removed) result = reject('bot-removed', 'The Table Owner removed this Bot from the table.');
             if (!result && kind === 'remove-participant' && !(isPlayer(binding) && binding.membership === 'joined')) result = reject('participant-not-joined', 'This Participant has already left the table or been removed.');
             // The scheduler's own Timeout Action may act for whoever holds the expired decision.
@@ -1351,7 +1351,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       const session = tables.get(id);
       const binding = session && memberBinding(session.aggregate, userId);
       if (!session || !binding) return undefined;
-      if (stopped || recovering.has(id)) throw new Error('Table Session is unavailable.');
+      if (stopped || recovering.has(id)) throw new Error('This table is unavailable.');
       return scoreSummaryOf(session, binding.participantId, scope, referenceStrategy, fromHistory);
     }), (table, referenceStrategy) => scoreSummaryOf(table, table.participantId, scope, referenceStrategy, userId));
   }
@@ -1383,7 +1383,7 @@ export function createTableSessionMutations(db: Database, acceptance: Acceptance
       const session = tables.get(id);
       const participantId = viewer(session, userId);
       if (!session || !participantId) return undefined;
-      if (stopped || recovering.has(id)) throw new Error('Table Session is unavailable.');
+      if (stopped || recovering.has(id)) throw new Error('This table is unavailable.');
       const input = captureEvaluation(session, participantId, decisionId, referenceStrategy);
       if (!input) return input;
       if (input.acceptedAction) return { input, former: false };

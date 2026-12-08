@@ -73,7 +73,7 @@ export function useSheetKeys(onClose: () => void, scroller: RefObject<HTMLElemen
  * only), a link to its full Table History, the hand filters, and the Hands they admit, newest first,
  * fifty at a time, each listing the User's decisions with their scores. The hand filters belong to the
  * page, not the sheet: they stay set as another Sitting opens. Escape and the close button close it, unless the Escape
- * closes a filter's menu; on a phone it fills the screen and "All Sittings" leads back to the ledger.
+ * closes a filter's menu; on a phone it fills the screen and "All Sessions" leads back to the ledger.
  */
 export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHandFilter, onClose, onFoundHands, summary }: {
   mode: TableMode; sitting: SittingRef; saved: readonly SavedTable[] | undefined; live?: LiveDetails; now: number;
@@ -100,11 +100,11 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
   const missing = hands.error instanceof RequestFailure && hands.error.code === 'not-found';
   const heading = useRef<HTMLHeadingElement>(null), scroller = useRef<HTMLElement>(null);
   useSheetKeys(onClose, scroller, heading);
-  const label = row ? `${row.name}, ${row.sitting}` : `Sitting ${number}`;
+  const label = row ? `${row.name}, ${row.sitting}` : `Session ${number}`;
   return <aside className="sitting-sheet" ref={scroller} aria-labelledby="sitting-sheet-title">
     <header className="sheet-head">
       {onFoundHands && <button type="button" className="text-button sheet-found" onClick={onFoundHands}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>Found hands</button>}
-      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sittings</button>
+      <button type="button" className="text-button sheet-back" onClick={onClose}><span className="sheet-flip"><Icon name="chevron" size={14} /></span>All Sessions</button>
       <button type="button" className="icon-button sheet-close" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
       <p className="sheet-kicker">Review</p>
       <h2 id="sitting-sheet-title" tabIndex={-1} ref={heading}>{row ? <>{row.name} <span className="sheet-number">{row.sitting}</span></> : label}</h2>
@@ -118,12 +118,12 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
           <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Full Table History</HistoryLink>
-          {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Sitting</button>}
+          {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Session</button>}
         </div>
       </>}
     </header>
     <div className="sheet-tools">
-      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you move between Sittings; the ledger’s Hands column counts what matches." />
+      <HandFilterBar filter={handFilter} onChange={onHandFilter} note="These stay set as you move between Sessions; the ledger’s Hands column counts what matches." />
       {first && <p className="sheet-count numeric" role="status">{matchCount(first.total, first.sitting.handCount)}</p>}
       <ScoreAnalysisLine followed={scoring} />
     </div>
@@ -131,9 +131,9 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
       onBreakdown={summary.onBreakdown} onCompare={summary.onCompare} onClose={() => summary.onOpen(false)} onReference={setOwn} />}
     {hands.isPending && <div className="sheet-loading" role="status" aria-label="Loading the Hands"><div aria-hidden="true">{[0, 1, 2, 3].map(index => <div key={index}><Skeleton className="skeleton-table-title" /><Skeleton className="skeleton-table-detail" /></div>)}</div></div>}
     {hands.isError && !hands.isFetchNextPageError && (missing
-      ? <div className="sheet-note"><p>This Sitting isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to the ledger</button></div>
-      : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Sitting’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
-    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Sitting match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
+      ? <div className="sheet-note"><p>This Session isn’t in your history.</p><button type="button" className="quiet-button small-button" onClick={onClose}>Back to the ledger</button></div>
+      : <div className="notice-error sheet-problem" role="alert"><p>Couldn’t load this Session’s Hands.</p><button type="button" onClick={() => void hands.refetch()}>Retry</button></div>)}
+    {first && first.total === 0 && filtered && <div className="sheet-note"><p>No Hands in this Session match.</p><button type="button" className="quiet-button small-button" onClick={() => onHandFilter({})}>Clear hand filters</button></div>}
     {!!rows.length && <table className="ledger sheet-hands">
       <thead><tr><th scope="col">Hand</th><th scope="col"><ReviewHead /></th><th scope="col" className="sheet-result-col">Result</th></tr></thead>
       <tbody>{rows.map(hand => <ReviewRow key={hand.key} row={hand} links={{ mode, tableSessionId, fromHere: true }} />)}</tbody>

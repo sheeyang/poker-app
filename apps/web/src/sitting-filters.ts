@@ -83,7 +83,7 @@ export function filterLabels(filter: SittingFilter, tableName: (tableSessionId: 
  */
 export function countLine({ total, hands, matchingHands = hands }: { total: number; hands: number; matchingHands?: number }, filtered: boolean): { text: string; empty: boolean } {
   if (filtered && total === 0) return { text: 'No hands match', empty: true };
-  return { text: `${plural(total, 'Sitting')} · ${matchingHands < hands ? `${matchingHands.toLocaleString('en')} of ` : ''}${plural(hands, 'hand')}`, empty: false };
+  return { text: `${plural(total, 'Session')} · ${matchingHands < hands ? `${matchingHands.toLocaleString('en')} of ` : ''}${plural(hands, 'hand')}`, empty: false };
 }
 
 const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;

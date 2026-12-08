@@ -63,21 +63,21 @@ describe('Find hands in the page address', () => {
 
 describe('what Find hands says', () => {
   it('titles the sheet by how many Sittings the ledger shows', () => {
-    expect(foundHandsTitle(3)).toBe('in 3 Sittings shown');
-    expect(foundHandsTitle(1)).toBe('in 1 Sitting shown');
-    expect(foundHandsTitle(0)).toBe('in 0 Sittings shown');
+    expect(foundHandsTitle(3)).toBe('in 3 Sessions shown');
+    expect(foundHandsTitle(1)).toBe('in 1 Session shown');
+    expect(foundHandsTitle(0)).toBe('in 0 Sessions shown');
   });
 
   it('counts the Hands found and the Sittings they are in', () => {
-    expect(foundHandsCount(12, 3)).toBe('12 hands in 3 Sittings');
-    expect(foundHandsCount(1, 1)).toBe('1 hand in 1 Sitting');
-    expect(foundHandsCount(1_204, 20)).toBe('1,204 hands in 20 Sittings');
-    expect(foundHandsCount(0, 0)).toBe('0 hands in 0 Sittings');
+    expect(foundHandsCount(12, 3)).toBe('12 hands in 3 Sessions');
+    expect(foundHandsCount(1, 1)).toBe('1 hand in 1 Session');
+    expect(foundHandsCount(1_204, 20)).toBe('1,204 hands in 20 Sessions');
+    expect(foundHandsCount(0, 0)).toBe('0 hands in 0 Sessions');
   });
 
   it('says which Sittings it covers: all of them, or those the Table, Played and Result filters list', () => {
-    expect(foundHandsNote(false)).toBe('Every Sitting. Table, Played and Result on the ledger narrow which.');
-    expect(foundHandsNote(true)).toBe('Only the Sittings your Table, Played and Result filters list.');
+    expect(foundHandsNote(false)).toBe('Every Session. Table, Played and Result on the ledger narrow which.');
+    expect(foundHandsNote(true)).toBe('Only the Sessions your Table, Played and Result filters list.');
   });
 
 });
@@ -91,8 +91,8 @@ describe('the found Hands, grouped under their Sittings', () => {
   it('heads each group with its table, Sitting number, when and how many of its Hands were found, and opens that Sitting', () => {
     const groups = foundGroups([first], saved, 'practice', now);
     expect(groups.map(group => [group.name, group.sitting, group.ref, group.found])).toEqual([
-      ['6-max Hold’em', 'Sitting 2', { tableSessionId: six, number: 2 }, '2 of 14 hands'],
-      ['Full ring Hold’em', 'Sitting 1', { tableSessionId: nine, number: 1 }, '14 hands'],
+      ['6-max Hold’em', 'Session 2', { tableSessionId: six, number: 2 }, '2 of 14 hands'],
+      ['Full ring Hold’em', 'Session 1', { tableSessionId: nine, number: 1 }, '14 hands'],
     ]);
     expect(groups[0]!.played).toBe('Today');
     expect(groups[0]!.rows.map(row => [row.label, row.result, row.noDecision])).toEqual([['Hand 4', '+9.5 BB', undefined], ['Hand 3', '−0.5 BB', 'No decision']]);
@@ -102,11 +102,11 @@ describe('the found Hands, grouped under their Sittings', () => {
   it('joins a Sitting the page break split, one group with the Hands of both pages in order', () => {
     const second = page(2, [{ sitting: sitting(nine, 1, { latest: true }), hands: [hand(8), hand(7)] }]);
     const groups = foundGroups([first, second], saved, 'practice', now);
-    expect(groups.map(group => [group.sitting, group.rows.map(row => row.label)])).toEqual([['Sitting 2', ['Hand 4', 'Hand 3']], ['Sitting 1', ['Hand 9', 'Hand 8', 'Hand 7']]]);
+    expect(groups.map(group => [group.sitting, group.rows.map(row => row.label)])).toEqual([['Session 2', ['Hand 4', 'Hand 3']], ['Session 1', ['Hand 9', 'Hand 8', 'Hand 7']]]);
   });
 
   it('leaves out a Hand’s Sitting whose table is not among the saved tables, which the ledger cannot name either', () => {
-    expect(foundGroups([first], [saved[1]!], 'practice', now).map(group => group.sitting)).toEqual(['Sitting 1']);
+    expect(foundGroups([first], [saved[1]!], 'practice', now).map(group => group.sitting)).toEqual(['Session 1']);
   });
 
   it('gives a decision its Decision Score once a summary covering it has finished', () => {

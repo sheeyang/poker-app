@@ -74,7 +74,7 @@ export function createStudy({ participant, committed, isJoined, asMember, stoppe
     const table = await readableTable(id, userId);
     if (!table) return undefined;
     const referenceStrategy = await chosen();
-    if (stopped()) throw new Error('Table Session is unavailable.');
+    if (stopped()) throw new Error('This table is unavailable.');
     return former(table, referenceStrategy);
   }
   return { readableTable, captureHistoryEvaluation, studying };

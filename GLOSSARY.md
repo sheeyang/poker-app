@@ -52,16 +52,16 @@ _Avoid_: Game Configuration, when hidden values could be exposed
 Authoritative Game Configuration values unavailable through participant-facing views, including the master random seed.
 _Avoid_: Observable Game Configuration
 
-**Table Session**:
-A continuing cash game whose seats, participant stacks, button position, and completed hands persist between Hands. A newly created Table Session has its own poker history and configuration.
-_Avoid_: Match, tournament
+**Table**:
+A continuing cash game whose seats, participant stacks, button position, and completed hands persist between Hands. A newly created Table has its own poker history and configuration.
+_Avoid_: Table Session, its old name; Session, which is one sitting at it; match, tournament
 
 **Practice Table**:
-A Table Session in which one player plays only against Bots. Each Hand starts only by explicit deal, it has no Join Link, and its mode is fixed when it is created. Its player never leaves it, so it stays in their practice history to return to at any time.
+A Table in which one player plays only against Bots. Each Hand starts only by explicit deal, it has no Join Link, and its mode is fixed when it is created. Its player never leaves it, so it stays in their practice history to return to at any time.
 _Avoid_: Trainer table, solo table
 
 **Online Table**:
-A Table Session that Users join through its Join Link to play against each other, with or without Bots. It always has an Action Time Limit and Automatic Dealing, and its mode is fixed when it is created.
+A Table that Users join through its Join Link to play against each other, with or without Bots. It always has an Action Time Limit and Automatic Dealing, and its mode is fixed when it is created.
 _Avoid_: Multiplayer table, shared table
 
 **Current Table**:
@@ -80,20 +80,20 @@ _Avoid_: Invite, participant link
 An optional secret, set by the Table Owner, that a User must give to join an Online Table through its Join Link. Setting, changing, or removing it does not affect Participants already at the table.
 _Avoid_: Passcode, PIN
 
-**Table Session Record**:
-The private durable representation from which an authoritative Table Session can be reconstructed and researched. It retains versioned deterministic inputs and accepted game commands, while participant-facing consumers receive only explicit observable projections.
+**Table Record**:
+The private durable representation from which an authoritative Table can be reconstructed and researched. It retains versioned deterministic inputs and accepted game commands, while participant-facing consumers receive only explicit observable projections.
 _Avoid_: Observable Session History, live Cash Game object, event log
 
-**Persisted Table Session**:
-The complete application-owned durable representation of a Table Session, containing its Table Session Record, its mode, and each Participant's Controller, with each player's User and membership.
-_Avoid_: Table Session Record, Cash Game state
+**Persisted Table**:
+The complete application-owned durable representation of a Table, containing its Table Record, its mode, and each Participant's Controller, with each player's User and membership.
+_Avoid_: Table Record, Cash Game state
 
 **Table Owner**:
-The player who may manage a Table Session's options and Bots: its creator, or at an Online Table the player to whom ownership passed when the previous owner left. Ownership grants no control over, or private information of, another player.
+The player who may manage a Table's options and Bots: its creator, or at an Online Table the player to whom ownership passed when the previous owner left. Ownership grants no control over, or private information of, another player.
 _Avoid_: Participant, host, button, dealer
 
 **Participant**:
-A player or Bot identified throughout a Table Session independently of the Seat they currently occupy.
+A player or Bot identified throughout a Table independently of the Seat they currently occupy.
 _Avoid_: Seat, Strategy
 
 **Controller**:
@@ -121,11 +121,11 @@ The Participant, or away from a table the User, that a screen or response is bui
 _Avoid_: Hero, me, reader, current user
 
 **Table History**:
-Every completed Hand of a Table Session, which a viewer reviews from their own participant-safe view: public information for every Hand, and their own hole cards and decisions in the Hands they were dealt. It belongs to the table: anyone who has been a Participant there may read all of it, including Hands completed after their Leave Table and at a Closed Table.
-_Avoid_: Hand log, Observable Session History, Table Session Record
+Every completed Hand of a Table, which a viewer reviews from their own participant-safe view: public information for every Hand, and their own hole cards and decisions in the Hands they were dealt. It belongs to the table: anyone who has been a Participant there may read all of it, including Hands completed after their Leave Table and at a Closed Table.
+_Avoid_: Hand log, Observable Session History, Table Record
 
 **Watched Hand**:
-A completed Hand of Table History that the viewer was not dealt into: one played before they joined, while they were Sitting Out or without a Seat, or after they left. They see only its public information and made no decisions in it, so it belongs to no Sitting of theirs.
+A completed Hand of Table History that the viewer was not dealt into: one played before they joined, while they were Sitting Out or without a Seat, or after they left. They see only its public information and made no decisions in it, so it belongs to no Session of theirs.
 _Avoid_: Spectated hand, hand not dealt in, observed hand
 
 **Replay**:
@@ -136,9 +136,9 @@ _Avoid_: Counterfactual Comparison, simulation, hand reconstruction
 One point in a Replay: before each decision, after each street reveal including every all-in runout street, and the Hand's result.
 _Avoid_: Frame, event, Beat
 
-**Sitting**:
-A User's continuous run of completed Hands they were dealt into at one Table Session, split wherever 30 minutes pass between consecutive Hands. Leaving and rejoining does not split a Sitting; only the gap does, the same at Practice and Online Tables. Each Practice and Online tables page lists its mode's Sittings, newest first.
-_Avoid_: Session, because **Table Session** already means the whole table; visit
+**Session**:
+One sitting at one Table: a User's continuous run of completed Hands they were dealt into there, split wherever 30 minutes pass between consecutive Hands. Leaving and rejoining does not split a Session; only the gap does, the same at Practice and Online Tables. It is not the Table: a Practice Table has many Sessions over its life. Each Practice and Online tables page lists its mode's Sessions, newest first.
+_Avoid_: Sitting, because it reads like **Sitting Out**; Table Session; visit
 
 **Seat**:
 A numbered table position that may be occupied by at most one Participant and may change between Hands.
@@ -207,7 +207,7 @@ The server-opened interval in which exactly one Participant may act on their cur
 _Avoid_: Turn, turn window, turn timer, action clock
 
 **Action Time Limit**:
-The Table Session setting that is either off or the duration of each player's Action Window.
+The Table setting that is either off or the duration of each player's Action Window.
 _Avoid_: Action Deadline, timer setting
 
 **Action Deadline**:
@@ -269,7 +269,7 @@ The Policy Result and Action Selector's selected concrete action for one fixed o
 _Avoid_: Decision Score, selected action alone
 
 **Observable Session History**:
-The immutable participant-specific projection of every prior Hand of the Table Session, including Hands before the Participant joined: public information for every Hand, and the Participant's own hole cards in the Hands they were dealt. Every Participant sees the same public history. Strategies may derive adaptive information from it but do not own persistent cross-hand memory.
+The immutable participant-specific projection of every prior Hand of the Table, not of one **Session**, including Hands before the Participant joined: public information for every Hand, and the Participant's own hole cards in the Hands they were dealt. Every Participant sees the same public history. Strategies may derive adaptive information from it but do not own persistent cross-hand memory.
 _Avoid_: Strategy Memory, unrestricted session history
 
 **Bot**:

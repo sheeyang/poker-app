@@ -109,7 +109,7 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
       ? <PracticeComposer id={formId} command={command} ready={ready} launch={launch} />
       : <OnlineComposer id={formId} command={command} ready={ready} displayName={displayName} launch={launch} />)}
     <section className="saved-tables" aria-labelledby={`${mode}-saved-title`}>
-      <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sittings</h2>
+      <h2 id={`${mode}-saved-title`} className="visually-hidden">Your {mode} Sessions</h2>
       {!rows && !sessions.isError && !sittings.isError && (identity.isPending || ready && (sessions.isPending || sittings.isPending)) && <LedgerSkeleton />}
       {(sessions.isError || sittings.isError && !sittings.isFetchNextPageError) && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load your tables.</p><button type="button" onClick={retry}>Retry</button></div>}
       {loadedSittings && (loadedSittings.tableSessionIds.length > 0 || filtered) && <SittingFilterBar filter={filter} onChange={setFilter} tables={tableChoices} total={loadedSittings.total} hands={loadedSittings.hands} matchingHands={loadedSittings.matchingHands}
@@ -128,9 +128,9 @@ export function TablesScreen({ mode }: { mode: TableMode }) {
         <tbody>{rows.map(row => <LedgerEntry key={row.key} mode={mode} row={row} retry={retry} opened={sheet?.tableSessionId === row.tableSessionId && row.row === 'sitting' && sheet.number === row.number} onHands={showSitting} />)}</tbody>
       </table>}
       {earlier > 0 && <div className="sittings-more"><button type="button" className="quiet-button small-button" disabled={sittings.isFetchingNextPage} onClick={() => void sittings.fetchNextPage()}>
-        {sittings.isFetchingNextPage ? 'Loading earlier Sittings…' : <>Show earlier Sittings <span className="muted numeric">{chips(earlier)} more</span></>}
+        {sittings.isFetchingNextPage ? 'Loading earlier Sessions…' : <>Show earlier Sessions <span className="muted numeric">{chips(earlier)} more</span></>}
       </button></div>}
-      {sittings.isFetchNextPageError && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load earlier Sittings.</p><button type="button" onClick={() => void sittings.fetchNextPage()}>Retry</button></div>}
+      {sittings.isFetchNextPageError && <div className="notice-error ledger-problem" role="alert"><p>Couldn’t load earlier Sessions.</p><button type="button" onClick={() => void sittings.fetchNextPage()}>Retry</button></div>}
     </section>
     {awaitingName && <DisplayNamePrompt close={() => setAwaitingName(null)} onSaved={() => { const request = awaitingName; setAwaitingName(null); command.launch(request); }} />}
   </main>

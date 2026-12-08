@@ -6,7 +6,7 @@ the Trainer, API, and WebSockets, and PostgreSQL 18 runs beside it. Releases dep
 automatically after CI passes on the default branch, with a manual fallback.
 
 Production never sleeps or cold-starts and stays available after months without
-users. It is **not durable**: Table Sessions can be lost with the VM, and
+users. It is **not durable**: tables can be lost with the VM, and
 [ADR-0014](adr/0014-allow-pre-release-record-breaking-changes.md) still allows a
 release to make saved records unreadable. Each of your own deploys and manual
 reboots interrupts play for a few seconds. The reasons are recorded in
@@ -34,7 +34,7 @@ and run as is.
 3. Sign in to [DuckDNS](https://www.duckdns.org/) and create a subdomain. Your
    hostname is then `<subdomain>.duckdns.org`. **Choose carefully:** browsers hold
    Table Ownership cookies for this hostname, so changing it later loses every
-   saved Table Session.
+   saved table.
 4. Install [Git](https://git-scm.com/downloads) and
    [Node.js 24](https://nodejs.org/en/download). Reopen your terminal afterward.
 5. Install the repository's pinned package manager:
@@ -486,7 +486,7 @@ tables, which can take a minute.
 ## 8. Verify and monitor production
 
 1. Open `https://<subdomain>.duckdns.org`, start practice, and play a Hand.
-2. Reload in the same browser profile. Confirm your Table Session restores.
+2. Reload in the same browser profile. Confirm your table restores.
 3. Open `https://<subdomain>.duckdns.org/readyz`. It should report `ok: true`,
    `status: ready`, and the commit SHA of the successful run.
 

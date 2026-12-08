@@ -76,8 +76,8 @@ export function SittingsSummaryPanel({ mode, scope, filter, breakdown, compared,
   return <div className={`sittings-summary is-${scope}`}>
     <HistorySummaryPanel idPrefix={idPrefix} compared={compared} onCompare={onCompare} asked
       description={reference => scope === 'all'
-        ? <>Mean scores of every decision in the Sittings listed, against your Reference Strategy{reference}, or side by side with others.</>
-        : <>Mean scores of this Sitting’s decisions, against your Reference Strategy{reference}, or side by side with others.</>}
+        ? <>Mean scores of every decision in the Sessions listed, against your Reference Strategy{reference}, or side by side with others.</>
+        : <>Mean scores of this Session’s decisions, against your Reference Strategy{reference}, or side by side with others.</>}
       controls={<div className="sittings-summary-controls">
         <fieldset className="history-summary-breakdown">
           <legend>Break down by</legend>

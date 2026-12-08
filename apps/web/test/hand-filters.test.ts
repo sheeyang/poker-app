@@ -86,9 +86,9 @@ describe('the hand filters reflected in the ledger and the sheet', () => {
   });
 
   it('reads "n of m hands" on the count line, and plain counts when every Hand matches', () => {
-    expect(countLine({ total: 12, hands: 200, matchingHands: 46 }, false)).toEqual({ text: '12 Sittings · 46 of 200 hands', empty: false });
-    expect(countLine({ total: 12, hands: 200, matchingHands: 0 }, true)).toEqual({ text: '12 Sittings · 0 of 200 hands', empty: false });
-    expect(countLine({ total: 2, hands: 23, matchingHands: 23 }, false).text).toBe('2 Sittings · 23 hands');
+    expect(countLine({ total: 12, hands: 200, matchingHands: 46 }, false)).toEqual({ text: '12 Sessions · 46 of 200 hands', empty: false });
+    expect(countLine({ total: 12, hands: 200, matchingHands: 0 }, true)).toEqual({ text: '12 Sessions · 0 of 200 hands', empty: false });
+    expect(countLine({ total: 2, hands: 23, matchingHands: 23 }, false).text).toBe('2 Sessions · 23 hands');
   });
 
   it('says how many of the Sitting\'s Hands the sheet shows', () => {

@@ -205,10 +205,10 @@ test.each(['invalid suffix', 'null record', 'missing record'])('inspection rejec
   try {
     const response = await inspect(t);
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed Table Session could not be restored.' } });
+    expect(await response.json()).toEqual({ ok: false, rejection: { code: 'record-restoration-failed', message: 'The complete committed table could not be restored.' } });
     expect(replay).toHaveBeenCalledTimes(1);
   } finally { replay.mockRestore(); }
-  await expect(controllers.readPersistedSession(t.id)).rejects.toThrow('The complete committed Table Session could not be restored.');
+  await expect(controllers.readPersistedSession(t.id)).rejects.toThrow('The complete committed table could not be restored.');
 });
 
 /**

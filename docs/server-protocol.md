@@ -1,5 +1,7 @@
 # Server protocol reference
 
+This document uses the names in the code. A "Sitting" here is what the [glossary](../GLOSSARY.md) and the screen call a **Session**, and a "Table Session" is a **Table** ([ADR-0042](adr/0042-group-history-by-sitting-on-the-practice-and-online-pages.md)).
+
 Concrete request formats and recovery mechanics for the current local server.
 Canonical request/response types live in
 [`packages/contracts/src/index.ts`](../packages/contracts/src/index.ts);

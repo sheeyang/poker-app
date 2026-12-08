@@ -6,7 +6,7 @@ import { onlineTableCapacity, type ApplicationRejection } from '@poker/contracts
  */
 export const reject = (code: string, message: string): ApplicationRejection => ({ ok: false, rejection: { code, message } });
 export const requestIdConflict = () => reject('request-id-conflict', 'This requestId was already used for different mutation contents.');
-export const notFound = () => reject('not-found', 'This Table Session is unavailable to this local identity.');
+export const notFound = () => reject('not-found', 'This table is unavailable to this local identity.');
 /** A mutation without a usable `requestId`: 400. Every route that requires one answers with this one body. */
 export const invalidRequestId = () => reject('invalid-request-id', 'Supply a requestId from 1 to 128 characters.');
 /** A request without an established local identity: the Trainer establishes one when it opens. */
@@ -15,7 +15,7 @@ export const unauthenticated = () => reject('unauthenticated', 'Open the Trainer
  * A transient request the server does not hold for this User, or an ID it never issued: 404, telling them how to ask
  * again. One per kind of request.
  */
-export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your Sittings again to ask for it.');
+export const scoreAnalysisNotFound = () => reject('not-found', 'This score analysis is unavailable. Read your Sessions again to ask for it.');
 export const summaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new summary explicitly.');
 export const tableSummaryNotFound = () => reject('not-found', 'This transient summary request is unavailable. Request a new snapshot explicitly.');
 export const analysisNotFound = () => reject('not-found', 'This analysis is unavailable.');
