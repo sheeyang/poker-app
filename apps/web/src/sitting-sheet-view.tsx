@@ -70,7 +70,7 @@ export function useSheetKeys(onClose: () => void, scroller: RefObject<HTMLElemen
 
 /**
  * A Sitting opened beside the ledger for review (ADR-0042): its facts, the way back to its table (the latest Sitting
- * only), a link to everything at the table (its Table History), the hand filters, and the Hands they admit, newest first,
+ * only), a link to its full Table History, the hand filters, and the Hands they admit, newest first,
  * fifty at a time, each listing the User's decisions with their scores. The hand filters belong to the
  * page, not the sheet: they stay set as another Sitting opens. Escape and the close button close it, unless the Escape
  * closes a filter's menu; on a phone it fills the screen and "All Sittings" leads back to the ledger.
@@ -117,7 +117,7 @@ export function SittingSheet({ mode, sitting, saved, live, now, handFilter, onHa
         </dl>
         <div className="sheet-actions">
           {row.latest && <TableAction row={row} />}
-          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Everything at this table</HistoryLink>
+          <HistoryLink fromHere className="button-link quiet-button small-button" mode={mode} tableSessionId={tableSessionId}><Icon name="cards" size={15} />Full Table History</HistoryLink>
           {!summary.open && <button type="button" className="quiet-button small-button" onClick={() => summary.onOpen(true)}><Icon name="chart" size={15} />Summarize this Sitting</button>}
         </div>
       </>}
