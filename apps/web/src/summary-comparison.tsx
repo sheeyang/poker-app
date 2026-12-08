@@ -27,11 +27,11 @@ export function CompareBar({ id, reference, shown, onCompare }: { id: string; re
     <label htmlFor={id}>Compare with</label>
     {addable.length > 0
       ? <select id={id} value="" onChange={event => { const added = addable.find(strategy => strategyToken(strategy) === event.target.value); if (added) onCompare([...shown, added]); }}>
-        <option value="">Add a Strategy…</option>
+        <option value="">Add a strategy…</option>
         {addable.map(strategy => <option key={strategyToken(strategy)} value={strategyToken(strategy)}>{strategyName(strategy)}</option>)}
       </select>
-      : <span className="compare-full" id={id}>Every other Strategy is shown.</span>}
-    <p>The same decisions under each. This doesn’t change your Trainer Configuration.</p>
+      : <span className="compare-full" id={id}>Every other strategy is shown.</span>}
+    <p>The same decisions under each. Your Reference Strategy stays the same.</p>
   </div>;
 }
 

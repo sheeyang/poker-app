@@ -1,4 +1,4 @@
-import type { ObservableTableSession, SavedTable, SavedTables } from '@poker/contracts';
+import type { ObservableTable, SavedTable, SavedTables } from '@poker/contracts';
 import { actionWindowOpen, handInProgress, presentTable } from './presentation.js';
 import { afterHandRequestLabel, afterHandRequestOf, selfService, type Availability } from './self-service.js';
 import { chips, formatAndStakes } from './table-model.js';
@@ -9,12 +9,12 @@ import { parseAddress, tablePath } from './table-address.js';
  * while they are at none, or the list has not been read.
  */
 export function currentTableId(saved: readonly SavedTable[] | undefined): string | undefined {
-  return saved?.find(table => table.mode === 'online' && !table.left)?.tableSessionId;
+  return saved?.find(table => table.mode === 'online' && !table.left)?.tableId;
 }
 
-/** The saved tables once the server says the User is no longer at `tableSessionId`: it stays listed, as left. */
-export function withMembershipEnded(saved: SavedTables | undefined, tableSessionId: string): SavedTables | undefined {
-  return saved && { ...saved, tables: saved.tables.map(table => table.tableSessionId === tableSessionId ? { ...table, left: true } : table) };
+/** The saved tables once the server says the User is no longer at `tableId`: it stays listed, as left. */
+export function withMembershipEnded(saved: SavedTables | undefined, tableId: string): SavedTables | undefined {
+  return saved && { ...saved, tables: saved.tables.map(table => table.tableId === tableId ? { ...table, left: true } : table) };
 }
 
 /** What the Current Table banner says, in the order it says it. */
@@ -44,9 +44,9 @@ export interface CurrentTableBanner {
  * `pathname`, at server time `serverNow`. Undefined when it does not show: there is no Current Table, or the page is
  * the Current Table's own. Pure, so the banner says exactly what the table at its own page would.
  */
-export function currentTableBanner(table: ObservableTableSession | undefined, pathname: string, serverNow: number): CurrentTableBanner | undefined {
+export function currentTableBanner(table: ObservableTable | undefined, pathname: string, serverNow: number): CurrentTableBanner | undefined {
   if (table?.mode !== 'online') return undefined;
-  if (parseAddress(pathname)?.tableSessionId === table.tableSessionId) return undefined;
+  if (parseAddress(pathname)?.tableId === table.tableId) return undefined;
   const { view, viewerParticipantId: viewer } = table;
   const owner = table.bindings.find(binding => binding.participantId === table.ownerParticipantId);
   const handOpen = handInProgress(table, serverNow);
@@ -58,7 +58,7 @@ export function currentTableBanner(table: ObservableTableSession | undefined, pa
   const viewerToAct = actionWindowOpen(table, viewer, serverNow);
   const name = viewer === table.ownerParticipantId || !owner ? 'your table' : `${owner.name}’s table`;
   return {
-    href: tablePath('online', table.tableSessionId),
+    href: tablePath('online', table.tableId),
     heading: viewerToAct ? `Your turn at ${name}` : name[0]!.toUpperCase() + name.slice(1),
     format: formatAndStakes(configuration.seatCount, configuration.smallBlind, configuration.bigBlind),
     hand: handOpen ? `Hand ${handIndex >= 0 ? handIndex + 1 : view.history.length + 1} in progress` : 'Between hands',

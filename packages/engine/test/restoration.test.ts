@@ -29,7 +29,7 @@ test('a historical DecisionId returns the original complete immutable view despi
   expect(historical.state.participants[1]).not.toHaveProperty('holeCards');
   expect(() => { (historical.state.participants[0] as { stack: number }).stack = 0; }).toThrow();
   expect(() => { (historical.configuration as { bigBlind: number }).bigBlind = 0; }).toThrow();
-  expect(JSON.stringify(historical)).not.toMatch(/"(?:seed|deck|burns|commands|pokerRevision|sessionRevision|events)"\s*:/);
+  expect(JSON.stringify(historical)).not.toMatch(/"(?:seed|deck|burns|commands|pokerRevision|tableRevision|events)"\s*:/);
 });
 
 test('restoration rejects malformed metadata, configuration and accepted-command suffixes without a usable prefix', () => {
@@ -152,9 +152,9 @@ test('a full multi-Hand record restores facts, original decision visibility, reg
   cashGame.standUpParticipant('carol'); cashGame.setSittingOut('bob', false); cashGame.setButton(2); cashGame.startHand();
   const record = cashGame.toRecord();
   expect(Object.keys(record).sort()).toEqual(['commands', 'configuration', 'engineVersion', 'schemaVersion']);
-  expect(JSON.stringify(record)).not.toMatch(/"(?:deck|burns|events|history|decisionId|handId|derivedSeed|pokerRevision|sessionRevision)"\s*:/);
+  expect(JSON.stringify(record)).not.toMatch(/"(?:deck|burns|events|history|decisionId|handId|derivedSeed|pokerRevision|tableRevision)"\s*:/);
   const restored = CashGame.fromRecord(JSON.parse(JSON.stringify(record)));
-  if (!restored.ok) throw new Error('Expected complete played-session restoration.');
+  if (!restored.ok) throw new Error('Expected complete played-table restoration.');
   expect(restored.game.toRecord()).toEqual(record);
   for (const id of ['alice', 'bob', 'carol']) expect(restored.game.forParticipant(id).getView()).toEqual(cashGame.forParticipant(id).getView());
   for (const id of ['hand-1', 'hand-2', 'hand-3']) expect(restored.game.getHand(id)).toEqual(cashGame.getHand(id));

@@ -39,7 +39,7 @@ function swept(before: CashGame, handId: HandId): ParticipantId[] {
  */
 function dealInputs(game: CashGame, events: readonly CashGameEvent[], handId: HandId): DealInputs {
   const hand = game.getHand(handId);
-  if (!hand) throw new Error('A dealt Hand has no facts.');
+  if (!hand) throw new Error('A dealt hand has no facts.');
   const cards = new Map(events.flatMap(event => event.type === 'hole-cards-dealt' && event.handId === handId ? [[event.participantId, event.cardCount] as const] : []));
   const order = dealingOrder(hand.participants, hand.buttonSeat);
   const blinds = events.flatMap(event => event.type === 'forced-contribution' && event.handId === handId && event.kind !== 'ante' ? [event.participantId] : []);
@@ -61,7 +61,7 @@ function refills(events: readonly CashGameEvent[], dealt: readonly ParticipantId
  */
 function payoutInputs(game: CashGame, handId: HandId): PayoutInputs {
   const hand = game.getHand(handId);
-  if (!hand) throw new Error('A paid-out Hand has no facts.');
+  if (!hand) throw new Error('A paid-out hand has no facts.');
   const sum = (transfers: readonly { readonly participantId: string; readonly amount: number }[], id: string) => transfers.reduce((total, t) => total + (t.participantId === id ? t.amount : 0), 0);
   return { awards: [...hand.participants].sort((a, b) => a.seat - b.seat).flatMap(({ participantId }) => {
     const won = sum(hand.payouts, participantId), returned = sum(hand.returns, participantId);

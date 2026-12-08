@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ObservableTableSession } from '@poker/contracts';
+import type { ObservableTable } from '@poker/contracts';
 import { ContextMenu, type ContextMenuItem } from './context-menu.js';
 import { participantActions, seatActions, type ParticipantAction, type SeatAction } from './participant-actions.js';
 import { AddBotDialog, ParticipantDialog, type ParticipantTask } from './participant-dialogs.js';
 import { TakeSeatDialog } from './take-seat.js';
 import { openSeats } from './owner-controls.js';
 import { participantName } from './table-model.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 
 type Menu = { kind: 'seat'; seat: number; anchor: HTMLElement } | { kind: 'participant'; participantId: string; anchor: HTMLElement };
 type Task = { kind: 'take-seat'; seat: number; participantId: string } | { kind: 'add-bot'; seat: number } | { kind: ParticipantTask; participantId: string };
 
-export function useTableInteractions(table: ObservableTableSession | undefined, command: Command, handOpen: boolean) {
+export function useTableInteractions(table: ObservableTable | undefined, command: Command, handOpen: boolean) {
   const [menu, setMenu] = useState<Menu | null>(null), [task, setTask] = useState<Task | null>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
-  const previousTable = useRef(table?.tableSessionId), trigger = useRef<HTMLElement | null>(null);
-  useEffect(() => { if (previousTable.current !== table?.tableSessionId) { setMenu(null); setTask(null); setChoosing(null); previousTable.current = table?.tableSessionId; } }, [table?.tableSessionId]);
+  const previousTable = useRef(table?.tableId), trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (previousTable.current !== table?.tableId) { setMenu(null); setTask(null); setChoosing(null); previousTable.current = table?.tableId; } }, [table?.tableId]);
   const focusTrigger = () => requestAnimationFrame(() => { if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true }); else document.getElementById('main-table')?.focus({ preventScroll: true }); });
   const closeMenu = (restore = true) => { setMenu(null); if (restore) focusTrigger(); };
   const closeTask = () => { setTask(null); focusTrigger(); };
@@ -32,7 +32,7 @@ export function useTableInteractions(table: ObservableTableSession | undefined, 
   const blocked = command.busy || table?.runtimeStatus?.phase === 'recovering';
   function manage(participantId: string, operation: 'set-sitting-out' | 'stand-up-participant' | 'move-participant', fields: { sittingOut?: boolean; seat?: number } = {}) {
     if (!table || blocked) return;
-    command.submit({ tableId: table.tableSessionId, kind: 'manage', operation, body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId, ...fields } });
+    command.submit({ tableId: table.tableId, kind: 'manage', operation, body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId, ...fields } });
     setMenu(null); setChoosing(null);
   }
   function selectParticipantAction(action: ParticipantAction, participantId: string) {

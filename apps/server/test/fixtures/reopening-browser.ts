@@ -2,9 +2,9 @@
 import crypto, { randomUUID } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { Pool } from 'pg';
-import type { ConcreteAction, ObservableTableSession } from '@poker/contracts';
+import type { ConcreteAction, ObservableTable } from '@poker/contracts';
 import { createServer } from '../../src/server.js';
-import type { TableSessionControllerCommands } from '../../src/mutations.js';
+import type { TableControllerCommands } from '../../src/mutations.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error('Set TEST_DATABASE_URL to a real isolated PostgreSQL database.');
@@ -22,7 +22,7 @@ crypto.randomBytes = ((size: number) => {
   seedPending = false; return Buffer.from(seedHex, 'hex');
 }) as typeof crypto.randomBytes;
 syncBuiltinESMExports();
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 const app = await createServer({ journalConnectionTimeoutMs: 10_000, automaticBots: false, databaseUrl, schema, onControllerCommandsReady: commands => { controllers = commands; } });
 const running = new Set<string>();
 const port = Number(process.env.PORT ?? 3009); const base = 'http://127.0.0.1:' + port;
@@ -31,7 +31,7 @@ async function advance(id: string, cookie: string) {
   running.add(id);
   try {
     for (;;) {
-      const table = await (await fetch(base + '/api/table-sessions/' + id, { headers: { cookie } })).json() as ObservableTableSession;
+      const table = await (await fetch(base + '/api/tables/' + id, { headers: { cookie } })).json() as ObservableTable;
       const actor = table.bindings.find(b => b.participantId === table.view.state.actorId);
       if (actor?.controller.kind !== 'bot') return;
       // Bots act only once their Action Window opens (system clock).
@@ -51,13 +51,13 @@ async function advance(id: string, cookie: string) {
   } finally { running.delete(id); }
 }
 app.addHook('preHandler', async request => {
-  if (request.method === 'POST' && request.url === '/api/table-sessions') {
+  if (request.method === 'POST' && request.url === '/api/tables') {
     seedPending = true;
   }
 });
 app.addHook('onResponse', async request => {
-  if (request.url === '/api/table-sessions') seedPending = false;
-  const match = /^\/api\/table-sessions\/([^/]+)\/(?:start-hand|act)$/.exec(request.url);
+  if (request.url === '/api/tables') seedPending = false;
+  const match = /^\/api\/tables\/([^/]+)\/(?:start-hand|act)$/.exec(request.url);
   if (request.method === 'POST' && match) void advance(match[1]!, request.headers.cookie ?? '').catch(error => console.error(error));
 });
 await app.listen({ host: '127.0.0.1', port });

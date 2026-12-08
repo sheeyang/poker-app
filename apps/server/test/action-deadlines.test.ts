@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ConcreteAction, type DecisionAnalysis, type ObservableTableSession, type ScoreSummary, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, type ActionTimeLimitSeconds, type ConcreteAction, type DecisionAnalysis, type ObservableTable, type ScoreSummary, type StrategyDescriptor } from '@poker/contracts';
 import { createStrategy, type Strategy } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
 import { lengthOf, presentedFor, presentedStreetFor, settleOf } from './fixtures/phases.js';
@@ -16,7 +16,7 @@ const administration = new Pool({ connectionString: databaseUrl });
 const clock = new ManualClock();
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
+let controllers: TableControllerCommands;
 /** Every Reference Strategy evaluation, by decision and the Participants it saw: analysis nobody requested shows here. */
 const evaluations: { decisionId: string; participantIds: string[] }[] = [];
 function observed(descriptor: StrategyDescriptor): Strategy {
@@ -26,7 +26,7 @@ function observed(descriptor: StrategyDescriptor): Strategy {
     evaluate: (view, options) => { evaluations.push({ decisionId: view.state.decisionId!, participantIds: view.state.participants.map(p => p.participantId) }); return strategy.policy.evaluate(view, options); },
   } };
 }
-type Context = { tableSessionId?: string; requestId: string };
+type Context = { tableId?: string; requestId: string };
 let beforeCommit: (context: Context) => Promise<void> = async () => {};
 let terminalCommit: (client: { query(sql: string): Promise<unknown> }, context: Context) => Promise<void> = async client => { await client.query('COMMIT'); };
 async function startServer() {
@@ -40,14 +40,14 @@ afterAll(async () => { await server?.close(); await administration.query('DROP S
 type Table = { id: string; cookie: string; ids: string[]; revision: number };
 async function table(actionTimeLimitSeconds: ActionTimeLimitSeconds | null): Promise<Table> {
   const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), options: { actionTimeLimitSeconds }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), options: { actionTimeLimitSeconds }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
   expect(response.status).toBe(201); const created = await response.json();
-  return { id: created.tableSessionId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
+  return { id: created.tableId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
 }
-const post = (t: Table, path: string, body: object) => fetch(base + '/api/table-sessions/' + t.id + '/' + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
-const get = async <T>(t: Table, path: string): Promise<T> => (await fetch(base + '/api/table-sessions/' + t.id + '/' + path, { headers: { cookie: t.cookie } })).json();
-const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const post = (t: Table, path: string, body: object) => fetch(base + '/api/tables/' + t.id + '/' + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
+const get = async <T>(t: Table, path: string): Promise<T> => (await fetch(base + '/api/tables/' + t.id + '/' + path, { headers: { cookie: t.cookie } })).json();
+const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function command(t: Table, kind: string, fields: object = {}) {
   const response = await submit(t, kind, fields); expect(response.status).toBe(200);
   const result = await response.json(); t.revision = result.pokerRevision; return result;
@@ -92,7 +92,7 @@ test('under an Action Time Limit each player Action Window opens when the Settle
 test('a Practice Table offers an Action Time Limit of 15, 30 or 60 seconds, or none', async () => {
   for (const limit of [15, 60] as const) expect((await read(await table(limit))).options).toEqual({ actionTimeLimitSeconds: limit, allowLiveAnalysis: true });
   const cookie = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const rejected = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), options: { actionTimeLimitSeconds: 45 } }) });
+  const rejected = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), options: { actionTimeLimitSeconds: 45 } }) });
   expect(rejected.status).toBe(400);
   expect(await rejected.json()).toMatchObject({ ok: false, rejection: { code: 'invalid-creation-settings', field: 'actionTimeLimitSeconds' } });
 });
@@ -172,18 +172,18 @@ test('an Action Deadline that expired during an outage resolves after restart as
   await server.close(); await startServer();
   clock.advance(60_000);
   expect((await read(t)).pokerRevision).toBe(resumed.pokerRevision);
-  const acts = (await controllers.readPersistedSession(t.id))!.pokerRecord.commands.filter(c => c.type === 'act');
+  const acts = (await controllers.readPersistedTable(t.id))!.pokerRecord.commands.filter(c => c.type === 'act');
   expect(acts.map(c => c.type === 'act' && [c.participantId === player ? 'player' : 'bot', c.action.type])).toEqual([['player', 'call'], ['bot', 'check'], ['bot', 'check'], ['player', 'check']]);
 });
 
-const playerActs = async (t: Table, player: string) => (await controllers.readPersistedSession(t.id))!.pokerRecord.commands.filter(c => c.type === 'act' && c.participantId === player);
+const playerActs = async (t: Table, player: string) => (await controllers.readPersistedTable(t.id))!.pokerRecord.commands.filter(c => c.type === 'act' && c.participantId === player);
 
 test('a Timeout Action that could not be saved is tried again shortly, and plays once', async () => {
   const { t, player } = await headsUp(15);
   await command(t, 'start-hand');
   const waiting = await read(t);
   let failures = 0;
-  beforeCommit = async ({ tableSessionId, requestId }) => { if (tableSessionId === t.id && requestId.startsWith('timeout:') && failures++ === 0) throw new Error('controlled Timeout Action rollback'); };
+  beforeCommit = async ({ tableId, requestId }) => { if (tableId === t.id && requestId.startsWith('timeout:') && failures++ === 0) throw new Error('controlled Timeout Action rollback'); };
   try {
     clock.advanceTo(waiting.schedule.actionWindow!.deadlineAt! + 1);
     await expect.poll(() => failures).toBe(1);
@@ -201,8 +201,8 @@ test('a Timeout Action whose COMMIT proves never to have applied is played once 
   await command(t, 'start-hand');
   const waiting = await read(t);
   let aborted = 0;
-  terminalCommit = async (client, { tableSessionId, requestId }) => {
-    if (tableSessionId !== t.id || !requestId.startsWith('timeout:') || aborted++ > 0) { await client.query('COMMIT'); return; }
+  terminalCommit = async (client, { tableId, requestId }) => {
+    if (tableId !== t.id || !requestId.startsWith('timeout:') || aborted++ > 0) { await client.query('COMMIT'); return; }
     await client.query('ROLLBACK');
     throw new Error('Controlled missing COMMIT acknowledgement for a transaction that aborted.');
   };
@@ -215,7 +215,7 @@ test('a Timeout Action whose COMMIT proves never to have applied is played once 
   } finally { terminalCommit = async client => { await client.query('COMMIT'); }; }
 });
 
-test('a Timeout Action is scored as the player’s own decision: automatic analysis, its scores, and the Hand and Session summaries', async () => {
+test('a Timeout Action is scored as the player’s own decision: automatic analysis, its scores, and the Hand and Table summaries', async () => {
   const { t, player } = await headsUp(15);
   await command(t, 'start-hand');
   const { decisionId, deadlineAt } = (await read(t)).schedule.actionWindow!;
@@ -226,7 +226,7 @@ test('a Timeout Action is scored as the player’s own decision: automatic analy
   expect(analysis).toMatchObject({ participantId: player, decisionId, scoredDecision: { acceptedAction: { type: 'fold' } } });
   await expect.poll(async () => (await get<DecisionAnalysis>(t, 'analysis/' + analysis.requestId)).status).toBe('complete');
   expect(await get<DecisionAnalysis>(t, 'analysis/' + analysis.requestId)).toMatchObject({ scores: { decisionScore: expect.any(Number), actionRankScore: expect.any(Number) } });
-  for (const [path, body] of [['hand-summaries', { handId: 'hand-1' }], ['session-summaries', {}]] as const) {
+  for (const [path, body] of [['hand-summaries', { handId: 'hand-1' }], ['table-summaries', {}]] as const) {
     const summary = await (await post(t, path, body)).json() as ScoreSummary;
     expect(summary).toMatchObject({ decisionIds: [decisionId], decisionCount: 1 });
     await expect.poll(async () => (await get<ScoreSummary>(t, 'summaries/' + summary.requestId)).status).toBe('complete');

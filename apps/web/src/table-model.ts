@@ -1,4 +1,4 @@
-import type { ConcreteAction, LegalAction, ObservableCashGameState, ObservableTableSession, ParticipantBinding, TableMode } from '@poker/contracts';
+import type { ConcreteAction, LegalAction, ObservableCashGameState, ObservableTable, ParticipantBinding, TableMode } from '@poker/contracts';
 
 export const chips = (value: number) => new Intl.NumberFormat('en').format(value);
 /** A count with its noun: "1 hand", "12 hands" (`one` is the singular), the count grouped as `chips` does. */
@@ -15,9 +15,9 @@ export const blindsLabel = (smallBlind: number, bigBlind: number) => `${chips(sm
 export const formatAndStakes = (seatCount: number, smallBlind: number, bigBlind: number) => `${gameLabel(seatCount)} · ${blindsLabel(smallBlind, bigBlind)}`;
 export const modeLabel = (mode: TableMode) => mode === 'online' ? 'Online' : 'Practice';
 /** The viewer is "You"; everyone else appears under the name they joined with. */
-export const participantName = (table: ObservableTableSession, binding: ParticipantBinding) => binding.participantId === table.viewerParticipantId ? 'You' : binding.name;
+export const participantName = (table: ObservableTable, binding: ParticipantBinding) => binding.participantId === table.viewerParticipantId ? 'You' : binding.name;
 /** Whether the viewer may manage this Participant: themselves, and at a table they own, its Bots. Never another player. */
-export const canManage = (table: ObservableTableSession, binding: ParticipantBinding) =>
+export const canManage = (table: ObservableTable, binding: ParticipantBinding) =>
   binding.participantId === table.viewerParticipantId || table.viewerParticipantId === table.ownerParticipantId && binding.controller.kind === 'bot';
 export type SizedAction = Extract<LegalAction, { minimum: number }>;
 /** Presets are total street commitments and are always bounded by authoritative legality. */

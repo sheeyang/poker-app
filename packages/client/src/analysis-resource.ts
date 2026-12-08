@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LiveConsumers } from './live.js';
 import { RequestFailure } from './api.js';
-interface ResourceState { readonly tableSessionId: string; readonly requestId: string; readonly attemptId: string; readonly status: string }
+interface ResourceState { readonly tableId: string; readonly requestId: string; readonly attemptId: string; readonly status: string }
 interface ResourceOptions<T> {
   readonly key: string; readonly tableId: string; readonly resource: 'analysis' | 'summary';
   readonly create: () => Promise<T>; readonly read: (requestId: string) => Promise<T>; readonly retry: (requestId: string) => Promise<T>;
@@ -36,7 +36,7 @@ export function useAnalysisResource<T extends ResourceState>(target: Target<T> |
           if (creating && !active.recoverMissing && version === active.version && active.accepts(data)) active.data = data;
           if (connection.current !== generation) { active.dirty++; continue; }
           if (version !== active.version || signals !== active.signals) { active.dirty++; continue; }
-          if (!active.accepts(data)) { setDisplay({ key: active.key, loading: false, error: 'The analysis target changed. Refresh the Table Session and request again.' }); return; }
+          if (!active.accepts(data)) { setDisplay({ key: active.key, loading: false, error: 'The analysis target changed. Refresh the table and request again.' }); return; }
           if (active.data && data.requestId !== active.data.requestId || active.obsoleteAttempts.has(data.attemptId)) continue;
           if (active.data && data.attemptId !== active.data.attemptId) active.obsoleteAttempts.add(active.data.attemptId);
           active.data = data;
@@ -65,7 +65,7 @@ export function useAnalysisResource<T extends ResourceState>(target: Target<T> |
     onReady: lifecycle => { connection.current = lifecycle.generation; refresh(); },
     onAnalysisUpdate: (update, lifecycle) => {
       const active = current.current;
-      if (!active?.wanted || update.resource !== active.resource || update.tableSessionId !== active.tableId || lifecycle.generation !== connection.current) return;
+      if (!active?.wanted || update.resource !== active.resource || update.tableId !== active.tableId || lifecycle.generation !== connection.current) return;
       if (active.data && update.requestId !== active.data.requestId || active.obsoleteAttempts.has(update.attemptId)) return;
       refresh();
     },

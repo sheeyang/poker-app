@@ -39,7 +39,35 @@ CREATE TABLE IF NOT EXISTS user_requests (
   outcome jsonb NOT NULL,
   PRIMARY KEY(user_id, request_id)
 );
-CREATE TABLE IF NOT EXISTS table_sessions (
+-- A table was called a Table Session before. Its rows keep everything under the new names: the outcomes remembered for
+-- repeated requests have their keys renamed here, and each aggregate as its table is read (`upgradeTable`). Stored
+-- analyses are derived (ADR-0006) and keyed by a hash of the old names, so they are dropped and computed again when
+-- asked for. Guarded by the catalog alone, so that later startups take no lock.
+DO $$
+DECLARE renamed text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_class AS r JOIN pg_namespace AS n ON n.oid = r.relnamespace WHERE n.nspname = current_schema() AND r.relname = 'table_sessions' AND r.relkind = 'r')
+    AND NOT EXISTS (SELECT 1 FROM pg_class AS r JOIN pg_namespace AS n ON n.oid = r.relnamespace WHERE n.nspname = current_schema() AND r.relname = 'tables') THEN
+    ALTER TABLE table_sessions RENAME TO tables;
+    ALTER INDEX IF EXISTS table_sessions_open_online RENAME TO tables_open_online;
+    ALTER INDEX IF EXISTS table_sessions_load_at_startup RENAME TO tables_load_at_startup;
+    FOR renamed IN SELECT r.relname FROM pg_attribute AS a JOIN pg_class AS r ON r.oid = a.attrelid JOIN pg_namespace AS n ON n.oid = r.relnamespace
+      WHERE n.nspname = current_schema() AND r.relkind = 'r' AND a.attname = 'table_session_id' AND NOT a.attisdropped LOOP
+      EXECUTE format('ALTER TABLE %I RENAME COLUMN table_session_id TO table_id', renamed);
+    END LOOP;
+    FOREACH renamed IN ARRAY ARRAY['creation_requests', 'processed_requests'] LOOP
+      IF to_regclass(quote_ident(current_schema()) || '.' || renamed) IS NOT NULL THEN
+        EXECUTE format('UPDATE %I SET outcome = outcome - ''tableSessionId'' - ''sessionRevision''
+          || jsonb_strip_nulls(jsonb_build_object(''tableId'', outcome->''tableSessionId'', ''tableRevision'', outcome->''sessionRevision''))
+          WHERE outcome ? ''tableSessionId''', renamed);
+      END IF;
+    END LOOP;
+    FOREACH renamed IN ARRAY ARRAY['analysis_evaluations', 'analysis_scores'] LOOP
+      IF to_regclass(quote_ident(current_schema()) || '.' || renamed) IS NOT NULL THEN EXECUTE format('DELETE FROM %I', renamed); END IF;
+    END LOOP;
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS tables (
   id uuid PRIMARY KEY,
   owner_user_id uuid NOT NULL REFERENCES local_users(id),
   aggregate jsonb NOT NULL,
@@ -57,28 +85,28 @@ DO $$
 DECLARE present text[];
 BEGIN
   SELECT coalesce(array_agg(a.attname::text), '{}') INTO present FROM pg_attribute AS a JOIN pg_class AS r ON r.oid = a.attrelid JOIN pg_namespace AS n ON n.oid = r.relnamespace
-  WHERE n.nspname = current_schema() AND r.relname = 'table_sessions' AND a.attname IN ('load_at_startup', 'last_committed_at', 'closed') AND NOT a.attisdropped;
+  WHERE n.nspname = current_schema() AND r.relname = 'tables' AND a.attname IN ('load_at_startup', 'last_committed_at', 'closed') AND NOT a.attisdropped;
   IF NOT 'load_at_startup' = ANY(present) THEN
-    ALTER TABLE table_sessions ADD COLUMN load_at_startup boolean NOT NULL DEFAULT false;
+    ALTER TABLE tables ADD COLUMN load_at_startup boolean NOT NULL DEFAULT false;
   END IF;
   IF NOT 'last_committed_at' = ANY(present) THEN
-    ALTER TABLE table_sessions ADD COLUMN last_committed_at bigint NOT NULL DEFAULT (extract(epoch FROM now()) * 1000)::bigint;
-    ALTER TABLE table_sessions ALTER COLUMN last_committed_at SET DEFAULT 0;
+    ALTER TABLE tables ADD COLUMN last_committed_at bigint NOT NULL DEFAULT (extract(epoch FROM now()) * 1000)::bigint;
+    ALTER TABLE tables ALTER COLUMN last_committed_at SET DEFAULT 0;
   END IF;
   IF NOT 'closed' = ANY(present) THEN
-    ALTER TABLE table_sessions ADD COLUMN closed boolean NOT NULL DEFAULT false;
+    ALTER TABLE tables ADD COLUMN closed boolean NOT NULL DEFAULT false;
   END IF;
 END $$;
 -- The idle-table sweep reads only the open Online Tables, oldest change first.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'table_sessions' AND indexname = 'table_sessions_open_online') THEN
-    CREATE INDEX table_sessions_open_online ON table_sessions (last_committed_at) WHERE NOT closed AND aggregate->>'mode' = 'online';
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'tables' AND indexname = 'tables_open_online') THEN
+    CREATE INDEX tables_open_online ON tables (last_committed_at) WHERE NOT closed AND aggregate->>'mode' = 'online';
   END IF;
 END $$;
 -- Startup loads only the tables with scheduled work. Guarded: even a no-op CREATE INDEX IF NOT EXISTS takes a SHARE lock.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'table_sessions' AND indexname = 'table_sessions_load_at_startup') THEN
-    CREATE INDEX table_sessions_load_at_startup ON table_sessions (id) WHERE load_at_startup;
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'tables' AND indexname = 'tables_load_at_startup') THEN
+    CREATE INDEX tables_load_at_startup ON tables (id) WHERE load_at_startup;
   END IF;
 END $$;
 
@@ -90,13 +118,13 @@ CREATE TABLE IF NOT EXISTS creation_requests (
   PRIMARY KEY(user_id, request_id)
 );
 CREATE TABLE IF NOT EXISTS processed_requests (
-  table_session_id uuid NOT NULL REFERENCES table_sessions(id),
+  table_id uuid NOT NULL REFERENCES tables(id),
   request_id text NOT NULL,
   fingerprint text NOT NULL,
   outcome jsonb NOT NULL,
-  PRIMARY KEY(table_session_id, request_id)
+  PRIMARY KEY(table_id, request_id)
 );
--- Deliberately no FK to a target's still-uncommitted table_sessions row.
+-- Deliberately no FK to a target's still-uncommitted tables row.
 CREATE TABLE IF NOT EXISTS acceptance_attempts (
   scope_kind text NOT NULL,
   scope_id text NOT NULL,
@@ -104,18 +132,18 @@ CREATE TABLE IF NOT EXISTS acceptance_attempts (
   fingerprint text NOT NULL,
   transaction_id text NOT NULL,
   state text NOT NULL CHECK (state IN ('pending', 'noncommit')),
-  table_session_id uuid,
+  table_id uuid,
   PRIMARY KEY(scope_kind, scope_id, request_id)
 );
 -- Mirrors each player binding of a table's aggregate, written in the same transaction as every commit.
 -- The primary key serves a User's lookups; the unique key serves a Participant's.
 CREATE TABLE IF NOT EXISTS table_memberships (
   user_id uuid NOT NULL REFERENCES local_users(id),
-  table_session_id uuid NOT NULL REFERENCES table_sessions(id),
+  table_id uuid NOT NULL REFERENCES tables(id),
   participant_id text NOT NULL,
   status text NOT NULL CONSTRAINT table_memberships_status CHECK (status IN ('joined', 'left')),
-  PRIMARY KEY(user_id, table_session_id),
-  UNIQUE(table_session_id, participant_id)
+  PRIMARY KEY(user_id, table_id),
+  UNIQUE(table_id, participant_id)
 );
 -- Removal used to be its own membership status, under the unnamed check; it is now a Leave Table. Guarded by the named
 -- check, read from the catalog alone, so that later startups take no lock.
@@ -135,23 +163,23 @@ DO $$ BEGIN
   END IF;
 END $$;
 -- Version-1 aggregates predate the index. They are Practice Tables whose one player is joined.
-INSERT INTO table_memberships (user_id, table_session_id, participant_id, status)
-SELECT (binding->>'userId')::uuid, sessions.id, binding->>'participantId', 'joined'
-FROM table_sessions AS sessions, jsonb_array_elements(sessions.aggregate->'bindings') AS binding
-WHERE sessions.aggregate->>'schemaVersion' = '1' AND binding->'controller'->>'kind' = 'human' AND binding ? 'userId'
+INSERT INTO table_memberships (user_id, table_id, participant_id, status)
+SELECT (binding->>'userId')::uuid, stored.id, binding->>'participantId', 'joined'
+FROM tables AS stored, jsonb_array_elements(stored.aggregate->'bindings') AS binding
+WHERE stored.aggregate->>'schemaVersion' = '1' AND binding->'controller'->>'kind' = 'human' AND binding ? 'userId'
 ON CONFLICT DO NOTHING;
 -- Analysis Results and scores belong to the Participant, authorized through the player's User.
 CREATE TABLE IF NOT EXISTS analysis_evaluations (
   fingerprint text PRIMARY KEY,
   request_id uuid NOT NULL UNIQUE,
-  table_session_id uuid NOT NULL REFERENCES table_sessions(id),
+  table_id uuid NOT NULL REFERENCES tables(id),
   participant_id text NOT NULL,
   result jsonb NOT NULL
 );
 CREATE TABLE IF NOT EXISTS analysis_scores (
   fingerprint text PRIMARY KEY,
   request_id uuid NOT NULL UNIQUE,
-  table_session_id uuid NOT NULL REFERENCES table_sessions(id),
+  table_id uuid NOT NULL REFERENCES tables(id),
   participant_id text NOT NULL,
   result jsonb NOT NULL
 );

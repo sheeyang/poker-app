@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { highestProbabilityPlayingStrategy, type SittingsScoreAnalysis, historyFilterParams } from '@poker/contracts';
+import { highestProbabilityPlayingStrategy, type SessionsScoreAnalysis, historyFilterParams } from '@poker/contracts';
 import { handFilterLabels, handFilterOfSearch, handFilterSize, handsSearchOf, scoreText, withHandFilter, withScore } from '../src/hand-filters.js';
 import { followedScoreAnalysis, scoreAnalysisLine } from '../src/score-analysis.js';
 import { afterProgress } from '../src/request-progress.js';
-import { modePageSearch } from '../src/sitting-sheet.js';
+import { modePageSearch } from '../src/session-sheet.js';
 
-// The Decision Score and Action Rank Score ranges in a Sitting's sheet (ADR-0042, keeping ADR-0041's rule).
+// The Decision Score and Action Rank Score ranges in a Session's sheet (ADR-0042, keeping ADR-0041's rule).
 const table = '6b0f2a54-3c1e-4f0a-9d57-2f8f1d7a9c10';
-const analysis = (status: 'pending' | 'complete', succeeded: number, total: number): SittingsScoreAnalysis =>
+const analysis = (status: 'pending' | 'complete', succeeded: number, total: number): SessionsScoreAnalysis =>
   ({ requestId: 'r1', attemptId: 'a1', referenceStrategy: highestProbabilityPlayingStrategy, status, progress: { succeeded, total } });
 
 describe('the score ranges in the address', () => {
@@ -18,12 +18,12 @@ describe('the score ranges in the address', () => {
     expect(historyFilterParams(filter)).toEqual({ street: 'river', decisionScoreMin: '0.5', actionRankScoreMin: '0.2', actionRankScoreMax: '0.8' });
   });
 
-  it('round-trip in the mode page address beside the Sitting filters and the open Sitting, and clear with the hand filters', () => {
-    const address = modePageSearch({ tables: table, sitting: `${table}:2`, decisionScoreMin: '0.5', decisionScoreMax: '0.9', actionRankScoreMax: '0.3', potMin: '2' });
-    expect(address).toEqual({ tables: table, sitting: `${table}:2`, potMin: 2, decisionScoreMin: 0.5, decisionScoreMax: 0.9, actionRankScoreMax: 0.3 });
+  it('round-trip in the mode page address beside the Session filters and the open Session, and clear with the hand filters', () => {
+    const address = modePageSearch({ tables: table, session: `${table}:2`, decisionScoreMin: '0.5', decisionScoreMax: '0.9', actionRankScoreMax: '0.3', potMin: '2' });
+    expect(address).toEqual({ tables: table, session: `${table}:2`, potMin: 2, decisionScoreMin: 0.5, decisionScoreMax: 0.9, actionRankScoreMax: 0.3 });
     expect(modePageSearch(address)).toEqual(address);
     expect(handFilterOfSearch(address)).toEqual({ pot: { min: 2 }, decisionScore: { min: 0.5, max: 0.9 }, actionRankScore: { max: 0.3 } });
-    expect(withHandFilter(address, {})).toEqual({ tables: table, sitting: `${table}:2` });
+    expect(withHandFilter(address, {})).toEqual({ tables: table, session: `${table}:2` });
   });
 });
 
@@ -57,17 +57,17 @@ describe('a score range waiting for analysis', () => {
   });
 
   it('says Error with Retry once an analysis has failed, and nothing once every analysis has succeeded', () => {
-    const failed: SittingsScoreAnalysis = { ...analysis('pending', 5, 6), status: 'error', error: { code: 'failed', message: 'The Strategy failed.' } };
-    expect(scoreAnalysisLine(failed)).toEqual({ state: 'Error', note: 'Some analyses failed, so your score range hasn’t applied. Retry analyzes only those again.', retry: true });
+    const failed: SessionsScoreAnalysis = { ...analysis('pending', 5, 6), status: 'error', error: { code: 'failed', message: 'The strategy failed.' } };
+    expect(scoreAnalysisLine(failed)).toEqual({ state: 'Error', note: 'Some analyses failed, so your score range hasn’t applied. Trying again analyzes only those.', retry: true });
     expect(scoreAnalysisLine(analysis('complete', 6, 6))).toBeUndefined();
     expect(scoreAnalysisLine(undefined)).toBeUndefined();
   });
 
   it('takes a higher count from the user channel while Analyzing, and none once decided', () => {
-    const update = (succeeded: number) => ({ type: 'progress' as const, progress: [{ resource: 'sittings-scored' as const, requestId: 'r1', succeeded, total: 6 }] });
+    const update = (succeeded: number) => ({ type: 'progress' as const, progress: [{ resource: 'sessions-scored' as const, requestId: 'r1', succeeded, total: 6 }] });
     expect(afterProgress(followedScoreAnalysis, analysis('pending', 2, 6), update(4))?.progress).toEqual({ succeeded: 4, total: 6 });
     expect(afterProgress(followedScoreAnalysis, analysis('pending', 4, 6), update(3))?.progress).toEqual({ succeeded: 4, total: 6 });
     expect(afterProgress(followedScoreAnalysis, analysis('complete', 6, 6), update(5))?.progress).toEqual({ succeeded: 6, total: 6 });
-    expect(afterProgress(followedScoreAnalysis, analysis('pending', 2, 6), { type: 'progress', progress: [{ resource: 'sittings-summary', requestId: 'r1', succeeded: 5, total: 6 }] })?.progress).toEqual({ succeeded: 2, total: 6 });
+    expect(afterProgress(followedScoreAnalysis, analysis('pending', 2, 6), { type: 'progress', progress: [{ resource: 'sessions-summary', requestId: 'r1', succeeded: 5, total: 6 }] })?.progress).toEqual({ succeeded: 2, total: 6 });
   });
 });

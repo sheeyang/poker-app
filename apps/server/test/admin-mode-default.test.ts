@@ -22,10 +22,10 @@ test('without Admin Mode a Practice Table refuses inspection and reports it unav
   const identity = await fetch(base + '/api/identity');
   const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
   const headers = { cookie, 'content-type': 'application/json' };
-  const created = await (await fetch(base + '/api/table-sessions', { method: 'POST', headers, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) })).json();
-  const view = await (await fetch(base + '/api/table-sessions/' + created.tableSessionId, { headers: { cookie } })).json();
+  const created = await (await fetch(base + '/api/tables', { method: 'POST', headers, body: JSON.stringify({ requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) })).json();
+  const view = await (await fetch(base + '/api/tables/' + created.tableId, { headers: { cookie } })).json();
   expect(view.inspection).toEqual({ adminMode: false, completedHands: [] });
-  const refused = await fetch(base + '/api/table-sessions/' + created.tableSessionId + '/inspect-hand', { method: 'POST', headers, body: JSON.stringify({ handId: 'hand-1' }) });
+  const refused = await fetch(base + '/api/tables/' + created.tableId + '/inspect-hand', { method: 'POST', headers, body: JSON.stringify({ handId: 'hand-1' }) });
   expect(refused.status).toBe(403);
   expect((await refused.json()).rejection.code).toBe('admin-mode-disabled');
 });

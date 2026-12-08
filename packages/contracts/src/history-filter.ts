@@ -1,8 +1,8 @@
-import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, Street, TableSessionId } from './index.js';
+import type { AnalysisFailureCode, Card, ChipAmount, ConcreteAction, DecisionId, HandId, ScoreAverages, Stakes, Street, TableId } from './index.js';
 
 /**
- * The History filter (ADR-0041, ADR-0042): the declared set of the User's own decisions, Hands and Sittings a request
- * names, kept as data so every Sittings read, Score Summary and score analysis shares it. Its one flat encoding
+ * The History filter (ADR-0041, ADR-0042): the declared set of the User's own decisions, Hands and Sessions a request
+ * names, kept as data so every Sessions read, Score Summary and score analysis shares it. Its one flat encoding
  * (`historyFilterParams`) is used by the browser's address and by the HTTP query alike.
  */
 
@@ -30,18 +30,18 @@ export interface HistoryFilter {
   readonly pot?: NumberRange;
   readonly decisionScore?: NumberRange;
   readonly actionRankScore?: NumberRange;
-  /** Sitting filter (ADR-0042), the Table dimension: the Table Sessions a Sitting must be at. */
-  readonly tables?: readonly TableSessionId[];
+  /** Session filter (ADR-0042), the Table dimension: the tables a Session must be at. */
+  readonly tables?: readonly TableId[];
   /**
-   * Sitting filter, Played: a Sitting is admitted when any part of it, from its first Hand's completion to its last,
+   * Session filter, Played: a Session is admitted when any part of it, from its first Hand's completion to its last,
    * falls inside this range of server milliseconds (edges included). The browser turns the User's own calendar days into it.
    */
   readonly window?: NumberRange;
-  /** Sitting filter, Result: Won is a net above zero, Lost below it; a Sitting that broke even is admitted by neither. */
-  readonly result?: SittingResult;
+  /** Session filter, Result: Won is a net above zero, Lost below it; a Session that broke even is admitted by neither. */
+  readonly result?: SessionResult;
 }
-export const sittingResults = ['won', 'lost'] as const;
-export type SittingResult = typeof sittingResults[number];
+export const sessionResults = ['won', 'lost'] as const;
+export type SessionResult = typeof sessionResults[number];
 
 /** The recorded facts a non-score filter reads. */
 export interface DecisionFacts {
@@ -64,7 +64,7 @@ const rangeDimensions = [
   { field: 'decisionScore', min: 'decisionScoreMin', max: 'decisionScoreMax', integer: false },
   { field: 'actionRankScore', min: 'actionRankScoreMin', max: 'actionRankScoreMax', integer: false },
 ] as const;
-/** Table Session IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
+/** table IDs as they travel in `tables`: a comma-separated list, so an ID holds no comma. */
 const tableIdPattern = /^[^,\s]{1,100}$/;
 /** Every address and query parameter a filter uses, in encoding order. */
 export const historyFilterParameters: readonly string[] = [...choiceDimensions.map(d => d.param), 'tables', 'result', ...rangeDimensions.flatMap(d => [d.min, d.max])];
@@ -91,7 +91,7 @@ export function decodeHistoryFilter(params: Readonly<Record<string, unknown>>): 
   }
   const tables = listOf(params.tables).filter(id => tableIdPattern.test(id));
   if (tables.length) filter.tables = [...new Set(tables)];
-  const result = sittingResults.find(value => value === params.result);
+  const result = sessionResults.find(value => value === params.result);
   if (result) filter.result = result;
   for (const { field, min, max, integer } of rangeDimensions) {
     let low = numberOf(params[min], integer), high = numberOf(params[max], integer);
@@ -127,7 +127,7 @@ export const hasScoreFilter = (filter: HistoryFilter): boolean => scoreFields.so
  * filters use; opening it is `step=decision-N` of its Hand's Replay (`decisionStep`).
  */
 export interface HistoryDecision extends DecisionFacts {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly seatCount: number;
   readonly stakes: Stakes;
   readonly handId: HandId;

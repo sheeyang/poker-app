@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, type ObservableTableSession, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, type ObservableTable, type ServerLiveMessage } from '@poker/contracts';
 import { createServer } from '../src/server.js';
 import { nameGuest } from './fixtures/guest.js';
 import { ManualClock } from './fixtures/clock.js';
@@ -31,18 +31,18 @@ async function guest(name: string) {
 }
 const get = (path: string, cookie: string) => fetch(base + path, { headers: { cookie } });
 const post = (path: string, cookie: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-const participant = (view: ObservableTableSession, id: string) => view.view.state.participants.find(p => p.participantId === id)!;
+const participant = (view: ObservableTable, id: string) => view.view.state.participants.find(p => p.participantId === id)!;
 const rejection = async (response: Response) => { const body = await response.json(); return { status: response.status, code: body.rejection?.code as string | undefined }; };
 
 /** An Online Table owned by Ann, with `names` joined through its Join Link, the table's own address. Nobody is seated. */
 async function onlineTable(...names: string[]) {
   const ann = await guest('Ann');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online' })).json();
-  const id = created.tableSessionId as string, annId = created.bindings[0].participantId as string;
-  const view = async (cookie: string): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
-  const join = (cookie: string) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() });
-  const preview = (cookie: string) => get('/api/table-sessions/' + id + '/join-preview', cookie);
-  const as = async (cookie: string, kind: string, fields: object) => post('/api/table-sessions/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online' })).json();
+  const id = created.tableId as string, annId = created.bindings[0].participantId as string;
+  const view = async (cookie: string): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
+  const join = (cookie: string) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID() });
+  const preview = (cookie: string) => get('/api/tables/' + id + '/join-preview', cookie);
+  const as = async (cookie: string, kind: string, fields: object) => post('/api/tables/' + id + '/' + kind, cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
   const joined: Record<string, { cookie: string; participantId: string }> = {};
   for (const name of names) {
     const cookie = await guest(name);
@@ -52,12 +52,12 @@ async function onlineTable(...names: string[]) {
 }
 
 /** Listens on a User's live connection to one table; `messages` collects everything the table sends them. */
-async function listen(cookie: string, tableSessionId: string) {
+async function listen(cookie: string, tableId: string) {
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie } });
   const messages: ServerLiveMessage[] = [];
   socket.on('message', data => messages.push(JSON.parse(data.toString())));
   await expect.poll(() => messages.length).toBe(1);
-  socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableSessionId }));
+  socket.send(JSON.stringify({ type: 'subscribe-table', requestId: randomUUID(), tableId }));
   await expect.poll(() => messages.some(message => message.type === 'table-update')).toBe(true);
   return { messages, close: () => socket.close() };
 }
@@ -73,23 +73,23 @@ test('between Hands, Removal stands the User up at once and leaves them as a Use
   const removed = await as(ann, 'remove-participant', { participantId: benId });
   expect(removed.status).toBe(200);
   // Nothing is pending: it applied at once, as one poker step (Stand Up and Leave Table are one commit).
-  expect(await removed.json()).toMatchObject({ ok: true, tableSessionId: id });
+  expect(await removed.json()).toMatchObject({ ok: true, tableId: id });
   const table = await view(ann);
   expect(table.pendingChanges).toEqual([]);
   expect(participant(table, benId)).toMatchObject({ seat: null, stack: 0 });
   expect(table.bindings.find(binding => binding.participantId === benId)).toMatchObject({ name: 'Ben' });
 
   // Ben is told once, then has no table: his saved list keeps it as one he left, and every route refuses him as for a missing table.
-  await expect.poll(() => bensConnection.messages.filter(message => message.type === 'table-membership-ended')).toEqual([{ type: 'table-membership-ended', tableSessionId: id }]);
+  await expect.poll(() => bensConnection.messages.filter(message => message.type === 'table-membership-ended')).toEqual([{ type: 'table-membership-ended', tableId: id }]);
   bensConnection.close();
-  expect((await get('/api/table-sessions/' + id, ben)).status).toBe(404);
-  expect((await (await get('/api/table-sessions', ben)).json()).tables).toMatchObject([{ tableSessionId: id, left: true }]);
+  expect((await get('/api/tables/' + id, ben)).status).toBe(404);
+  expect((await (await get('/api/tables', ben)).json()).tables).toMatchObject([{ tableId: id, left: true }]);
   expect(await rejection(await as(ben, 'seat-participant', { participantId: benId, seat: 3, expectedPokerRevision: 0 }))).toEqual({ status: 404, code: 'not-found' });
 
   // Removal did not bar him: the Join Link shows him as returning, and joining again gives him his own Participant back.
   expect(await (await preview(ben)).json()).toMatchObject({ ok: true, returningAs: 'Ben', alreadyJoined: false, placesTaken: 2 });
   expect(await (await join(ben)).json()).toMatchObject({ ok: true, participantId: benId });
-  expect((await get('/api/table-sessions/' + id, ben)).status).toBe(200);
+  expect((await get('/api/tables/' + id, ben)).status).toBe(200);
   expect(participant(await view(ann), benId)).toMatchObject({ seat: null, stack: 0 });
   expect(annId).toBe(table.ownerParticipantId);
 });
@@ -118,7 +118,7 @@ test('during a Hand, Removal is an After-Hand Request that outranks the User’s
   const views = { ann: await view(ann), ben: await view(ben) };
   const asked = await as(ann, 'remove-participant', { participantId: benId });
   expect(asked.status).toBe(200);
-  expect(await asked.json()).toEqual({ ok: true, tableSessionId: id, pokerRevision: views.ann.pokerRevision, sessionRevision: views.ann.sessionRevision + 1, afterHand: true });
+  expect(await asked.json()).toEqual({ ok: true, tableId: id, pokerRevision: views.ann.pokerRevision, tableRevision: views.ann.tableRevision + 1, afterHand: true });
   for (const [name, cookie] of [['ann', ann], ['ben', ben]] as const) {
     const seen = await view(cookie);
     expect(seen.pendingChanges).toEqual([{ participantId: benId, change: 'remove' }]);
@@ -128,7 +128,7 @@ test('during a Hand, Removal is an After-Hand Request that outranks the User’s
   // Nothing a User asks for undoes it, and asking for it again changes nothing.
   const waiting = await view(ann);
   for (const [cookie, kind, fields] of [[ben, 'leave-table', { participantId: benId }], [ben, 'stand-up-participant', { participantId: benId }], [ben, 'set-sitting-out', { participantId: benId, sittingOut: true }], [ann, 'remove-participant', { participantId: benId }]] as const) {
-    expect(await (await as(cookie, kind, fields)).json()).toMatchObject({ ok: true, afterHand: true, sessionRevision: waiting.sessionRevision });
+    expect(await (await as(cookie, kind, fields)).json()).toMatchObject({ ok: true, afterHand: true, tableRevision: waiting.tableRevision });
   }
   expect((await view(ann)).pendingChanges).toEqual([{ participantId: benId, change: 'remove' }]);
   // Ben is still at the table and plays the Hand he is in.
@@ -138,7 +138,7 @@ test('during a Hand, Removal is an After-Hand Request that outranks the User’s
   expect(decided.view.state.status).toBe('completed-hand');
   const stacks = decided.view.state.participants.map(p => p.stack);
   clock.advance(presentedFor('payout', 'online') - 1);
-  expect((await get('/api/table-sessions/' + id, ben)).status).toBe(200);
+  expect((await get('/api/tables/' + id, ben)).status).toBe(200);
   expect((await view(ann)).pendingChanges).toEqual([{ participantId: benId, change: 'remove' }]);
 
   // The server restarts before the Hand ends. The request survives, and applies exactly once when it does.
@@ -146,19 +146,19 @@ test('during a Hand, Removal is an After-Hand Request that outranks the User’s
   const bensConnection = await listen(ben, id);
   expect((await view(ben)).pendingChanges).toEqual([{ participantId: benId, change: 'remove' }]);
   clock.advance(1);
-  await expect.poll(async () => (await get('/api/table-sessions/' + id, ben)).status).toBe(404);
+  await expect.poll(async () => (await get('/api/tables/' + id, ben)).status).toBe(404);
   const after = await view(ann);
   expect(after.pendingChanges).toEqual([]);
   expect(participant(after, benId)).toMatchObject({ seat: null, stack: 0 });
   // He cashed out the stack he finished with, so no chip is lost.
   expect(participant(after, annId).stack + participant(decided, benId).stack).toBe(stacks.reduce((sum, stack) => sum + stack, 0));
   expect(after.pokerRevision).toBe(decided.pokerRevision + 1);
-  await expect.poll(() => bensConnection.messages.filter(message => message.type === 'table-membership-ended')).toEqual([{ type: 'table-membership-ended', tableSessionId: id }]);
+  await expect.poll(() => bensConnection.messages.filter(message => message.type === 'table-membership-ended')).toEqual([{ type: 'table-membership-ended', tableId: id }]);
   bensConnection.close();
   // His table stays in his saved list, as one he has left, and the Join Link takes him back as the same Participant.
-  expect((await (await get('/api/table-sessions', ben)).json()).tables).toMatchObject([{ tableSessionId: id, left: true }]);
+  expect((await (await get('/api/tables', ben)).json()).tables).toMatchObject([{ tableId: id, left: true }]);
   expect(await (await join(ben)).json()).toMatchObject({ ok: true, participantId: benId });
-  expect((await get('/api/table-sessions/' + id, ben)).status).toBe(200);
+  expect((await get('/api/tables/' + id, ben)).status).toBe(200);
 });
 
 test('during a Hand, Removal of a player without a Seat also waits for the Hand', async () => {
@@ -168,23 +168,23 @@ test('during a Hand, Removal of a player without a Seat also waits for the Hand'
   const asked = await as(ann, 'remove-participant', { participantId: cyId });
   expect(await asked.json()).toMatchObject({ ok: true, afterHand: true });
   expect((await view(ann)).pendingChanges).toEqual([{ participantId: cyId, change: 'remove' }]);
-  expect((await get('/api/table-sessions/' + id, cy)).status).toBe(200);
+  expect((await get('/api/tables/' + id, cy)).status).toBe(200);
   const actor = (await view(ann)).view.state.actorId!;
   expect(await (await as(actor === annId ? ann : ben, 'act', { participantId: actor, action: { type: 'fold' } })).json()).toMatchObject({ ok: true });
   clock.advance(presentedFor('payout', 'online'));
-  await expect.poll(async () => (await get('/api/table-sessions/' + id, cy)).status).toBe(404);
+  await expect.poll(async () => (await get('/api/tables/' + id, cy)).status).toBe(404);
   expect(await (await join(cy)).json()).toMatchObject({ ok: true, participantId: cyId });
 });
 
 test('only the owner can remove a player, the owner cannot be removed, and only a joined player can be', async () => {
   const bots = [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }];
   const ann = await guest('Ann'), ben = await guest('Ben');
-  const created = await (await post('/api/table-sessions', ann, { requestId: randomUUID(), mode: 'online', bots })).json();
-  const id = created.tableSessionId as string, annId = created.bindings[0].participantId as string, botId = created.bindings[1].participantId as string;
-  const view = async (cookie: string): Promise<ObservableTableSession> => (await get('/api/table-sessions/' + id, cookie)).json();
-  const join = (cookie: string) => post('/api/table-sessions/' + id + '/join-table', cookie, { requestId: randomUUID() });
+  const created = await (await post('/api/tables', ann, { requestId: randomUUID(), mode: 'online', bots })).json();
+  const id = created.tableId as string, annId = created.bindings[0].participantId as string, botId = created.bindings[1].participantId as string;
+  const view = async (cookie: string): Promise<ObservableTable> => (await get('/api/tables/' + id, cookie)).json();
+  const join = (cookie: string) => post('/api/tables/' + id + '/join-table', cookie, { requestId: randomUUID() });
   const benId = (await (await join(ben)).json()).participantId as string;
-  const as = async (cookie: string, fields: object) => post('/api/table-sessions/' + id + '/remove-participant', cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
+  const as = async (cookie: string, fields: object) => post('/api/tables/' + id + '/remove-participant', cookie, { requestId: randomUUID(), expectedPokerRevision: (await view(cookie)).pokerRevision, ...fields });
   const before = await view(ann);
   // A User cannot remove anyone: not the owner, and not themselves.
   expect(await rejection(await as(ben, { participantId: annId }))).toEqual({ status: 403, code: 'table-owner-required' });
@@ -201,6 +201,6 @@ test('only the owner can remove a player, the owner cannot be removed, and only 
   // A User who left on their own has already gone: Removal is for the people who are at the table.
   const cy = await guest('Cy');
   const cyId = (await (await join(cy)).json()).participantId as string;
-  expect((await post('/api/table-sessions/' + id + '/leave-table', cy, { requestId: randomUUID(), expectedPokerRevision: (await view(ann)).pokerRevision, participantId: cyId })).status).toBe(200);
+  expect((await post('/api/tables/' + id + '/leave-table', cy, { requestId: randomUUID(), expectedPokerRevision: (await view(ann)).pokerRevision, participantId: cyId })).status).toBe(200);
   expect(await rejection(await as(ann, { participantId: cyId }))).toEqual({ status: 400, code: 'participant-not-joined' });
 });

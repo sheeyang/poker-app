@@ -3,9 +3,9 @@ import { nameGuest } from './fixtures/guest.js';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { baselinePlayingStrategy, payoutBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTableSession, type ObservableTableUpdate, type TableLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, payoutBeats, type ConcreteAction, type ObservableGameConfiguration, type ObservableTable, type ObservableTableUpdate, type TableLiveMessage } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 
 // Not a timing test: every Presentation Phase ends at once (see fixtures/clock.ts).
@@ -29,8 +29,8 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
-let beforeCommit: (context: { tableSessionId: string; requestId: string }) => Promise<void> = async () => {};
+let controllers: TableControllerCommands;
+let beforeCommit: (context: { tableId: string; requestId: string }) => Promise<void> = async () => {};
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; }, mutationTransactionFaults: { beforeCommit: context => beforeCommit(context) } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -42,13 +42,13 @@ async function table(count: number, configuration: Partial<ObservableGameConfigu
   const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
   randomness.seed = seed;
   let response: Response;
-  try { response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { seatCount: 9, minimumBuyIn: 1, defaultBuyIn: 1000, maximumBuyIn: 2000, ...configuration }, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) }); }
+  try { response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { seatCount: 9, minimumBuyIn: 1, defaultBuyIn: 1000, maximumBuyIn: 2000, ...configuration }, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) }); }
   finally { randomness.seed = undefined; }
   expect(response.status).toBe(201); const created = await response.json();
-  return { id: created.tableSessionId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
+  return { id: created.tableId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
 }
-const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, fields: object, requestId: string = randomUUID()) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify({ requestId, expectedPokerRevision: t.revision, ...fields }) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function command(t: Table, kind: string, fields: object = {}) {
   const response = await submit(t, kind, fields); expect(response.status).toBe(200);
   const result = await response.json(); expect(result.ok).toBe(true); t.revision = result.pokerRevision; return result;
@@ -59,11 +59,11 @@ async function act(t: Table, id: string, action: ConcreteAction) {
   expect(result).toMatchObject({ ok: true, pokerRevision: t.revision + 1 }); if (!result.ok) throw new Error(result.rejection.code); t.revision = result.pokerRevision; return result;
 }
 function connect(t: Table) {
-  const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/table-sessions/' + t.id + '/live', { headers: { cookie: t.cookie } });
+  const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/tables/' + t.id + '/live', { headers: { cookie: t.cookie } });
   const messages: TableLiveMessage[] = []; socket.on('message', data => messages.push(JSON.parse(data.toString())));
   return { socket, messages, async next(revision: number) {
-    await expect.poll(() => messages.some(m => m.type === 'table-update' && m.sessionRevision === revision)).toBe(true);
-    return messages.find((m): m is ObservableTableUpdate => m.type === 'table-update' && m.sessionRevision === revision)!;
+    await expect.poll(() => messages.some(m => m.type === 'table-update' && m.tableRevision === revision)).toBe(true);
+    return messages.find((m): m is ObservableTableUpdate => m.type === 'table-update' && m.tableRevision === revision)!;
   } };
 }
 

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, simpleHeuristicPlayingStrategy, type ObservableTableSession } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, simpleHeuristicPlayingStrategy, type ObservableTable } from '@poker/contracts';
 import { defaultOnlineSetup, onlineCreationRequest, onlineSetupProblem } from '../src/online-setup.js';
 import { canManage, modeLabel, participantName } from '../src/table-model.js';
 
-function table(overrides: Partial<ObservableTableSession> = {}): ObservableTableSession {
+function table(overrides: Partial<ObservableTable> = {}): ObservableTable {
   return {
-    tableSessionId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'ben', ownerParticipantId: 'ann',
-    pokerRevision: 1, sessionRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: 'ben', ownerParticipantId: 'ann',
+    pokerRevision: 1, tableRevision: 1, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     bindings: [{ participantId: 'ann', name: 'Ann', controller: { kind: 'player' } }, { participantId: 'ben', name: 'Ben', controller: { kind: 'player' } }, { participantId: 'rex', name: 'Rex', controller: { kind: 'bot', playingStrategy: baselinePlayingStrategy } }],
     view: { configuration: defaultConfiguration, history: [], state: { status: 'between-hands', buttonSeat: 1, participants: [], board: [], pots: [], actorId: null, legalActions: [] } },
     ...overrides,
@@ -37,8 +37,8 @@ describe('creating an Online Table', () => {
     expect(onlineCreationRequest({ ...defaultOnlineSetup, tablePassword: '' }, 'r')).not.toHaveProperty('tablePassword');
   });
   it('explains a Table Password that is too short or too long', () => {
-    expect(onlineSetupProblem({ ...defaultOnlineSetup, tablePassword: 'abc' })).toBe('A Table Password is 4 to 64 characters, or leave it empty.');
-    expect(onlineSetupProblem({ ...defaultOnlineSetup, tablePassword: 'x'.repeat(65) })).toBe('A Table Password is 4 to 64 characters, or leave it empty.');
+    expect(onlineSetupProblem({ ...defaultOnlineSetup, tablePassword: 'abc' })).toBe('A table password is 4 to 64 characters, or leave it empty.');
+    expect(onlineSetupProblem({ ...defaultOnlineSetup, tablePassword: 'x'.repeat(65) })).toBe('A table password is 4 to 64 characters, or leave it empty.');
     expect(onlineSetupProblem({ ...defaultOnlineSetup, tablePassword: 'abcd' })).toBeUndefined();
   });
   it.each([

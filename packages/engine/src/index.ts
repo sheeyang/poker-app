@@ -46,7 +46,7 @@ export interface AuthoritativeHandFacts {
   readonly returns: readonly { readonly participantId: ParticipantId; readonly amount: number }[];
   readonly payouts: readonly { readonly participantId: ParticipantId; readonly amount: number }[];
 }
-export interface TableSessionRecord {
+export interface TableRecord {
   readonly schemaVersion: 2;
   readonly engineVersion: 'v1';
   readonly configuration: GameConfiguration;
@@ -225,8 +225,8 @@ export class ParticipantCashGame {
   getView(options?: ParticipantViewOptions): ObservableGameView { return this.read(options); }
   projectEvents(events: readonly CashGameEvent[]): readonly ObservablePresentationEvent[] { return this.project(events); }
   /**
-   * A completed Hand's Replay Steps, as this Participant may see them (ADR-0041). Every completed Hand of the Table
-   * Session has them, for any Participant. Throws RangeError for a Hand that is not complete or not in this session.
+   * A completed Hand's Replay Steps, as this Participant may see them (ADR-0041). Every completed Hand of the
+   * table has them, for any Participant. Throws RangeError for a Hand that is not complete or not at this table.
    */
   getReplay(handId: string): ObservableHandReplay { return this.replay(handId); }
 }
@@ -249,7 +249,7 @@ export class CashGame {
     const invalid = (): CashGameConstructionResult => ({ ok: false, rejection: { code: 'invalid-record', message: 'The complete record must use supported versions and valid accepted commands.' } });
     try {
       if (!plainFields(record, ['schemaVersion', 'engineVersion', 'configuration', 'commands'])) return invalid();
-      const r = record as Omit<TableSessionRecord, 'schemaVersion'> & { readonly schemaVersion: unknown };
+      const r = record as Omit<TableRecord, 'schemaVersion'> & { readonly schemaVersion: unknown };
       if ((r.schemaVersion !== 1 && r.schemaVersion !== 2) || r.engineVersion !== 'v1' || !plainCommandArray(r.commands)) return invalid();
       if (!plainFields(r.configuration, ['seatCount', 'smallBlind', 'bigBlind', 'ante', 'minimumBuyIn', 'defaultBuyIn', 'maximumBuyIn', 'allowSeatChanges', 'seed'])) return invalid();
       const commands = r.schemaVersion === 1 ? upgradeLegacyCommands(r.commands) : r.commands;
@@ -270,7 +270,7 @@ export class CashGame {
     fork.#state = structuredClone(this.#state);
     return fork;
   }
-  toRecord(): TableSessionRecord {
+  toRecord(): TableRecord {
     return immutable({ schemaVersion: 2, engineVersion: 'v1', configuration: structuredClone(this.#configuration), commands: structuredClone(this.#state.commands) });
   }
   /** Trusted application metadata; Participant histories remain separately scoped. */
@@ -286,9 +286,9 @@ export class CashGame {
       pots: hand.pots.map(p => ({ amount: p.amount, eligibleParticipantIds: [...p.eligibleParticipantIds] })), returns: hand.returns.map(p => ({ participantId: p.participantId, amount: p.amount })), payouts: hand.payouts.map(p => ({ participantId: p.participantId, amount: p.amount })) });
   }
   startHand(): CashGameResult {
-    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Complete the current Hand before starting another.' } };
+    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Complete the current hand before starting another.' } };
     const eligible = this.#state.participants.filter(p => p.seat !== null && !p.sittingOut && p.stack > 0);
-    if (eligible.length < 2) return { ok: false, rejection: { code: 'insufficient-participants', message: 'Seat at least two eligible Participants with chips.' } };
+    if (eligible.length < 2) return { ok: false, rejection: { code: 'insufficient-participants', message: 'Seat at least two eligible participants with chips.' } };
     return this.#mutate({ type: 'start-hand' }, draft => {
       const c = this.#configuration;
       const clockwise = (seat: number, start: number) => (seat - start + c.seatCount) % c.seatCount;
@@ -326,7 +326,7 @@ export class CashGame {
   act(participantId: ParticipantId, action: ConcreteAction): CashGameResult {
     const reject = (code: string, message: string): CashGameResult => ({ ok: false, rejection: { code, message } });
     const hand = this.#state.hands.at(-1);
-    if (!hand || hand.completed) return reject('no-active-hand', 'Start a Hand before acting.');
+    if (!hand || hand.completed) return reject('no-active-hand', 'Start a hand before acting.');
     if (hand.actorId !== participantId) return reject('wrong-actor', 'Only the current actor can act.');
     if (!action || typeof action !== 'object') return reject('illegal-action', 'Choose an action described by the current decision.');
     const legal = this.#legalActions(participantId).find(legal => legal.type === action.type);
@@ -401,7 +401,7 @@ export class CashGame {
     const reject = (code: string, message: string, field?: string): CashGameResult => ({ ok: false, rejection: { code, message, ...(field ? { field } : {}) } });
     if (typeof participantId !== 'string' || participantId.trim().length === 0) return reject('invalid-participant', 'Supply a nonempty ParticipantId.', 'participantId');
     if (!Number.isInteger(seat) || seat < 1 || seat > this.#configuration.seatCount) return reject('invalid-seat', 'Choose a valid seat in this table.', 'seat');
-    if (this.#state.participants.some(p => p.participantId === participantId && p.seat !== null)) return reject('participant-already-seated', 'This Participant is already seated.');
+    if (this.#state.participants.some(p => p.participantId === participantId && p.seat !== null)) return reject('participant-already-seated', 'This participant is already seated.');
     if (this.#state.participants.some(p => p.seat === seat)) return reject('seat-occupied', 'Choose an empty seat.', 'seat');
     if (!Number.isSafeInteger(buyIn) || buyIn < this.#configuration.minimumBuyIn || buyIn > this.#configuration.maximumBuyIn) return reject('invalid-buy-in', 'Choose an integer buy-in within the inclusive table limits.', 'buyIn');
     const bankroll = this.#state.participants.reduce((total, p) => total + BigInt(p.stack), 0n);
@@ -415,10 +415,10 @@ export class CashGame {
       return [{ type: 'participant-seated', participantId, seat, buyIn }];
     });
   }
-  /** Join the table unseated. A joined Participant observes the live table; every Participant sees the whole Table Session's history. */
+  /** Join the table unseated. A joined Participant observes the live table; every Participant sees the whole table's history. */
   joinTable(participantId: ParticipantId): CashGameResult {
     if (typeof participantId !== 'string' || participantId.trim().length === 0) return { ok: false, rejection: { code: 'invalid-participant', message: 'Supply a nonempty ParticipantId.', field: 'participantId' } };
-    if (this.#state.participants.some(p => p.participantId === participantId && p.joined)) return { ok: false, rejection: { code: 'participant-already-joined', message: 'This Participant has already joined the table.' } };
+    if (this.#state.participants.some(p => p.participantId === participantId && p.joined)) return { ok: false, rejection: { code: 'participant-already-joined', message: 'This participant has already joined the table.' } };
     return this.#mutate({ type: 'join-table', participantId }, draft => {
       this.#join(draft, participantId);
       return [{ type: 'participant-joined', participantId }];
@@ -427,8 +427,8 @@ export class CashGame {
   /** Leave Table: stop observing the live table until rejoining with the same ParticipantId. Requires being unseated. */
   leaveTable(participantId: ParticipantId): CashGameResult {
     const participant = this.#state.participants.find(p => p.participantId === participantId);
-    if (!participant?.joined) return { ok: false, rejection: { code: 'participant-not-joined', message: 'Choose a Participant who has joined the table.', field: 'participantId' } };
-    if (participant.seat !== null) return { ok: false, rejection: { code: 'participant-seated', message: 'Stand Up before leaving the table.', field: 'participantId' } };
+    if (!participant?.joined) return { ok: false, rejection: { code: 'participant-not-joined', message: 'Choose a participant who has joined the table.', field: 'participantId' } };
+    if (participant.seat !== null) return { ok: false, rejection: { code: 'participant-seated', message: 'Stand up before leaving the table.', field: 'participantId' } };
     return this.#mutate({ type: 'leave-table', participantId }, draft => {
       draft.participants.find(p => p.participantId === participantId)!.joined = false;
       return [{ type: 'participant-left', participantId }];
@@ -441,9 +441,9 @@ export class CashGame {
     else draft.participants.push({ participantId, joined: true, seat: null, stack: 0, sittingOut: false });
   }
   setButton(seat: number): CashGameResult {
-    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Choose the next button between Hands.' } };
+    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Choose the next button between hands.' } };
     if (!Number.isInteger(seat) || seat < 1 || seat > this.#configuration.seatCount) return { ok: false, rejection: { code: 'invalid-seat', message: 'Choose a valid seat in this table.', field: 'seat' } };
-    if (!this.#state.participants.some(p => p.seat === seat && !p.sittingOut && p.stack > 0)) return { ok: false, rejection: { code: 'ineligible-button', message: 'Choose an occupied seat whose Participant is playing and has chips.', field: 'seat' } };
+    if (!this.#state.participants.some(p => p.seat === seat && !p.sittingOut && p.stack > 0)) return { ok: false, rejection: { code: 'ineligible-button', message: 'Choose an occupied seat whose participant is playing and has chips.', field: 'seat' } };
     return this.#mutate({ type: 'set-button', seat }, draft => {
       draft.nextButtonSeat = seat; draft.buttonSeat = seat;
       return [{ type: 'button-set', seat }];
@@ -455,7 +455,7 @@ export class CashGame {
    * one place that enforces it. All other Game Configuration stays fixed.
    */
   setSeatChanges(allowSeatChanges: boolean): CashGameResult {
-    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Change the seat-change permission between Hands.' } };
+    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Change the seat-change permission between hands.' } };
     if (typeof allowSeatChanges !== 'boolean') return { ok: false, rejection: { code: 'invalid-seat-changes', message: 'Choose whether seat changes are allowed.', field: 'allowSeatChanges' } };
     if (this.#state.allowSeatChanges === allowSeatChanges) return { ok: false, rejection: { code: 'seat-changes-unchanged', message: 'Seat changes already have the requested permission.' } };
     return this.#mutate({ type: 'set-seat-changes', allowSeatChanges }, draft => {
@@ -466,7 +466,7 @@ export class CashGame {
   moveParticipant(participantId: ParticipantId, seat: number): CashGameResult {
     const rejected = this.#managementRejection(participantId);
     if (rejected) return rejected;
-    if (!this.#state.allowSeatChanges) return { ok: false, rejection: { code: 'seat-changes-disabled', message: 'Seat changes are disabled for this Table Session.' } };
+    if (!this.#state.allowSeatChanges) return { ok: false, rejection: { code: 'seat-changes-disabled', message: 'Seat changes are disabled for this table.' } };
     if (!Number.isInteger(seat) || seat < 1 || seat > this.#configuration.seatCount) return { ok: false, rejection: { code: 'invalid-seat', message: 'Choose a valid seat in this table.', field: 'seat' } };
     if (this.#state.participants.some(p => p.seat === seat)) return { ok: false, rejection: { code: 'seat-occupied', message: 'Choose an empty seat.', field: 'seat' } };
     return this.#mutate({ type: 'move-participant', participantId, seat }, draft => {
@@ -479,8 +479,8 @@ export class CashGame {
   setSittingOut(participantId: ParticipantId, sittingOut: boolean): CashGameResult {
     const rejected = this.#managementRejection(participantId);
     if (rejected) return rejected;
-    if (typeof sittingOut !== 'boolean') return { ok: false, rejection: { code: 'invalid-sitting-out', message: 'Choose whether this Participant is sitting out.', field: 'sittingOut' } };
-    if (this.#state.participants.find(p => p.participantId === participantId)!.sittingOut === sittingOut) return { ok: false, rejection: { code: 'sitting-out-unchanged', message: 'This Participant already has the requested sitting-out status.' } };
+    if (typeof sittingOut !== 'boolean') return { ok: false, rejection: { code: 'invalid-sitting-out', message: 'Choose whether this participant is sitting out.', field: 'sittingOut' } };
+    if (this.#state.participants.find(p => p.participantId === participantId)!.sittingOut === sittingOut) return { ok: false, rejection: { code: 'sitting-out-unchanged', message: 'This participant already has the requested sitting-out status.' } };
     return this.#mutate({ type: 'set-sitting-out', participantId, sittingOut }, draft => {
       draft.participants.find(p => p.participantId === participantId)!.sittingOut = sittingOut;
       return [{ type: 'sitting-out-changed', participantId, sittingOut }];
@@ -514,8 +514,8 @@ export class CashGame {
     });
   }
   #managementRejection(participantId: ParticipantId): CashGameResult | undefined {
-    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Manage Participants between Hands.' } };
-    if (!this.#state.participants.some(p => p.participantId === participantId && p.seat !== null)) return { ok: false, rejection: { code: 'participant-not-seated', message: 'Choose a seated Participant.', field: 'participantId' } };
+    if (this.#state.status === 'active-hand') return { ok: false, rejection: { code: 'active-hand', message: 'Manage participants between hands.' } };
+    if (!this.#state.participants.some(p => p.participantId === participantId && p.seat !== null)) return { ok: false, rejection: { code: 'participant-not-seated', message: 'Choose a seated participant.', field: 'participantId' } };
   }
   #mutate(command: CashGameCommand, evaluate: (draft: CashGameState) => DraftEvent[]): CashGameResult {
     const draft = structuredClone(this.#state);
@@ -559,7 +559,7 @@ export class CashGame {
     })), handId => this.#readReplay(participantId, handId));
   }
   /**
-   * Observable Session History covers the whole Table Session (ADR-0040): public information for every Hand, whenever
+   * Observable Hand History covers the whole table (ADR-0040): public information for every Hand, whenever
    * the viewer joined, plus their own hole cards in the Hands they were dealt. Each historical view is projected as of
    * its own point in the Hand, so a later showdown never exposes earlier hidden facts.
    *
@@ -591,7 +591,7 @@ export class CashGame {
       }
     }
     const hand = replay.#state.hands.at(-1);
-    if (options && (!hand?.decisionId || hand.decisionId !== options.at.decisionId || hand.handId === withheldHandId)) throw new RangeError('This DecisionId is not in this Participant\'s Observable Session History.');
+    if (options && (!hand?.decisionId || hand.decisionId !== options.at.decisionId || hand.handId === withheldHandId)) throw new RangeError('This DecisionId is not in this participant\'s Observable Hand History.');
     return replay.#snapshot(participantId, history, !!options || joined && (!hand?.completed || joinedAtLatestCompletion));
   }
   #joined(participantId: ParticipantId): boolean {
@@ -605,7 +605,7 @@ export class CashGame {
    */
   #readReplay(participantId: ParticipantId, handId: string): ObservableHandReplay {
     const target = this.#state.hands.find(hand => hand.handId === handId);
-    if (!target?.completed) throw new RangeError('This Hand is not a completed Hand of this Table Session.');
+    if (!target?.completed) throw new RangeError('This hand is not a completed hand of this table.');
     const replay = new CashGame(this.#configuration);
     const steps: ReplayStep[] = [];
     let configuration: ObservableGameConfiguration | undefined;

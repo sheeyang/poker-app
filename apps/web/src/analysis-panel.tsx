@@ -1,14 +1,14 @@
 import { useOverlayScrollbar } from './overlay-scroll.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { hashKey } from '@tanstack/react-query';
-import type { DecisionAnalysis, ObservableTableSession, ScoreSummary, StrategyDescriptor } from '@poker/contracts';
+import type { DecisionAnalysis, ObservableTable, ScoreSummary, StrategyDescriptor } from '@poker/contracts';
 import { policyName, strategyName, StrategySelect } from './strategy-select.js';
 import { Icon } from './icons.js';
 import { actionLabel } from './table-model.js';
 import type { useDecisionAnalysis } from './analysis.js';
-import type { useHandSummary, useTableSessionSummary } from './summaries.js';
-import type { Command } from './session.js';
-import { sessionSummaryRefreshKey } from './session-summary.js';
+import type { useHandSummary, useTableSummary } from './summaries.js';
+import type { Command } from './trainer-store.js';
+import { tableSummaryRefreshKey } from './table-summary.js';
 import { Progress } from './history-summary.js';
 import { DecisionSituation, EarlierActions } from './decision-situation.js';
 import { AnalysisSkeleton, ScoreSkeleton, Skeleton } from './loading-skeleton.js';
@@ -16,17 +16,17 @@ import { liveAnalysisAllowed, tableLiveAnalysisNote } from './live-analysis.js';
 
 type Analysis = ReturnType<typeof useDecisionAnalysis>;
 type HandSummary = ReturnType<typeof useHandSummary>;
-type SessionSummary = ReturnType<typeof useTableSessionSummary>;
+type TableSummary = ReturnType<typeof useTableSummary>;
 
 /** `historyLink`: the link into the table's Table History, offered beside the review of its latest completed Hand. */
-export function AnalysisPanel({ table, analysis, summary, sessionSummary, command, close, historyLink }: { table: ObservableTableSession; analysis: Analysis; summary: HandSummary; sessionSummary: SessionSummary; command: Command; close: () => void; historyLink?: (handId: string) => ReactNode }) {
+export function AnalysisPanel({ table, analysis, summary, tableSummary, command, close, historyLink }: { table: ObservableTable; analysis: Analysis; summary: HandSummary; tableSummary: TableSummary; command: Command; close: () => void; historyLink?: (handId: string) => ReactNode }) {
   const panel = useRef<HTMLElement>(null), panelThumb = useRef<HTMLDivElement>(null), viewTabs = useRef<HTMLDivElement>(null);
-  // The Session summary tab is part of the address, so a refresh keeps it.
-  const sessionTab = analysis.addressTab === 'session';
+  // The Table summary tab is part of the address, so a refresh keeps it.
+  const tableTab = analysis.addressTab === 'table';
   // Opening the tab requests a fresh summary, and so does each Hand that completes while it stays open.
-  const refreshKey = sessionSummaryRefreshKey(table, sessionTab), requestSession = useRef(sessionSummary.request);
-  requestSession.current = sessionSummary.request;
-  useEffect(() => { if (refreshKey !== null) requestSession.current(); }, [refreshKey]);
+  const refreshKey = tableSummaryRefreshKey(table, tableTab), requestTable = useRef(tableSummary.request);
+  requestTable.current = tableSummary.request;
+  useEffect(() => { if (refreshKey !== null) requestTable.current(); }, [refreshKey]);
   useOverlayScrollbar(panel, panelThumb);
   useLayoutEffect(() => {
     const root = panel.current, tabs = viewTabs.current;
@@ -43,12 +43,12 @@ export function AnalysisPanel({ table, analysis, summary, sessionSummary, comman
   const configuration = table.trainerConfiguration;
   const allowed = liveAnalysisAllowed(table), liveOn = configuration.liveAnalysis && allowed, tableNote = tableLiveAnalysisNote(table);
   function configure(referenceStrategy: StrategyDescriptor, liveAnalysis: boolean) {
-    command.submit({ tableId: table.tableSessionId, kind: 'trainer', body: { requestId: crypto.randomUUID(), trainerConfiguration: { referenceStrategy, liveAnalysis } } });
+    command.submit({ tableId: table.tableId, kind: 'trainer', body: { requestId: crypto.randomUUID(), trainerConfiguration: { referenceStrategy, liveAnalysis } } });
   }
   const accepted = analysis.acceptedDecisions.filter(d => d.handId === table.view.state.handId);
   const liveView = analysis.view === 'live';
-  const tab = sessionTab ? 'session' : liveView ? 'live' : 'hand';
-  function selectTab(next: 'live' | 'hand' | 'session') { if (next === 'session') analysis.chooseTab?.(next); else analysis.selectView(next); }
+  const tab = tableTab ? 'table' : liveView ? 'live' : 'hand';
+  function selectTab(next: 'live' | 'hand' | 'table') { if (next === 'table') analysis.chooseTab?.(next); else analysis.selectView(next); }
   const selected = liveView ? undefined : accepted.find(d => d.decisionId === analysis.selectedDecisionId);
   const handDecisions = accepted;
   const liveDecision = liveOn && !!table.view.state.decisionId && table.view.state.legalActions.length > 0;
@@ -72,9 +72,9 @@ export function AnalysisPanel({ table, analysis, summary, sessionSummary, comman
   const handSummary = summary.handId === table.view.state.handId ? summary : undefined;
   const content = <>
     {data?.status === 'complete' && data.scores && <DecisionScores scores={data.scores} />}
-    {analysis.display?.error && <div className="notice-error" role="alert"><p>{analysis.display.error}</p><button onClick={analysis.evaluate}>Retry analysis</button></div>}
+    {analysis.display?.error && <div className="notice-error" role="alert"><p>{analysis.display.error}</p><button onClick={analysis.evaluate}>Try again</button></div>}
     {loadingAnalysis && <AnalysisSkeleton actions={context.legalActions} scores={!!selected} sampled={reference.selector.id === 'seeded-sampling'} />}
-    {analysisError && <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{analysisError.error.message}</p><button disabled={analysis.display?.retrying} onClick={() => void analysis.retry()}>{analysis.display?.retrying ? 'Retrying…' : 'Retry analysis'}</button></div>}
+    {analysisError && <div className="notice-error" role="alert"><strong>Analysis unavailable</strong><p>{analysisError.error.message}</p><button disabled={analysis.display?.retrying} onClick={() => void analysis.retry()}>{analysis.display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {data?.status === 'complete' && <DecisionResult data={data} />}
     {selected ? <div className="decision-context"><span>{`${street[0]!.toUpperCase()}${street.slice(1)} · Before your action`}</span>{viewerId && <DecisionSituation state={context} viewerId={viewerId} bindings={table.bindings} earlierActions={earlierActions} seatCount={table.view.configuration.seatCount} />}</div> : !liveOn && <div className="decision-context"><span>Reference appears after you act</span></div>}
     {viewerId && selected && <EarlierActions actions={earlierActions} viewerId={viewerId} bindings={table.bindings} />}
@@ -87,10 +87,10 @@ export function AnalysisPanel({ table, analysis, summary, sessionSummary, comman
     <div className="analysis-meta"><span>Reference: <strong>{strategyName(reference)}</strong></span><span>Amounts in chips</span></div>
     <section id="analysis-settings" popover="auto" role="dialog" className="analysis-settings" aria-describedby="analysis-settings-scope" onToggle={event => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button')?.focus(); }} aria-labelledby="analysis-settings-title"><div className="analysis-settings-heading"><div><h3 id="analysis-settings-title">Trainer Configuration</h3><p id="analysis-settings-scope" className="muted">Applies at every table, in review and in every summary.</p></div><button className="icon-button" aria-label="Close analysis settings" popoverTarget="analysis-settings" popoverTargetAction="hide"><Icon name="close" size={18} /></button></div><label>Reference Strategy<StrategySelect value={configuration.referenceStrategy} disabled={command.busy} onChange={strategy => configure(strategy, configuration.liveAnalysis)} /></label><p className="muted">Changing it recalculates your scores here and at your other tables. Bot strategies stay the same.</p><label className="live-toggle"><span><strong>Live Analysis</strong><small>Show the reference before you act</small></span><input type="checkbox" role="switch" disabled={command.busy || !allowed} checked={liveOn} onChange={e => configure(configuration.referenceStrategy, e.target.checked)} /></label>{tableNote && <p className="muted">{tableNote}</p>}</section>
     <div ref={viewTabs} className="analysis-view-tabs" role="tablist" aria-label="Analysis view" onKeyDown={event => {
-      const order = ['live', 'hand', 'session'] as const, index = order.indexOf(tab);
-      const next = event.key === 'Home' ? 'live' : event.key === 'End' ? 'session' : event.key === 'ArrowRight' ? order[(index + 1) % order.length] : event.key === 'ArrowLeft' ? order[(index + order.length - 1) % order.length] : undefined;
+      const order = ['live', 'hand', 'table'] as const, index = order.indexOf(tab);
+      const next = event.key === 'Home' ? 'live' : event.key === 'End' ? 'table' : event.key === 'ArrowRight' ? order[(index + 1) % order.length] : event.key === 'ArrowLeft' ? order[(index + order.length - 1) % order.length] : undefined;
       if (next) { event.preventDefault(); selectTab(next); event.currentTarget.querySelector<HTMLButtonElement>(`#analysis-${next}-tab`)?.focus(); }
-    }}><button id="analysis-live-tab" role="tab" aria-selected={tab === 'live'} aria-controls="analysis-live-panel" tabIndex={tab === 'live' ? 0 : -1} onClick={() => selectTab('live')}>Live</button><button id="analysis-hand-tab" role="tab" aria-selected={tab === 'hand'} aria-controls="analysis-hand-panel" tabIndex={tab === 'hand' ? 0 : -1} onClick={() => selectTab('hand')}>This hand <span>{handDecisions.length}</span></button><button id="analysis-session-tab" role="tab" aria-selected={tab === 'session'} aria-controls="analysis-session-panel" tabIndex={tab === 'session' ? 0 : -1} onClick={() => selectTab('session')}>Session summary</button></div>
+    }}><button id="analysis-live-tab" role="tab" aria-selected={tab === 'live'} aria-controls="analysis-live-panel" tabIndex={tab === 'live' ? 0 : -1} onClick={() => selectTab('live')}>Live</button><button id="analysis-hand-tab" role="tab" aria-selected={tab === 'hand'} aria-controls="analysis-hand-panel" tabIndex={tab === 'hand' ? 0 : -1} onClick={() => selectTab('hand')}>This hand <span>{handDecisions.length}</span></button><button id="analysis-table-tab" role="tab" aria-selected={tab === 'table'} aria-controls="analysis-table-panel" tabIndex={tab === 'table' ? 0 : -1} onClick={() => selectTab('table')}>Table summary</button></div>
     {tab === 'live' && <div className="analysis-mode-line">{!allowed ? 'Live Analysis isn’t allowed at this table' : !configuration.liveAnalysis ? 'Live Analysis is off' : liveDecision ? `Live · ${street[0]!.toUpperCase()}${street.slice(1)} · Your turn` : table.view.state.status === 'completed-hand' ? 'Hand complete' : 'Waiting for your turn'}</div>}
     <section id="analysis-live-panel" role="tabpanel" aria-labelledby="analysis-live-tab" tabIndex={0} hidden={tab !== 'live'}>{tab === 'live' && (!allowed ? <div className="analysis-empty"><strong>Live Analysis isn’t allowed at this table.</strong><p>{tableNote ?? 'Your decisions are still analyzed and scored after you act.'}</p></div> : configuration.liveAnalysis ? <div className="decision-section">{content}</div> : <div className="analysis-empty"><strong>Live Analysis is off.</strong><p>Enable it to see reference probabilities before you act.</p><button disabled={command.busy} onClick={() => configure(configuration.referenceStrategy, true)}>Enable Live Analysis</button></div>)}</section>
     <section id="analysis-hand-panel" role="tabpanel" aria-labelledby="analysis-hand-tab" tabIndex={0} hidden={tab !== 'hand'}>{tab === 'hand' && <>
@@ -112,8 +112,8 @@ export function AnalysisPanel({ table, analysis, summary, sessionSummary, comman
       })}</ol>}
     </section>}
     </>}</section>
-    <section id="analysis-session-panel" role="tabpanel" aria-labelledby="analysis-session-tab" tabIndex={0} hidden={tab !== 'session'}>{tab === 'session' && <div className="decision-section session-summary"><p className="summary-intro">Your accepted decisions in completed Hands, scored against your current Reference Strategy. The Hand in progress is not included.</p><SummaryResult summary={sessionSummary} currentReference={table.trainerConfiguration.referenceStrategy} /></div>}</section>
-    <details className="analysis-explainer"><summary><Icon name="info" size={16} />About these scores</summary><div className="details-content"><p>Scores compare your play with the Reference Strategy. They do not measure poker skill, EV or profit.</p><p>Decision Score measures alignment with the reference Policy, including bet sizing. Action Rank Score measures the rank of your action type’s probability.</p><p>Probabilities run from 0.00 to 1.00. Bet and raise sizes show their original probabilities. Simple Heuristic uses basic rules; Uniform Choice is a testing baseline.</p></div></details>
+    <section id="analysis-table-panel" role="tabpanel" aria-labelledby="analysis-table-tab" tabIndex={0} hidden={tab !== 'table'}>{tab === 'table' && <div className="decision-section table-summary"><p className="summary-intro">Your decisions in completed hands, scored against your current Reference Strategy. The hand in progress is not included.</p><SummaryResult summary={tableSummary} currentReference={table.trainerConfiguration.referenceStrategy} /></div>}</section>
+    <details className="analysis-explainer"><summary><Icon name="info" size={16} />About these scores</summary><div className="details-content"><p>Scores compare your play with the Reference Strategy. They do not measure poker skill, EV or profit.</p><p>Decision Score: how closely your action and bet size match the Reference Strategy. Action Rank Score: how your action type (fold, check, call, bet or raise) ranks by its probability in the Reference Strategy.</p><p>Probabilities run from 0.00 to 1.00. Bet and raise sizes show their original probabilities. Simple Heuristic uses basic rules; Uniform Choice is a testing baseline.</p></div></details>
   </aside>;
 }
 
@@ -154,20 +154,20 @@ function HandMeans({ summary, currentReference }: { summary: HandSummary; curren
   return <>
     <div className="summary-averages" aria-live="polite" aria-atomic="true"><div><span>Mean Decision Score</span><strong>{data ? (data.averages.decisionScore * 100).toFixed(1) : pending ? <ScoreSkeleton /> : '—'}<small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong>{data ? (data.averages.actionRankScore * 100).toFixed(1) : pending ? <ScoreSkeleton /> : '—'}<small>/100</small></strong></div></div>
     {summary.display?.error && <div className="notice-error" role="alert"><p>{summary.display.error}{retainedCount}</p><button onClick={summary.request}>Request summary again</button></div>}
-    {candidate?.status === 'error' && <div className="notice-error" role="alert"><p>{candidate.error.message}{retainedCount}</p><button disabled={summary.display?.retrying} onClick={() => void summary.retry()}>{summary.display?.retrying ? 'Retrying…' : 'Retry summary'}</button></div>}
+    {candidate?.status === 'error' && <div className="notice-error" role="alert"><p>{candidate.error.message}{retainedCount}</p><button disabled={summary.display?.retrying} onClick={() => void summary.retry()}>{summary.display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {candidate?.status === 'empty' && <p className="muted">No accepted decisions in this summary.</p>}
     {differentReference && <p className="analysis-provenance">Reference Strategy: <strong>{strategyName(data.referenceStrategy)}</strong></p>}
   </>;
 }
 
-export function SummaryResult({ summary, currentReference }: { summary: HandSummary | SessionSummary; currentReference?: StrategyDescriptor }) {
+export function SummaryResult({ summary, currentReference }: { summary: HandSummary | TableSummary; currentReference?: StrategyDescriptor }) {
   const display = summary.display, data: ScoreSummary | undefined = display?.data;
   const differentReference = data && currentReference && hashKey([data.referenceStrategy]) !== hashKey([currentReference]);
   return <>
     {!display?.error && (!data || data.status === 'pending') && (display?.loading || data?.status === 'pending' || !display && summary.canRequest) && <div className="summary-averages" role="status" aria-label="Loading complete summary"><div><span>Mean Decision Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong><ScoreSkeleton /><small>/100</small></strong></div></div>}
     {!display?.error && data?.status === 'pending' && <Progress summary={data} />}
     {display?.error && <div className="notice-error" role="alert"><p>{display.error}</p><button onClick={summary.request}>Request summary again</button></div>}
-    {data?.status === 'error' && <div className="notice-error" role="alert"><p>{data.error.message}</p><button disabled={display?.retrying} onClick={() => void summary.retry()}>{display?.retrying ? 'Retrying…' : 'Retry summary'}</button></div>}
+    {data?.status === 'error' && <div className="notice-error" role="alert"><p>{data.error.message}</p><button disabled={display?.retrying} onClick={() => void summary.retry()}>{display?.retrying ? 'Trying again…' : 'Try again'}</button></div>}
     {data?.status === 'empty' && <p className="muted">No accepted decisions in this summary.</p>}
     {data?.status === 'complete' && <div className="summary-averages"><div><span>Mean Decision Score</span><strong>{(data.averages.decisionScore * 100).toFixed(1)}<small>/100</small></strong></div><div><span>Mean Action Rank Score</span><strong>{(data.averages.actionRankScore * 100).toFixed(1)}<small>/100</small></strong></div></div>}
     {data && (currentReference ? differentReference && <p className="analysis-provenance">Reference Strategy: <strong>{strategyName(data.referenceStrategy)}</strong></p> : <p className="analysis-provenance">{data.decisionCount} {data.decisionCount === 1 ? 'decision' : 'decisions'} · Fixed reference: {policyName(data.referenceStrategy)} + {data.referenceStrategy.selector.id}<br />This summary retains its original decision set and reference.</p>)}

@@ -3,7 +3,7 @@ import { nameGuest } from './fixtures/guest.js';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, highestProbabilityPlayingStrategy, type HandScoreSummary, type ObservableGameView, type ObservableTableSession, type StrategyDescriptor, type ServerLiveMessage } from '@poker/contracts';
+import { baselinePlayingStrategy, highestProbabilityPlayingStrategy, type HandScoreSummary, type ObservableGameView, type ObservableTable, type StrategyDescriptor, type ServerLiveMessage } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer, type ServerOptions } from '../src/server.js';
 import { InstantClock } from './fixtures/clock.js';
@@ -32,21 +32,21 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   await start();
   async function table() {
     const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-    const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), configuration: { maximumBuyIn: 2000 }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
+    const response = await fetch(base + '/api/tables', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), configuration: { maximumBuyIn: 2000 }, bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] }) });
     expect(response.status).toBe(201); const created = await response.json();
-    return { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    return { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
   }
   type Table = Awaited<ReturnType<typeof table>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json();
-  const post = (t: Table, path: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/' + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const read = async (t: Table): Promise<ObservableTable> => (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json();
+  const post = (t: Table, path: string, body: unknown, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/' + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   async function command(t: Table, kind: string, body: object = {}) { const before = await read(t); const response = await post(t, kind, { requestId: randomUUID(), expectedPokerRevision: before.pokerRevision, ...body }); expect(response.status).toBe(200); }
   async function decision() { const t = await table(); await command(t, 'seat-participant', { participantId: t.player, seat: 1 }); await command(t, 'seat-participant', { participantId: t.bot, seat: 2 }); await command(t, 'start-hand'); return t; }
   async function configure(t: Table, referenceStrategy: StrategyDescriptor) { expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie: t.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { referenceStrategy, liveAnalysis: false } }) })).status).toBe(200); }
   const request = (t: Table, decisionId = 'hand-1/decision-1') => post(t, 'analysis', { decisionId });
-  const result = async (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/analysis/' + requestId, { headers: { cookie } });
+  const result = async (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/analysis/' + requestId, { headers: { cookie } });
   function connect(t: Table) { const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/live', { headers: { cookie: t.cookie } }); sockets.push(socket); const messages: ServerLiveMessage[] = []; socket.on('error', () => {}); socket.on('message', data => messages.push(JSON.parse(data.toString()))); return { socket, messages }; }
   async function stop() { for (const socket of sockets) socket.terminate(); const closing = server.close(); await expect.poll(() => [...held].every(evaluation => evaluation.signal?.aborted)).toBe(true); for (const evaluation of held) evaluation.result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await closing; }
-  return { table, decision, read, post, command, configure, request, result, summary: (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/table-sessions/' + t.id + '/summaries/' + requestId, { headers: { cookie } }), connect, evaluations, schema, async restart() { await stop(); evaluations.length = 0; await start(); }, async close() { await stop(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); } };
+  return { table, decision, read, post, command, configure, request, result, summary: (t: Table, requestId: string, cookie = t.cookie) => fetch(base + '/api/tables/' + t.id + '/summaries/' + requestId, { headers: { cookie } }), connect, evaluations, schema, async restart() { await stop(); evaluations.length = 0; await start(); }, async close() { await stop(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); } };
 }
 
 const reference: StrategyDescriptor = { policy: { id: 'fixture', version: 'v1', configuration: {} }, selector: highestProbabilityPlayingStrategy.selector };
@@ -59,7 +59,7 @@ test('an empty Hand summary freezes committed metadata and schedules no analysis
     const response = await f.post(t, 'hand-summaries', { handId: 'hand-1' });
     expect(response.status).toBe(200);
     const summary = await response.json();
-    expect(summary).toMatchObject({ ok: true, tableSessionId: t.id, handId: 'hand-1', status: 'empty', capturedPokerRevision: before.pokerRevision, decisionCount: 0, decisionIds: [], referenceStrategy: before.trainerConfiguration.referenceStrategy, requestId: expect.any(String), attemptId: expect.any(String) });
+    expect(summary).toMatchObject({ ok: true, tableId: t.id, handId: 'hand-1', status: 'empty', capturedPokerRevision: before.pokerRevision, decisionCount: 0, decisionIds: [], referenceStrategy: before.trainerConfiguration.referenceStrategy, requestId: expect.any(String), attemptId: expect.any(String) });
     expect(summary).not.toHaveProperty('averages');
     expect(f.evaluations).toHaveLength(0);
     expect(await f.read(t)).toEqual(before);

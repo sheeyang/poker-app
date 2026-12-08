@@ -1,34 +1,34 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { baselinePlayingStrategy, type HistoryScoreSummary, type ProgressUpdate, type SittingsScoreAnalysis, type SittingsSummary } from '@poker/contracts';
+import { baselinePlayingStrategy, type HistoryScoreSummary, type ProgressUpdate, type SessionsScoreAnalysis, type SessionsSummary } from '@poker/contracts';
 import { followedScoreAnalysis } from '../src/score-analysis.js';
-import { followedSittingsSummary } from '../src/sitting-summaries.js';
+import { followedSessionsSummary } from '../src/session-summaries.js';
 import { afterProgress, afterResponse, createRequestFollower } from '../src/request-progress.js';
 
 afterEach(() => { vi.useRealTimers(); });
 
 const identity = { requestId: 'request-1', attemptId: 'attempt-1', referenceStrategy: baselinePlayingStrategy };
-const pending = (succeeded: number, attemptId = 'attempt-1'): SittingsScoreAnalysis => ({ ...identity, attemptId, status: 'pending', progress: { succeeded, total: 5 } });
-const failed = (succeeded: number): SittingsScoreAnalysis => ({ ...identity, status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
-const listed: SittingsScoreAnalysis = { ...identity, status: 'complete', progress: { succeeded: 5, total: 5 } };
-const progress = (succeeded: number, requestId = 'request-1', resource: 'sittings-scored' | 'sittings-summary' = 'sittings-scored'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
-const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'history-analysis-update' as const, resource: 'sittings-scored' as const, requestId, attemptId: 'attempt-1', status });
+const pending = (succeeded: number, attemptId = 'attempt-1'): SessionsScoreAnalysis => ({ ...identity, attemptId, status: 'pending', progress: { succeeded, total: 5 } });
+const failed = (succeeded: number): SessionsScoreAnalysis => ({ ...identity, status: 'error', progress: { succeeded, total: 5 }, error: { code: 'failed', message: 'An analysis failed.' } });
+const listed: SessionsScoreAnalysis = { ...identity, status: 'complete', progress: { succeeded: 5, total: 5 } };
+const progress = (succeeded: number, requestId = 'request-1', resource: 'sessions-scored' | 'sessions-summary' = 'sessions-scored'): ProgressUpdate => ({ type: 'progress', progress: [{ resource, requestId, succeeded, total: 5 }] });
+const notice = (status: 'complete' | 'error', requestId = 'request-1') => ({ type: 'history-analysis-update' as const, resource: 'sessions-scored' as const, requestId, attemptId: 'attempt-1', status });
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /**
  * A follower over a fake server: `server` is what the next answer says, and every request it is asked is counted. A
  * request may be held (`hold`), so it answers only when released, as a slow response would.
  */
-function follow(first: SittingsScoreAnalysis) {
+function follow(first: SessionsScoreAnalysis) {
   let server = first;
   const asked: string[] = [];
   const held: { kind: string; release: () => void }[] = [];
   let holding: string | undefined;
-  const answer = (kind: string, value: () => SittingsScoreAnalysis) => {
+  const answer = (kind: string, value: () => SessionsScoreAnalysis) => {
     asked.push(kind);
     if (holding !== kind) return Promise.resolve(value());
     holding = undefined;
     const answered = value();
-    return new Promise<SittingsScoreAnalysis>(resolve => held.push({ kind, release: () => resolve(answered) }));
+    return new Promise<SessionsScoreAnalysis>(resolve => held.push({ kind, release: () => resolve(answered) }));
   };
   const follower = createRequestFollower({
     model: followedScoreAnalysis,
@@ -39,7 +39,7 @@ function follow(first: SittingsScoreAnalysis) {
   follower.start();
   return {
     follower, asked,
-    set(next: SittingsScoreAnalysis) { server = next; },
+    set(next: SessionsScoreAnalysis) { server = next; },
     /** The next request of this kind answers with what the server says now, but only once released. */
     hold(kind: string) { holding = kind; },
     release(kind: string) { const index = held.findIndex(each => each.kind === kind); held.splice(index, 1)[0]!.release(); },
@@ -69,7 +69,7 @@ test('a late progress message after completion or failure is ignored', async () 
   const h = follow(pending(1));
   await settle();
   h.follower.progress(progress(4, 'request-2'));
-  h.follower.progress(progress(4, 'request-1', 'sittings-summary'));
+  h.follower.progress(progress(4, 'request-1', 'sessions-summary'));
   expect(h.shown()).toEqual(pending(1));
 });
 
@@ -194,15 +194,15 @@ test('a notice, or readiness, that arrives while the request is still being aske
 
 test('a summary request is followed by its whole set: its count, and every bucket still Analyzing for a reconnect', () => {
   const summary = (status: 'pending' | 'complete', succeeded: number): HistoryScoreSummary => status === 'pending' ? { status, decisionCount: 5, progress: { succeeded, total: 5 } } : { status, decisionCount: 5, progress: { succeeded, total: 5 }, averages: { decisionScore: 1, actionRankScore: 1 } };
-  const request = (whole: HistoryScoreSummary, bucket: HistoryScoreSummary): SittingsSummary => ({ ok: true, requestId: 'request-1', attemptId: 'attempt-1', filter: {}, mode: 'practice', breakdown: 'street', referenceStrategy: baselinePlayingStrategy, summary: whole, buckets: [{ value: 'flop', summary: bucket }] });
+  const request = (whole: HistoryScoreSummary, bucket: HistoryScoreSummary): SessionsSummary => ({ ok: true, requestId: 'request-1', attemptId: 'attempt-1', filter: {}, mode: 'practice', breakdown: 'street', referenceStrategy: baselinePlayingStrategy, summary: whole, buckets: [{ value: 'flop', summary: bucket }] });
   const running = request(summary('pending', 2), summary('pending', 0));
-  expect(afterProgress(followedSittingsSummary, running, progress(3, 'request-1', 'sittings-summary'))?.summary.progress).toEqual({ succeeded: 3, total: 5 });
+  expect(afterProgress(followedSessionsSummary, running, progress(3, 'request-1', 'sessions-summary'))?.summary.progress).toEqual({ succeeded: 3, total: 5 });
   // The count is the whole set's: a bucket's own stands as read.
-  expect(afterProgress(followedSittingsSummary, running, progress(3, 'request-1', 'sittings-summary'))?.buckets).toEqual(running.buckets);
+  expect(afterProgress(followedSessionsSummary, running, progress(3, 'request-1', 'sessions-summary'))?.buckets).toEqual(running.buckets);
   // The whole set complete with a bucket still Analyzing: no count follows, but there is still something to read.
   const wholeDone = request(summary('complete', 5), summary('pending', 1));
-  expect(followedSittingsSummary.pending(wholeDone)).toBe(false);
-  expect(followedSittingsSummary.settled(wholeDone)).toBe(false);
-  expect(afterProgress(followedSittingsSummary, wholeDone, progress(4, 'request-1', 'sittings-summary'))).toBe(wholeDone);
-  expect(followedSittingsSummary.settled(request(summary('complete', 5), summary('complete', 1)))).toBe(true);
+  expect(followedSessionsSummary.pending(wholeDone)).toBe(false);
+  expect(followedSessionsSummary.settled(wholeDone)).toBe(false);
+  expect(afterProgress(followedSessionsSummary, wholeDone, progress(4, 'request-1', 'sessions-summary'))).toBe(wholeDone);
+  expect(followedSessionsSummary.settled(request(summary('complete', 5), summary('complete', 1)))).toBe(true);
 });

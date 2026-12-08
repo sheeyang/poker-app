@@ -1,31 +1,44 @@
-import type { Card, ObservableTableSession, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome } from '@poker/contracts';
+import type { Card, ObservableTable, ScoreSummary, TableHistory, TableHistoryHand, TableHistoryOutcome, TableHistorySession } from '@poker/contracts';
 import { actionWindowOpen, deadlineCountdown } from './presentation.js';
 import { chips } from './table-model.js';
 import { tablePath } from './table-address.js';
+import { bigBlindsLabel, clockTime, playedLabel, resultLabel as netLabel, type PlayedLabel } from './sessions-ledger.js';
 import type { Followed } from './request-progress.js';
 
-/** One completed Hand as the Table History list shows it. Pure: the server alone decides what each viewer may see. */
+/**
+ * One completed Hand as a line of Table History's list, which tells what happened at the table: its number, time and the
+ * viewer's Position; their cards beside the board; who won; and their own result.
+ * The viewer's decisions are not listed here: reviewing them is a Session's (its sheet and Find hands). Pure: the server
+ * alone decides what each viewer may see.
+ */
 export interface HandRow {
   readonly key: string;
-  readonly handNumber: number;
-  /** "Hand 37": the table-wide number, the same for every viewer. */
+  readonly handId: string;
+  /** "Hand 12": the table-wide number. */
   readonly label: string;
-  /** When it completed. */
-  readonly completed: string;
-  /** Everyone dealt in, the viewer as "You"; cards only where the viewer may see them, and none while the Hand is concealed. */
-  readonly participants: readonly { readonly participantId: string; readonly name: string; readonly cards: readonly Card[] | undefined }[];
+  /** When it completed, "19:07". */
+  readonly time: string;
+  /** The viewer's Position; absent in a Watched Hand. */
+  readonly position?: string;
+  /** The viewer's own hole cards; absent in a Watched Hand. */
+  readonly holeCards?: readonly Card[];
+  /** The final board, the Hand on the table's too. */
+  readonly board: readonly Card[];
+  /** The net result in big blinds at the table's big blind, signed and styled alike up or down; absent in a Watched Hand. */
+  readonly result?: string;
+  readonly handNumber: number;
+  readonly completedAt: number;
+  /** The viewer was dealt in; otherwise it is a Watched Hand. */
+  readonly dealtIn: boolean;
+  /** The viewer's Session the Hand belongs to; absent in a Watched Hand. */
+  readonly session?: number;
   /**
-   * The Hand is being replayed and has not reached its result step: its row then gives only its number, completion time and
-   * who was dealt in, so the list never shows what the replay has not yet reached (Story 21). Its `board`, `result` and
-   * `ending` are absent.
+   * The Hand is on the table and its replay has not reached the result step: the list then holds back who won and the
+   * viewer's result (Story 21), but not the board, which every Hand shows.
    */
   readonly concealed: boolean;
-  readonly board: readonly Card[] | undefined;
-  /** "You won 70 · Rex won 70". */
-  readonly result: string | undefined;
-  readonly ending: 'Showdown' | 'No showdown' | undefined;
-  /** The viewer was dealt in, so made decisions in this Hand. */
-  readonly dealtIn: boolean;
+  /** Each winner, the viewer as "You", with their share of the payouts in big blinds: "Rex won 7.5 BB". Empty while concealed. */
+  readonly winners: readonly string[];
 }
 
 /** "Nov 22, 2:05 PM" in the viewer's zone (or `zone`). */
@@ -41,24 +54,101 @@ export function resultLabel(payouts: TableHistoryOutcome['payouts'], nameOf: (pa
 }
 
 /**
- * The Hands of a Table History as list rows, newest first. `concealed` names the Hand being replayed whose result step has
- * not been reached: its row shows only its number, completion time and who was dealt in, with no cards, board or result.
- * Every other row is unchanged.
+ * The Hands of a Table History as the list's rows, newest first, amounts in big blinds at `bigBlind`. `concealed` names the
+ * Hand on the table whose replay has not reached its result step: its row has no winners or result. Every other row is
+ * unchanged.
  */
-export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId: string, concealed?: string): HandRow[] {
+export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId: string, bigBlind: number, concealed?: string): HandRow[] {
   return [...hands].sort((a, b) => b.handNumber - a.handNumber).map(hand => {
-    const name = (participantId: string, fallback = '') => participantId === viewerParticipantId ? 'You' : hand.dealtIn.find(dealt => dealt.participantId === participantId)?.name ?? fallback;
+    const name = (participantId: string) => participantId === viewerParticipantId ? 'You' : hand.dealtIn.find(dealt => dealt.participantId === participantId)?.name ?? '';
     const hidden = hand.handId === concealed;
+    const won = new Map<string, number>();
+    for (const payout of hand.payouts) won.set(payout.participantId, (won.get(payout.participantId) ?? 0) + payout.amount);
+    const holeCards = hand.dealtIn.find(dealt => dealt.participantId === viewerParticipantId)?.holeCards;
     return {
-      key: hand.handId, handNumber: hand.handNumber, label: `Hand ${hand.handNumber}`, completed: completedLabel(hand.completedAt),
-      participants: hand.dealtIn.map(dealt => ({ participantId: dealt.participantId, name: name(dealt.participantId, dealt.name), cards: hidden ? undefined : dealt.holeCards })),
-      concealed: hidden,
-      board: hidden ? undefined : hand.board,
-      result: hidden ? undefined : resultLabel(hand.payouts, name),
-      ending: hidden ? undefined : hand.showdown ? 'Showdown' : 'No showdown',
-      dealtIn: hand.viewerDealtIn,
+      key: hand.handId, handId: hand.handId, handNumber: hand.handNumber, label: `Hand ${hand.handNumber}`, completedAt: hand.completedAt, time: clockTime(new Date(hand.completedAt)),
+      dealtIn: hand.viewerDealtIn, board: hand.board, concealed: hidden,
+      ...(hand.position ? { position: hand.position } : {}), ...(holeCards ? { holeCards } : {}), ...(hand.session ? { session: hand.session } : {}),
+      winners: hidden ? [] : [...won].map(([participantId, amount]) => `${name(participantId)} won ${bigBlindsLabel(amount, bigBlind)}`),
+      ...(hidden || hand.viewerNet === undefined ? {} : { result: netLabel(hand.viewerNet, bigBlind) }),
     };
   });
+}
+
+/** Which Hands the ledger lists: every one, or only those the viewer was dealt into. */
+export type HandScope = 'all' | 'dealt-in';
+
+/**
+ * The Hand on the table: `opened`, the one the address names; otherwise the newest Hand `scope` lists. `resting` is the one
+ * the table already showed for an address naming none: it stays while listed, so a Hand completing at the live table never
+ * takes the felt from the one being looked at.
+ */
+export function handOnTable(hands: readonly TableHistoryHand[], scope: HandScope, opened: string | undefined, resting: string | undefined): string | undefined {
+  if (opened) return opened;
+  const listed = hands.filter(hand => scope === 'all' || hand.viewerDealtIn);
+  if (listed.some(hand => hand.handId === resting)) return resting;
+  return listed.reduce<TableHistoryHand | undefined>((newest, hand) => newest && newest.handNumber > hand.handNumber ? newest : hand, undefined)?.handId;
+}
+
+/**
+ * The rows the ledger lists under `scope`. The Hand open in the replay always stays, so choosing "My hands" never closes a
+ * Watched Hand.
+ */
+export function scopedRows(rows: readonly HandRow[], scope: HandScope, open: string | undefined): readonly HandRow[] {
+  return scope === 'all' ? rows : rows.filter(row => row.dealtIn || row.key === open);
+}
+
+/**
+ * A run of the ledger's Hands under one divider. A Session's group holds every Hand completed within its span, Watched
+ * Hands included, though its count and result are the Session's own (`TableHistorySession`), as the Sessions ledger
+ * counts them. A Watched group holds a run of Watched Hands outside every Session, counted as listed.
+ */
+export type HistoryGroup =
+  | { readonly kind: 'session'; readonly key: string; readonly number: number; readonly played: PlayedLabel; readonly hands: string; readonly result: string; readonly rows: readonly HandRow[] }
+  | { readonly kind: 'watched'; readonly key: string; readonly played: PlayedLabel; readonly hands: string; readonly rows: readonly HandRow[] };
+
+const handCount = (count: number) => `${chips(count)} ${count === 1 ? 'hand' : 'hands'}`;
+/**
+ * The ledger's rows (newest first) under their dividers: each run of consecutive rows that belong together. A Hand of the
+ * viewer's belongs to its Session; a Watched Hand to the Session whose span it completed within, and otherwise to a Watched
+ * group with the Watched Hands around it. The days and times are by the browser's clock, as of `now`.
+ */
+export function historyGroups(rows: readonly HandRow[], sessions: readonly TableHistorySession[], bigBlind: number, now: number): HistoryGroup[] {
+  const groups: { readonly session: TableHistorySession | undefined; readonly rows: HandRow[] }[] = [];
+  for (const row of rows) {
+    const session = row.session !== undefined ? sessions.find(each => each.number === row.session)
+      : sessions.find(each => each.startedAt <= row.completedAt && row.completedAt <= each.endedAt);
+    const last = groups.at(-1);
+    if (last && last.session === session) last.rows.push(row);
+    else groups.push({ session, rows: [row] });
+  }
+  return groups.map(({ session, rows: grouped }): HistoryGroup => session
+    ? { kind: 'session', key: `session-${session.number}`, number: session.number, played: playedLabel(session.startedAt, session.endedAt, now), hands: handCount(session.handCount), result: netLabel(session.net, bigBlind), rows: grouped }
+    : { kind: 'watched', key: `watched-${grouped[0]!.key}`, played: playedLabel(grouped.at(-1)!.completedAt, grouped[0]!.completedAt, now), hands: handCount(grouped.length), rows: grouped });
+}
+
+/** How many Hands the ledger draws at a time. */
+export const historyPageSize = 50;
+
+/**
+ * The rows the ledger draws: the newest `shown` of `rows`, and always as far back as the open Hand, so a Hand opened from
+ * an address or by previous and next Hand is never off the page. `earlier` says how many more "Show earlier hands" draws
+ * next, none once every row is drawn.
+ */
+export function pagedRows(rows: readonly HandRow[], shown: number, open: string | undefined): { readonly rows: readonly HandRow[]; readonly earlier: number } {
+  const count = Math.max(shown, rows.findIndex(row => row.key === open) + 1);
+  return { rows: rows.slice(0, count), earlier: Math.min(historyPageSize, Math.max(0, rows.length - count)) };
+}
+
+/**
+ * The Hands before and after the open one, in the order they were played, among the rows the ledger lists: where previous
+ * and next Hand go. None past either end, and none when no Hand is open or the ledger does not list it.
+ */
+export function neighbourHands(rows: readonly HandRow[], open: string | undefined): { readonly previous?: HandRow; readonly next?: HandRow } {
+  const at = rows.findIndex(row => row.key === open);
+  if (at < 0) return {};
+  // The ledger lists the newest first: the previous Hand is the row below, the next the row above.
+  return { ...(rows[at + 1] ? { previous: rows[at + 1] } : {}), ...(at > 0 ? { next: rows[at - 1] } : {}) };
 }
 
 /**
@@ -67,7 +157,7 @@ export function handRows(hands: readonly TableHistoryHand[], viewerParticipantId
  */
 export function historyStanding(history: TableHistory): { readonly kind: 'left' | 'closed'; readonly title: string; readonly detail: string } | undefined {
   if (history.closed) return { kind: 'closed', title: 'This table is closed.', detail: 'Nobody can join or play here again. Its hands stay here for everyone who played.' };
-  if (history.left) return { kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its Join Link returns you to play.' };
+  if (history.left) return { kind: 'left', title: 'You’re no longer at this table.', detail: 'Every hand stays here for you, including hands played after you left. Its join link returns you to play.' };
   return undefined;
 }
 
@@ -76,15 +166,15 @@ export function historyStanding(history: TableHistory): { readonly kind: 'left' 
  * opens, names the way back to the table, and carries the seconds left to their Action Deadline, which never pauses.
  * Undefined while it is not their turn.
  */
-export function returnBar(table: ObservableTableSession, serverNow: number): { readonly href: string; readonly countdown?: number } | undefined {
+export function returnBar(table: ObservableTable, serverNow: number): { readonly href: string; readonly countdown?: number } | undefined {
   const seated = table.view.state.participants.some(participant => participant.participantId === table.viewerParticipantId && participant.seat !== null);
   if (!seated || !actionWindowOpen(table, table.viewerParticipantId, serverNow)) return undefined;
   const countdown = deadlineCountdown(table, serverNow);
-  return { href: tablePath(table.mode, table.tableSessionId), ...(countdown !== undefined ? { countdown } : {}) };
+  return { href: tablePath(table.mode, table.tableId), ...(countdown !== undefined ? { countdown } : {}) };
 }
 
 /**
- * A table's Score Summary (a Hand's, the Session's, or Table History's) as the Trainer follows it on the user channel:
+ * A table's Score Summary (a Hand's, the table's, or Table History's) as the Trainer follows it on the user channel:
  * Analyzing with its count until it is complete, empty or in Error, which only a Retry moves on from.
  */
 export const followedTableSummary: Followed<ScoreSummary> = {

@@ -9,7 +9,7 @@ export type RateLimits = Readonly<Record<RateLimitKind, RateLimit>>;
 const tenMinutes = 10 * 60_000;
 /**
  * The limits of the hosted product. Several people may share one address (a home, a school), so they are
- * roomy for a group of friends and still bound what any one address can create: a Table Session is a stored
+ * roomy for a group of friends and still bound what any one address can create: a table is a stored
  * aggregate, and a join is a commit to a table. Table Password attempts are tighter, so that a password cannot simply
  * be guessed.
  */

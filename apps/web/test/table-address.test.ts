@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, highestProbabilityPlayingStrategy, supportedStrategies, type JoinLinkPreview, type SavedTable, type StrategyDescriptor } from '@poker/contracts';
 import { RequestFailure } from '@poker/client';
-import { analysisTabParam, comparedStrategies, currentTableRefusal, historyPath, historySearch, joinLink, joinPreviewWanted, listPath, pageTitle, parseAddress, tableAddress, tablePath, tableSearch } from '../src/table-address.js';
+import { analysisTabParam, comparedStrategies, currentTableRefusal, historyPath, historySearch, joinLink, returnLabel, returnPath, joinPreviewWanted, listPath, pageTitle, parseAddress, tableAddress, tablePath, tableSearch } from '../src/table-address.js';
 
 describe('the analysis tab kept in a table address', () => {
-  it('accepts live, hand and session, and ignores anything else', () => {
+  it('accepts live, hand and table, and ignores anything else', () => {
     expect(analysisTabParam('live')).toBe('live');
     expect(analysisTabParam('hand')).toBe('hand');
-    expect(analysisTabParam('session')).toBe('session');
+    expect(analysisTabParam('table')).toBe('table');
     for (const bad of ['', 'Live', 'summary', 1, undefined, null, ['live']]) expect(analysisTabParam(bad)).toBeUndefined();
   });
   it('drops an invalid parameter from the route search', () => {
-    expect(tableSearch({ analysis: 'session', other: 1 })).toEqual({ analysis: 'session' });
+    expect(tableSearch({ analysis: 'table', other: 1 })).toEqual({ analysis: 'table' });
     expect(tableSearch({ analysis: 'nonsense' })).toEqual({});
     expect(tableSearch({})).toEqual({});
   });
@@ -90,9 +90,9 @@ describe('browser-tab titles', () => {
 describe('the refusal of a User who is already at another Online Table', () => {
   const refusal = new RequestFailure('current-table-elsewhere', 'Leave it first.', true, { currentTableId: id });
   it('links to their Current Table, described from their saved tables when it is listed there', () => {
-    const listed: SavedTable = { tableSessionId: id, mode: 'online', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } };
-    expect(currentTableRefusal(refusal, [listed])).toEqual({ tableSessionId: id, table: '6-max Hold’em · 10 / 20' });
-    expect(currentTableRefusal(refusal, undefined)).toEqual({ tableSessionId: id });
+    const listed: SavedTable = { tableId: id, mode: 'online', seatCount: 6, stakes: { smallBlind: 10, bigBlind: 20, ante: 0 } };
+    expect(currentTableRefusal(refusal, [listed])).toEqual({ tableId: id, table: '6-max Hold’em · 10 / 20' });
+    expect(currentTableRefusal(refusal, undefined)).toEqual({ tableId: id });
   });
   it('is no other failure', () => {
     expect(currentTableRefusal(new RequestFailure('table-full', 'Full.', true), [])).toBeUndefined();
@@ -106,7 +106,7 @@ describe('reading an address', () => {
   const id = '7f3a0000-0000-4000-8000-000000000001';
   it('names the mode of a list, and the mode and table of a table address', () => {
     expect(parseAddress(listPath('practice'))).toEqual({ mode: 'practice' });
-    expect(parseAddress(tablePath('online', id))).toEqual({ mode: 'online', tableSessionId: id });
+    expect(parseAddress(tablePath('online', id))).toEqual({ mode: 'online', tableId: id });
     expect(parseAddress('/online/')).toEqual({ mode: 'online' });
   });
   it('names nothing outside the two modes', () => {
@@ -121,9 +121,9 @@ describe('a table’s Table History address', () => {
     expect(historyPath('online', id, 'hand-37')).toBe(`/online/${id}/history?hand=hand-37`);
   });
   it('is read back as the table’s history section, so the table’s own page is not mistaken for it', () => {
-    expect(parseAddress(`/online/${id}/history`)).toEqual({ mode: 'online', tableSessionId: id, history: true });
-    expect(parseAddress(`/practice/${id}`)).toEqual({ mode: 'practice', tableSessionId: id });
-    expect(parseAddress(`/practice/${id}/elsewhere`)).toEqual({ mode: 'practice', tableSessionId: id });
+    expect(parseAddress(`/online/${id}/history`)).toEqual({ mode: 'online', tableId: id, history: true });
+    expect(parseAddress(`/practice/${id}`)).toEqual({ mode: 'practice', tableId: id });
+    expect(parseAddress(`/practice/${id}/elsewhere`)).toEqual({ mode: 'practice', tableId: id });
   });
   it('keeps a valid Hand in the route search and drops anything else', () => {
     expect(historySearch({ hand: 'hand-12', other: 1 })).toEqual({ hand: 'hand-12' });
@@ -168,5 +168,32 @@ describe('a table’s Table History address', () => {
   });
   it('titles its page by the table’s format and stakes', () => {
     expect(pageTitle({ page: 'history', seatCount: 6, smallBlind: 10, bigBlind: 20 })).toBe('Table History · 6-max Hold’em · 10 / 20 · Poker Trainer');
+  });
+});
+
+describe('what a Table History address keeps as the viewer moves around it', () => {
+  const sheet = `/practice?session=${id}:3&street=flop,turn`;
+  it('keeps "Dealt in" and the page the viewer came from, and reads both back', () => {
+    const address = historyPath('practice', id, 'hand-37', 'flop', [], { hands: 'dealt-in', from: sheet });
+    expect(address).toBe(`/practice/${id}/history?hand=hand-37&step=flop&hands=dealt-in&from=${encodeURIComponent(sheet)}`);
+    expect(historySearch(Object.fromEntries(new URL(address, 'https://trainer.test').searchParams))).toEqual({ hand: 'hand-37', step: 'flop', hands: 'dealt-in', from: sheet });
+    expect(historySearch({ hands: 'dealt-in', from: '/online' })).toEqual({ hands: 'dealt-in', from: '/online' });
+  });
+  it('lists every Hand unless the address says "dealt-in"', () => {
+    for (const other of ['all', 'Dealt-in', 1, undefined]) expect(historySearch({ hands: other })).toEqual({});
+    expect(historyPath('online', id, undefined, undefined, [], { hands: undefined })).toBe(`/online/${id}/history`);
+  });
+  it('leads back only to a Practice or Online page, never anywhere else', () => {
+    for (const page of ['/practice', '/online', sheet, '/online?find=hands&result=won']) expect(returnPath(page)).toBe(page);
+    for (const elsewhere of ['https://evil.test/practice', '//evil.test', '/practice/abc', `/online/${id}/history`, '/settings', 'practice', '/practice#x', '/practices', 7, undefined])
+      expect(returnPath(elsewhere)).toBeUndefined();
+    expect(historyPath('practice', id, undefined, undefined, [], { from: 'https://evil.test' })).toBe(`/practice/${id}/history`);
+  });
+  it('names the way back by what the page had open: the Session, Found hands, or the page itself', () => {
+    expect(returnLabel(sheet)).toBe('Back to Session 3');
+    expect(returnLabel(`/online?find=hands&session=${id}:12`)).toBe('Back to Session 12');
+    expect(returnLabel('/online?find=hands&street=river')).toBe('Back to Found hands');
+    expect(returnLabel('/practice?result=won')).toBe('Back to Practice tables');
+    expect(returnLabel('/online')).toBe('Back to Online tables');
   });
 });

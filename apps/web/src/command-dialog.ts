@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Attempt, Command } from './session.js';
+import type { Attempt, Command } from './trainer-store.js';
 
 /** Close only after this exact request was accepted, including an explicit status check after lost confirmation. */
 export function useCommandDialog(command: Command, close: () => void) {

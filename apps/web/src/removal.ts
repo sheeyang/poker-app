@@ -1,4 +1,4 @@
-import type { ObservableTableSession, ParticipantBinding } from '@poker/contracts';
+import type { ObservableTable, ParticipantBinding } from '@poker/contracts';
 import { afterHandRequestOf } from './self-service.js';
 import { hasDeparted } from './owner-controls.js';
 
@@ -7,7 +7,7 @@ import { hasDeparted } from './owner-controls.js';
  * at the table, and not again once a Removal is pending. The server decides; the Trainer just does not offer
  * what it will refuse.
  */
-export function canRemove(table: ObservableTableSession, binding: ParticipantBinding): boolean {
+export function canRemove(table: ObservableTable, binding: ParticipantBinding): boolean {
   return table.viewerParticipantId === table.ownerParticipantId && binding.controller.kind === 'player'
     && binding.participantId !== table.ownerParticipantId && !hasDeparted(table, binding.participantId) && afterHandRequestOf(table, binding.participantId) !== 'remove';
 }

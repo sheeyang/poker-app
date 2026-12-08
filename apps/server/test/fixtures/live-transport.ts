@@ -19,7 +19,7 @@ const relay = http.createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const control = JSON.parse(Buffer.concat(chunks).toString());
-      const id = control.tableSessionId as string;
+      const id = control.tableId as string;
       if (control.kind === 'hold') holds.add(keyFor(id, control.responseKind));
       if (control.kind === 'release') {
         const key = keyFor(id, control.responseKind);
@@ -32,7 +32,7 @@ const relay = http.createServer(async (request, response) => {
         dropped.set(id, revisions);
       }
       if (control.kind === 'replay') {
-        const frame = frames.get(id)?.find(value => (value as { sessionRevision: number }).sessionRevision === control.revision);
+        const frame = frames.get(id)?.find(value => (value as { tableRevision: number }).tableRevision === control.revision);
         if (!frame) { response.writeHead(404).end('Frame not captured'); return; }
         for (const [socket, tableId] of sockets) if (tableId.tables.has(id) && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
       }
@@ -41,13 +41,13 @@ const relay = http.createServer(async (request, response) => {
         if (!frame) { response.writeHead(404).end('Analysis frame not captured'); return; }
         for (const socket of sockets.keys()) if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...(frame as object), ...(control.attemptId ? { attemptId: control.attemptId } : {}) }));
       }
-      if (control.kind === 'unsubscribe-table') for (const connection of sockets.values()) if (connection.tables.has(id) && connection.upstream?.readyState === WebSocket.OPEN) connection.upstream.send(JSON.stringify({ type: 'unsubscribe-table', tableSessionId: id, requestId: crypto.randomUUID() }));
+      if (control.kind === 'unsubscribe-table') for (const connection of sockets.values()) if (connection.tables.has(id) && connection.upstream?.readyState === WebSocket.OPEN) connection.upstream.send(JSON.stringify({ type: 'unsubscribe-table', tableId: id, requestId: crypto.randomUUID() }));
       if (control.kind === 'disconnect') for (const [socket, connection] of sockets) if (!id || connection.tables.has(id)) socket.close();
       if (control.kind === 'status') for (const [socket, tableId] of sockets) if (tableId.tables.has(id) && socket.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({ type: 'table-status', tableSessionId: id, status: control.status }));
+        socket.send(JSON.stringify({ type: 'table-status', tableId: id, status: control.status }));
     }
     response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify({ held: held.map(entry => entry.key), sockets: [...sockets.values()].flatMap(connection => [...connection.tables]), requests: Object.fromEntries(requests), frames: Object.fromEntries(frames), connections: [...sockets.values()].map(connection => ({ id: connection.id, tableSessionIds: [...connection.tables] })), opened }));
+    response.end(JSON.stringify({ held: held.map(entry => entry.key), sockets: [...sockets.values()].flatMap(connection => [...connection.tables]), requests: Object.fromEntries(requests), frames: Object.fromEntries(frames), connections: [...sockets.values()].map(connection => ({ id: connection.id, tableIds: [...connection.tables] })), opened }));
     return;
   }
   requests.set(url.pathname, (requests.get(url.pathname) ?? 0) + 1);
@@ -56,8 +56,8 @@ const relay = http.createServer(async (request, response) => {
     incoming.on('data', chunk => chunks.push(chunk));
     incoming.on('end', () => {
       const send = () => { response.writeHead(incoming.statusCode!, incoming.headers); response.end(Buffer.concat(chunks)); };
-      const match = /^\/api\/table-sessions\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
-      const resourceRead = /^\/api\/table-sessions\/([^/]+)\/(analysis|summaries)\/[^/]+$/.exec(url.pathname);
+      const match = /^\/api\/tables\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+      const resourceRead = /^\/api\/tables\/([^/]+)\/(analysis|summaries)\/[^/]+$/.exec(url.pathname);
       const key = resourceRead ? keyFor(resourceRead[1]!, resourceRead[2] === 'analysis' ? 'analysis-read' : 'summary-read') : match ? keyFor(match[1]!, match[2] ?? 'read') : '';
       if (holds.delete(key)) held.push({ key, send }); else send();
     });
@@ -67,7 +67,7 @@ const relay = http.createServer(async (request, response) => {
 });
 relay.on('upgrade', (request, socket, head) => {
   websocket.handleUpgrade(request, socket, head, client => {
-    const id = /\/table-sessions\/([^/]+)\/live/.exec(request.url!)?.[1] ?? '';
+    const id = /\/tables\/([^/]+)\/live/.exec(request.url!)?.[1] ?? '';
     const connection: { id: number; tables: Set<string>; upstream?: WebSocket } = { id: ++opened, tables: new Set(id ? [id] : []) };
     sockets.set(client, connection);
     const server = new WebSocket(new URL(request.url!, upstream.href.replace('http:', 'ws:')), { headers: { cookie: request.headers.cookie ?? '' } });
@@ -78,13 +78,13 @@ relay.on('upgrade', (request, socket, head) => {
     server.on('message', data => {
       const frame = JSON.parse(data.toString());
       if (frame.type === 'table-subscription-result') {
-        if (frame.status === 'subscribed') connection.tables.add(frame.tableSessionId);
-        if (frame.status === 'unsubscribed' || frame.status === 'rejected') connection.tables.delete(frame.tableSessionId);
+        if (frame.status === 'subscribed') connection.tables.add(frame.tableId);
+        if (frame.status === 'unsubscribed' || frame.status === 'rejected') connection.tables.delete(frame.tableId);
       }
-      const id = frame.tableSessionId ?? '';
+      const id = frame.tableId ?? '';
       const captured = frames.get(id) ?? [];
       captured.push(frame); frames.set(id, captured);
-      const send = () => { if (!dropped.get(id)?.has(frame.sessionRevision) && client.readyState === WebSocket.OPEN) client.send(data.toString()); };
+      const send = () => { if (!dropped.get(id)?.has(frame.tableRevision) && client.readyState === WebSocket.OPEN) client.send(data.toString()); };
       const kind = frame.type === 'analysis-update' ? 'analysis-live' : frame.type === 'user-channel-ready' ? 'ready' : 'live';
       if (holds.has(keyFor(id, kind))) held.push({ key: keyFor(id, kind), send }); else send();
     });

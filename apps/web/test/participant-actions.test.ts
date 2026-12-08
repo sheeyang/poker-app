@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTableSession } from '@poker/contracts';
+import { defaultConfiguration, defaultTrainerConfiguration, type ObservableTable } from '@poker/contracts';
 import { participantActions, seatActions, stackBounds } from '../src/participant-actions.js';
 
-function table(viewer = 'you'): ObservableTableSession {
+function table(viewer = 'you'): ObservableTable {
   return {
-    tableSessionId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: 'owner',
-    pokerRevision: 7, sessionRevision: 3, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
+    tableId: 't', mode: 'online', options: { actionTimeLimitSeconds: 30, allowLiveAnalysis: true }, viewerParticipantId: viewer, ownerParticipantId: 'owner',
+    pokerRevision: 7, tableRevision: 3, trainerConfiguration: defaultTrainerConfiguration, inspection: { adminMode: false, completedHands: [] },
     schedule: { phases: [], actionWindow: null }, serverTime: 0, pendingChanges: [],
     bindings: [{ participantId: 'owner', name: 'Owner', controller: { kind: 'player' } }, { participantId: 'you', name: 'Maya', controller: { kind: 'player' } }, { participantId: 'bot', name: 'Bot 1', controller: { kind: 'bot', playingStrategy: defaultTrainerConfiguration.referenceStrategy } }],
     view: { configuration: { ...defaultConfiguration, seatCount: 4, minimumBuyIn: 400, defaultBuyIn: 2000, maximumBuyIn: 4000, allowSeatChanges: true }, history: [], state: { status: 'between-hands', buttonSeat: 1, participants: [{ participantId: 'owner', seat: 1, stack: 2000, sittingOut: false }, { participantId: 'you', seat: 2, stack: 2010, sittingOut: false }, { participantId: 'bot', seat: 3, stack: 2000, sittingOut: false }], board: [], pots: [], actorId: null, legalActions: [] } },
   };
 }
-const withParticipants = (t: ObservableTableSession, participants: ObservableTableSession['view']['state']['participants']): ObservableTableSession => ({ ...t, view: { ...t.view, state: { ...t.view.state, participants } } });
+const withParticipants = (t: ObservableTable, participants: ObservableTable['view']['state']['participants']): ObservableTable => ({ ...t, view: { ...t.view, state: { ...t.view.state, participants } } });
 
 describe('contextual Seat actions', () => {
   it('asks a seated player explicitly to move, while an owner also has Add a Bot', () => {
@@ -48,7 +48,7 @@ describe('Participant actions', () => {
     expect(participantActions(table('owner'), 'bot', false).map(a => a.id)).toEqual(['stack', 'sit-out', 'move', 'stand-up', 'strategy', 'remove-bot']);
   });
   it('honors after-Hand timing and pending request precedence', () => {
-    const t: ObservableTableSession = { ...table(), pendingChanges: [{ participantId: 'you', change: 'sit-out' }] };
+    const t: ObservableTable = { ...table(), pendingChanges: [{ participantId: 'you', change: 'sit-out' }] };
     const actions = participantActions(t, 'you', true);
     expect(actions.find(a => a.id === 'stack')?.timing).toBe('unavailable');
     expect(actions.find(a => a.id === 'sit-out')).toBeUndefined();

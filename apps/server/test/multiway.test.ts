@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { nameGuest } from './fixtures/guest.js';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { baselinePlayingStrategy, type ConcreteAction, type ObservableGameConfiguration, type ObservableTableSession } from '@poker/contracts';
+import { baselinePlayingStrategy, type ConcreteAction, type ObservableGameConfiguration, type ObservableTable } from '@poker/contracts';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 
 // Not a timing test: every Presentation Phase ends at once (see fixtures/clock.ts).
@@ -16,8 +16,8 @@ const schema = 'test_' + randomUUID().replaceAll('-', '');
 const administration = new Pool({ connectionString: databaseUrl });
 let server: Awaited<ReturnType<typeof createServer>>;
 let base: string;
-let controllers: TableSessionControllerCommands;
-let beforeCommit: (context: { tableSessionId: string; requestId: string }) => Promise<void> = async () => {};
+let controllers: TableControllerCommands;
+let beforeCommit: (context: { tableId: string; requestId: string }) => Promise<void> = async () => {};
 async function startServer() {
   server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, automaticBots: false, databaseUrl: databaseUrl!, schema, onControllerCommandsReady: commands => { controllers = commands; }, mutationTransactionFaults: { beforeCommit: context => beforeCommit(context) } });
   base = await server.listen({ host: '127.0.0.1', port: 0 });
@@ -25,13 +25,13 @@ async function startServer() {
 beforeAll(async () => { await administration.query('CREATE SCHEMA "' + schema + '"'); await startServer(); });
 afterAll(async () => { await server?.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); await administration.end(); });
 type Table = { id: string; cookie: string; ids: string[]; revision: number };
-const submit = (t: Table, kind: string, body: unknown) => fetch(base + '/api/table-sessions/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
-const read = async (t: Table): Promise<ObservableTableSession> => (await (await fetch(base + '/api/table-sessions/' + t.id, { headers: { cookie: t.cookie } })).json());
+const submit = (t: Table, kind: string, body: unknown) => fetch(base + '/api/tables/' + t.id + '/' + kind, { method: 'POST', headers: { 'content-type': 'application/json', cookie: t.cookie }, body: JSON.stringify(body) });
+const read = async (t: Table): Promise<ObservableTable> => (await (await fetch(base + '/api/tables/' + t.id, { headers: { cookie: t.cookie } })).json());
 async function table(count: number, configuration: Partial<ObservableGameConfiguration> = {}): Promise<Table> {
   const identity = await fetch(base + '/api/identity'); const cookie = identity.headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, cookie);
-  const response = await fetch(base + '/api/table-sessions', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { seatCount: 9, minimumBuyIn: 0, defaultBuyIn: 1000, maximumBuyIn: 2000, ...configuration }, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
+  const response = await fetch(base + '/api/tables', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ requestId: randomUUID(), configuration: { seatCount: 9, minimumBuyIn: 0, defaultBuyIn: 1000, maximumBuyIn: 2000, ...configuration }, bots: Array.from({ length: count - 1 }, (_, i) => ({ name: 'Bot ' + (i + 1), playingStrategy: baselinePlayingStrategy })) }) });
   expect(response.status).toBe(201); const created = await response.json();
-  return { id: created.tableSessionId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
+  return { id: created.tableId, cookie, ids: created.bindings.map((b: { participantId: string }) => b.participantId), revision: 0 };
 }
 async function command(t: Table, kind: string, fields: object = {}, requestId = randomUUID()) {
   const response = await submit(t, kind, { requestId, expectedPokerRevision: t.revision, ...fields });
@@ -106,11 +106,11 @@ test('short forced bets expose only the real Call and commit-gate immediate reve
 
   const immediate = await table(2); for (const [index, participantId] of immediate.ids.entries()) await command(immediate, 'seat-participant', { participantId, seat: index + 1, buyIn: index === 0 ? 5 : 100 });
   const seated = await read(immediate);
-  beforeCommit = async context => { if (context.tableSessionId === immediate.id && context.requestId === 'forced-runout') throw new Error('controlled forced-bet rollback'); };
+  beforeCommit = async context => { if (context.tableId === immediate.id && context.requestId === 'forced-runout') throw new Error('controlled forced-bet rollback'); };
   try { expect((await submit(immediate, 'start-hand', { requestId: 'forced-runout', expectedPokerRevision: immediate.revision })).status).toBe(503); } finally { beforeCommit = async () => {}; }
   expect(await read(immediate)).toEqual(seated);
   const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
-  beforeCommit = async context => { if (context.tableSessionId === immediate.id && context.requestId === 'forced-runout') { entered.resolve(); await release.promise; } };
+  beforeCommit = async context => { if (context.tableId === immediate.id && context.requestId === 'forced-runout') { entered.resolve(); await release.promise; } };
   const starting = submit(immediate, 'start-hand', { requestId: 'forced-runout', expectedPokerRevision: immediate.revision }); await entered.promise;
   try { expect(await read(immediate)).toEqual(seated); } finally { release.resolve(); beforeCommit = async () => {}; }
   expect((await starting).status).toBe(200); const runout = await read(immediate);

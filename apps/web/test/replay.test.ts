@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ConcreteAction, type DecisionAnalysis, type ObservableCashGameState, type ReplayStep, type ReplayTransition, type Street, type TableHandReplay, type TableReplayStep } from '@poker/contracts';
-import { actedLabel, concealedHand, openStep, replayAnalysisTarget, replayControls, replayResult, stepFelt, stepKey, stepLabel } from '../src/replay.js';
+import { actedLabel, analyzedStep, concealedHand, openStep, replayAnalysisTarget, replayControls, replayResult, stepFelt, stepKey, stepLabel } from '../src/replay.js';
 
 // One Hand as the server replays it for "you": you call, Rex checks; on the flop Rex checks and you check; on the turn Rex bets and you fold.
 function state(street: Street, actorId: string | null, decision: number | null, change: Partial<ObservableCashGameState> = {}): ObservableCashGameState {
@@ -29,7 +29,7 @@ const steps: TableReplayStep[] = [
     result: { board: ['As', 'Kd', '7c', '2h'], showdown: false, payouts: [{ participantId: 'rex', amount: 80 }], holeCards: [{ participantId: 'you', cards: ['Ah', 'Qs'] }] } },
 ];
 const replay: TableHandReplay = {
-  tableSessionId: 'table-1', mode: 'online', viewerParticipantId: 'you', handId: 'hand-3', configuration: defaultConfiguration, steps,
+  tableId: 'table-1', mode: 'online', viewerParticipantId: 'you', handId: 'hand-3', configuration: defaultConfiguration, steps,
   hand: { handId: 'hand-3', handNumber: 3, viewerDealtIn: true, dealtIn: [{ participantId: 'you', name: 'Alex' }, { participantId: 'rex', name: 'Rex' }] },
   participants: [{ participantId: 'you', name: 'Alex', bot: false }, { participantId: 'rex', name: 'Rex', bot: true }],
 };
@@ -63,6 +63,15 @@ describe('the Hand whose list row is concealed while it is replayed', () => {
   });
 });
 
+describe('the decision the analysis shows', () => {
+  it('is the viewer’s latest one reached, kept while others act and at the result, never one still to come', () => {
+    expect(steps.map((_, index) => analyzedStep(replay, index))).toEqual([0, 0, 0, 0, 4, 4, 4, 7, 7]);
+  });
+  it('is none in a Watched Hand', () => {
+    expect(steps.map((_, index) => analyzedStep(watched, index))).toEqual(steps.map(() => undefined));
+  });
+});
+
 describe('the replay controls', () => {
   it('step forward and back one step at a time, with nothing before the first step or after the result', () => {
     expect(replayControls(replay, 0)).toMatchObject({ previous: undefined, next: 'decision-2' });
@@ -83,7 +92,7 @@ describe('a Replay Step on the felt', () => {
   it('is the table as the step shows it, viewed by the viewer, with the decisions taken before it', () => {
     const felt = stepFelt(replay, 5);
     expect(felt.state).toBe(steps[5]!.state);
-    expect(felt).toMatchObject({ tableSessionId: 'table-1', mode: 'online', viewerParticipantId: 'you', seatCount: defaultConfiguration.seatCount, phases: [], actionWindow: null });
+    expect(felt).toMatchObject({ tableId: 'table-1', mode: 'online', viewerParticipantId: 'you', seatCount: defaultConfiguration.seatCount, phases: [], actionWindow: null });
     expect(felt.decisions.map(d => [d.participantId, d.action.type])).toEqual([['you', 'call'], ['rex', 'check'], ['rex', 'check'], ['you', 'check']]);
     expect(stepFelt(replay, 0).decisions).toEqual([]);
   });
@@ -111,7 +120,7 @@ describe('analysis at a Replay Step', () => {
   const reference = defaultTrainerConfiguration.referenceStrategy;
   /** A result for "your" decision `n`, as the server would answer it. */
   const result = (n: number, action: ConcreteAction, referenceStrategy = reference): DecisionAnalysis => ({
-    ok: true, tableSessionId: 'table-1', participantId: 'you', handId: 'hand-3', decisionId: 'hand-3/decision-' + n, referenceStrategy, inputFingerprint: 'f', evaluationSeed: 's', selectionSeed: 's', engineVersion: 'v1', randomVersion: 'v1', evaluationVersion: 'v1',
+    ok: true, tableId: 'table-1', participantId: 'you', handId: 'hand-3', decisionId: 'hand-3/decision-' + n, referenceStrategy, inputFingerprint: 'f', evaluationSeed: 's', selectionSeed: 's', engineVersion: 'v1', randomVersion: 'v1', evaluationVersion: 'v1',
     scoredDecision: { acceptedAction: action, scoringMethodVersion: 'v1' }, requestId: 'r', attemptId: 'a', status: 'pending',
   });
   it('is offered only at the viewer’s own decisions, with the action they took there', () => {
@@ -127,7 +136,7 @@ describe('analysis at a Replay Step', () => {
     expect(target.accepts(result(6, { type: 'check' }))).toBe(false);
     expect(target.accepts(result(4, { type: 'fold' }))).toBe(false);
     expect(target.accepts(result(4, { type: 'check' }, baselinePlayingStrategy))).toBe(false);
-    expect(target.accepts({ ...result(4, { type: 'check' }), tableSessionId: 'table-2' })).toBe(false);
+    expect(target.accepts({ ...result(4, { type: 'check' }), tableId: 'table-2' })).toBe(false);
   });
   it('is a different target once the Reference Strategy changes, so the decision is analyzed again', () => {
     expect(replayAnalysisTarget(replay, 4, baselinePlayingStrategy)!.key).not.toBe(replayAnalysisTarget(replay, 4, reference)!.key);

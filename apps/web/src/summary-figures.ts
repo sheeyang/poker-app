@@ -1,13 +1,13 @@
 import type { HistoryScoreSummary, ScoreSummary } from '@poker/contracts';
 
-/** What a Score Summary shows, one Strategy's column of Table History and Sittings alike. */
+/** What a Score Summary shows, one Strategy's column of Table History and Sessions alike. */
 export interface SummaryFigures { decisionScore: string; actionRankScore: string; count: string; state: string | undefined; fraction?: number }
 
 /**
  * What a Score Summary shows: both means as scores out of 100 once it is complete and "—" otherwise (never a partial
  * mean), how many decisions it covers ("No decisions" for none, "—" while score ranges are still undecided), and its
  * state: "Analyzing 340 / 2,000" with the fraction done while running, "Error" once any analysis has failed. A table's
- * Score Summary and a Sittings one read the same.
+ * Score Summary and a Sessions one read the same.
  */
 export function summaryFigures(summary: ScoreSummary | HistoryScoreSummary): SummaryFigures {
   const score = (value: number) => (value * 100).toFixed(1);

@@ -3,7 +3,7 @@ import type { PresentedPhase } from './presentation.js';
 import type { Stakes } from './history.js';
 import type { HistorySummaryProgress } from './history-filter.js';
 export type ParticipantId = string;
-export type TableSessionId = string;
+export type TableId = string;
 export type ChipAmount = number;
 export type Revision = number;
 export type HandId = string;
@@ -93,11 +93,11 @@ export interface ObservableHistoryEntry {
   }[];
   readonly result?: ObservableCashGameState;
 }
-export type ObservableSessionHistory = readonly ObservableHistoryEntry[];
+export type ObservableHandHistory = readonly ObservableHistoryEntry[];
 export interface ObservableGameView {
   readonly configuration: ObservableGameConfiguration;
   readonly state: ObservableCashGameState;
-  readonly history: ObservableSessionHistory;
+  readonly history: ObservableHandHistory;
 }
 export interface StrategyDescriptor {
   readonly policy: { readonly id: string; readonly version: string; readonly configuration: Readonly<Record<string, unknown>> };
@@ -142,7 +142,7 @@ export const defaultOnlineActionTimeLimitSeconds: ActionTimeLimitSeconds = 30;
  * Table Owner's own place, which is held after they leave so that they can always return.
  */
 export const onlineTableCapacity = 20;
-export interface CreateTableSessionRequest {
+export interface CreateTableRequest {
   readonly requestId: string;
   /** Fixed for the table's life. Defaults to a Practice Table. */
   readonly mode?: TableMode;
@@ -154,7 +154,7 @@ export interface CreateTableSessionRequest {
 }
 export interface CreationAcknowledgement {
   readonly ok: true;
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly bindings: readonly ParticipantBinding[];
 }
 export interface ApplicationRejection {
@@ -162,7 +162,7 @@ export interface ApplicationRejection {
   readonly rejection: {
     readonly code: string; readonly message: string; readonly field?: string;
     /** With `current-table-elsewhere`: the User's Current Table, which they must leave first. */
-    readonly currentTableId?: TableSessionId;
+    readonly currentTableId?: TableId;
   };
 }
 export type CreationOutcome = CreationAcknowledgement | ApplicationRejection;
@@ -221,9 +221,9 @@ export type PokerMutationRequest = SeatParticipantRequest | StartHandRequest | A
 /** A durable outcome contains no complete view; read the current view separately. */
 export interface MutationAcknowledgement {
   readonly ok: true;
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly pokerRevision: Revision;
-  readonly sessionRevision: Revision;
+  readonly tableRevision: Revision;
   /** The request was made during a Hand: it is recorded as pending and applies when the Hand ends, with the Settle after its payout. */
   readonly afterHand?: true;
 }
@@ -276,13 +276,13 @@ export interface CompletedHandInspection {
   readonly payouts: readonly { readonly participantId: ParticipantId; readonly amount: ChipAmount }[];
 }
 export interface InspectHandRequest { readonly handId: HandId }
-export type CompletedHandInspectionOutcome = { readonly ok: true; readonly tableSessionId: TableSessionId; readonly hand: CompletedHandInspection } | ApplicationRejection;
+export type CompletedHandInspectionOutcome = { readonly ok: true; readonly tableId: TableId; readonly hand: CompletedHandInspection } | ApplicationRejection;
 /** Owner application metadata, outside Participant histories and Policy inputs. */
 export interface InspectionCapabilities {
   readonly adminMode: boolean;
   readonly completedHands: readonly { readonly handId: HandId; readonly sequence: number }[];
 }
-/** Fixed when a Table Session is created. */
+/** Fixed when a table is created. */
 export type TableMode = 'practice' | 'online';
 /**
  * One entry of the saved-tables list: every table the User has a membership at, including those they left. It is built
@@ -291,7 +291,7 @@ export type TableMode = 'practice' | 'online';
  * the stored table cannot be read.
  */
 export interface SavedTable {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly mode: TableMode;
   readonly left?: true;
   /** A Closed Table: nobody can open, join or act at it. Its memberships have ended, so it is `left` too. */
@@ -372,7 +372,7 @@ export function canDealNextHand(participants: readonly EligibilityFacts[]): bool
   const ready = participants.filter(isEligibleParticipant);
   return ready.length >= 2 && ready.some(participant => participant.player);
 }
-/** An After-Hand Request, public to everyone at the table. The view and the Persisted Table Session list them as `pendingChanges`. */
+/** An After-Hand Request, public to everyone at the table. The view and the Persisted Table list them as `pendingChanges`. */
 export interface AfterHandRequest { readonly participantId: ParticipantId; readonly change: AfterHandRequestKind }
 /**
  * The announced server time at which an Online Table deals its next Hand (Automatic Dealing). When it expires
@@ -404,8 +404,8 @@ export function handEndsAt(phases: readonly PresentationPhase[]): ServerTime | u
 }
 /** Who becomes the Table Owner when the owner leaves, or that the table closes with no other player at it. */
 export type OwnerSuccession = { readonly successorParticipantId: ParticipantId } | { readonly closes: true };
-export interface ObservableTableSession {
-  readonly tableSessionId: TableSessionId;
+export interface ObservableTable {
+  readonly tableId: TableId;
   readonly mode: TableMode;
   readonly options: ObservableTableOptions;
   /** The Participant this view was projected for: the viewing User's own. */
@@ -413,7 +413,7 @@ export interface ObservableTableSession {
   /** The Table Owner's Participant: who manages table options and Bots. Never a right to control another player. */
   readonly ownerParticipantId: ParticipantId;
   readonly pokerRevision: Revision;
-  readonly sessionRevision: Revision;
+  readonly tableRevision: Revision;
   readonly bindings: readonly ParticipantBinding[];
   /**
    * The viewing User's current Trainer Configuration, presented beside the table's Allow Live Analysis. It belongs to
@@ -450,33 +450,33 @@ export interface ObservableTableSession {
   readonly inspection: InspectionCapabilities;
 }
 /** Every live update is a complete participant-safe snapshot of a committed aggregate. */
-export interface ObservableTableUpdate extends ObservableTableSession {
+export interface ObservableTableUpdate extends ObservableTable {
   readonly type: 'table-update';
   readonly presentationEvents: readonly ObservablePresentationEvent[];
 }
 /** Transient controller/recovery feedback does not advance a durable revision. */
 export interface TableRuntimeStatus {
   readonly type: 'table-status';
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly status: { readonly phase: 'idle' | 'thinking' | 'failed' | 'recovering'; readonly participantId?: ParticipantId; readonly message?: string; readonly code?: 'capacity' | 'cancelled' | 'timeout' | 'failed' | 'incompatible' | 'invalid-policy' | 'selection-failed' | 'persistence-unavailable' };
 }
 /** Results remain HTTP resources; live analysis delivery only invalidates a request/attempt. */
 export interface AnalysisUpdate {
   readonly type: 'analysis-update';
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly resource: 'analysis' | 'summary';
   readonly requestId: string;
   readonly attemptId: string;
   readonly status: 'complete' | 'error';
 }
 /**
- * A User-scoped request the user channel reports on, named after its HTTP resource: a Score Summary over Sittings
- * (`/api/sittings/summaries`), or the score analysis a Sittings read with a score range waits on
- * (`/api/sittings/score-analyses`).
+ * A User-scoped request the user channel reports on, named after its HTTP resource: a Score Summary over Sessions
+ * (`/api/sessions/summaries`), or the score analysis a Sessions read with a score range waits on
+ * (`/api/sessions/score-analyses`).
  */
-export type HistoryAnalysisResource = 'sittings-summary' | 'sittings-scored';
+export type HistoryAnalysisResource = 'sessions-summary' | 'sessions-scored';
 /**
- * One of the User's Sittings requests reached a terminal state: one of its summaries completed (or its score
+ * One of the User's Sessions requests reached a terminal state: one of its summaries completed (or its score
  * ranges left it empty), the score analysis a read waits on was decided, or it failed. Sent on the User's user channel only, once
  * that state is readable; like every notice it carries no result, and the client reads the request again over HTTP.
  */
@@ -488,8 +488,8 @@ export interface HistoryAnalysisUpdate {
   readonly status: 'complete' | 'error';
 }
 /**
- * A request whose pending count travels on the user channel, in `progress` messages: a Sittings request, or a
- * table's Score Summary (`summary`: a Hand's, the Session's, or Table History's). Each one also publishes a completion
+ * A request whose pending count travels on the user channel, in `progress` messages: a Sessions request, or a
+ * table's Score Summary (`summary`: a Hand's, the table's, or Table History's). Each one also publishes a completion
  * or failure notice (`HistoryAnalysisUpdate`, or an `AnalysisUpdate` of the `summary` resource), so a pending request is
  * never left waiting on progress alone.
  */
@@ -505,23 +505,23 @@ export interface RequestProgress { readonly resource: ProgressResource; readonly
 export interface ProgressUpdate { readonly type: 'progress'; readonly progress: readonly RequestProgress[] }
 /**
  * A Hand the User was dealt into completed at a table, sent on their user channel only, once the Hand is readable. Like
- * every notice it carries no result: a page showing that mode's Sittings (the ledger, an open Sitting sheet, Find
- * hands) reads them again over HTTP, which places the Hand in its Sitting, or in a new one after a 30-minute gap.
+ * every notice it carries no result: a page showing that mode's Sessions (the ledger, an open Session sheet, Find
+ * hands) reads them again over HTTP, which places the Hand in its Session, or in a new one after a 30-minute gap.
  */
-export interface HandCompletedUpdate { readonly type: 'hand-completed'; readonly tableSessionId: TableSessionId; readonly mode: TableMode }
+export interface HandCompletedUpdate { readonly type: 'hand-completed'; readonly tableId: TableId; readonly mode: TableMode }
 export interface UserChannelReady { readonly type: 'user-channel-ready' }
 /**
  * The User's Trainer Configuration changed, sent on their user channel to every one of their connections once the
  * change is readable. It carries nothing: each tab reads the configuration and its analysis state again over HTTP.
  */
 export interface TrainerConfigurationChanged { readonly type: 'trainer-configuration-changed' }
-export interface SubscribeTable { readonly type: 'subscribe-table'; readonly requestId: string; readonly tableSessionId: TableSessionId }
-export interface UnsubscribeTable { readonly type: 'unsubscribe-table'; readonly requestId: string; readonly tableSessionId: TableSessionId }
+export interface SubscribeTable { readonly type: 'subscribe-table'; readonly requestId: string; readonly tableId: TableId }
+export interface UnsubscribeTable { readonly type: 'unsubscribe-table'; readonly requestId: string; readonly tableId: TableId }
 export type ClientLiveMessage = SubscribeTable | UnsubscribeTable;
 export type TableSubscriptionResult = {
   readonly type: 'table-subscription-result';
   readonly requestId: string;
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
 } & ({ readonly status: 'subscribed' | 'unsubscribed' } | { readonly status: 'rejected'; readonly code: 'not-found' | 'unavailable' });
 /**
  * The last message a User's subscription receives after their Participant leaves the table or is removed, or the
@@ -530,7 +530,7 @@ export type TableSubscriptionResult = {
  */
 export interface TableMembershipEnded {
   readonly type: 'table-membership-ended';
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   /** The table closed, which ended everyone's membership: it is a Closed Table now. */
   readonly closed?: true;
 }
@@ -538,7 +538,7 @@ export interface TableMembershipEnded {
  * A change of who is connected at an Online Table, sent to everyone subscribed to it. Transient like
  * `table-status`: it advances no revision, and every complete view carries the same list.
  */
-export interface TablePresence { readonly type: 'table-presence'; readonly tableSessionId: TableSessionId; readonly connectedParticipantIds: readonly ParticipantId[] }
+export interface TablePresence { readonly type: 'table-presence'; readonly tableId: TableId; readonly connectedParticipantIds: readonly ParticipantId[] }
 export type TableLiveMessage = ObservableTableUpdate | TableRuntimeStatus | AnalysisUpdate | TableMembershipEnded | TablePresence;
 export type ServerLiveMessage = UserChannelReady | TrainerConfigurationChanged | ProgressUpdate | HistoryAnalysisUpdate | HandCompletedUpdate | TableSubscriptionResult | TableLiveMessage;
 export const defaultConfiguration: Readonly<ObservableGameConfiguration> = Object.freeze({
@@ -557,7 +557,7 @@ export const simpleHeuristicPlayingStrategy: StrategyDescriptor = Object.freeze(
 export const defaultPlayingStrategy = simpleHeuristicPlayingStrategy;
 export const defaultTrainerConfiguration: TrainerConfiguration = Object.freeze({ referenceStrategy: defaultPlayingStrategy, liveAnalysis: true });
 
-export interface ControllerMutationMetadata { readonly requestId: string; readonly expectedSessionRevision: Revision; readonly participantId: ParticipantId }
+export interface ControllerMutationMetadata { readonly requestId: string; readonly expectedTableRevision: Revision; readonly participantId: ParticipantId }
 export interface SetPlayingStrategyRequest extends ControllerMutationMetadata { readonly playingStrategy: StrategyDescriptor }
 export interface RetryBotRequest extends ControllerMutationMetadata {}
 /**
@@ -588,7 +588,7 @@ export interface TableOptionChanges {
  */
 export interface SetTableOptionsRequest {
   readonly requestId: string;
-  readonly expectedSessionRevision: Revision;
+  readonly expectedTableRevision: Revision;
   readonly options: TableOptionChanges;
 }
 /**
@@ -619,7 +619,7 @@ export const strategyFromToken = (token: unknown): StrategyDescriptor | undefine
 
 /** Reproducible evaluation identity; effective seeds never enter a game view. */
 export interface EvaluationIdentity {
-  readonly tableSessionId: TableSessionId;
+  readonly tableId: TableId;
   readonly participantId: ParticipantId;
   readonly handId: HandId;
   readonly decisionId: string;
@@ -655,7 +655,7 @@ export type DecisionAnalysis = AnalysisRequestIdentity & (
   | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
 );
 /**
- * `POST /table-sessions/:id/analysis`. `live` asks for Live Analysis, `history` asks from Table History. `strategy`
+ * `POST /tables/:id/analysis`. `live` asks for Live Analysis, `history` asks from Table History. `strategy`
  * (optional, supported Strategies only) names the Strategy to analyze an accepted decision under instead of the User's
  * Reference Strategy, for a Counterfactual Comparison: each Strategy is its own request and its own result, on the same
  * frozen inputs and seeds. Absent, the User's Reference Strategy applies. It cannot be combined with `live`.
@@ -668,24 +668,30 @@ export interface GetOrStartAnalysisRequest { readonly decisionId: string; readon
  * messages of the `summary` resource), and every HTTP response reports the latest one.
  */
 interface ScoreSummaryMetadata {
-  readonly ok: true; readonly tableSessionId: TableSessionId; readonly progress: HistorySummaryProgress;
+  readonly ok: true; readonly tableId: TableId; readonly progress: HistorySummaryProgress;
   readonly requestId: string; readonly attemptId: string; readonly capturedPokerRevision: Revision;
   readonly decisionIds: readonly string[]; readonly decisionCount: number; readonly referenceStrategy: StrategyDescriptor;
 }
-export type ScoreSummaryScope = { readonly scope: 'hand'; readonly handId: HandId } | { readonly scope: 'table-session' };
+export type ScoreSummaryScope = { readonly scope: 'hand'; readonly handId: HandId } | { readonly scope: 'table' };
 export type ScoreSummaryIdentity = ScoreSummaryMetadata & ScoreSummaryScope;
 export type ScoreSummary = ScoreSummaryIdentity & (
   | { readonly status: 'empty' | 'pending' }
-  | { readonly status: 'complete'; readonly averages: ScoreAverages }
+  | {
+    readonly status: 'complete'; readonly averages: ScoreAverages;
+    /** Every decision the summary covers, with its scores under the summary's Strategy: Table History shows them beside the decisions. */
+    readonly decisions?: readonly TableSummaryDecision[];
+  }
   | { readonly status: 'error'; readonly error: { readonly code: AnalysisFailureCode; readonly message: string } }
 );
+/** One decision a finished table Score Summary covers, with its scores. */
+export interface TableSummaryDecision { readonly decisionId: DecisionId; readonly decisionScore: number; readonly actionRankScore: number }
 
 export type HandScoreSummary = ScoreSummary & { readonly scope: 'hand'; readonly handId: HandId };
-export type TableSessionScoreSummary = ScoreSummary & { readonly scope: 'table-session' };
+export type TableScoreSummary = ScoreSummary & { readonly scope: 'table' };
 
 export interface ScoreAverages { readonly decisionScore: number; readonly actionRankScore: number }
 
 export * from './presentation.js';
 export * from './history.js';
 export * from './history-filter.js';
-export * from './sittings.js';
+export * from './sessions.js';

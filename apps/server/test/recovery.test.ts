@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Client, Pool } from 'pg';
 import { createServer, type ServerOptions } from '../src/server.js';
 import { baselinePlayingStrategy, highestProbabilityPlayingStrategy } from '@poker/contracts';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { baselineStrategy, HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { InstantClock } from './fixtures/clock.js';
 
@@ -20,7 +20,7 @@ async function fixture(options: Partial<ServerOptions> = {}) {
   let terminal: ReturnType<typeof Promise.withResolvers<'COMMIT' | 'ROLLBACK'>> | undefined;
   const targets = new Set<Promise<void>>();
   const players = new Set<string>();
-  let commands: TableSessionControllerCommands;
+  let commands: TableControllerCommands;
   let server: Awaited<ReturnType<typeof createServer>>;
   let base = '';
   const faults = {
@@ -53,11 +53,11 @@ async function fixture(options: Partial<ServerOptions> = {}) {
     return fetch(base + '/api' + path, { method: 'POST', headers: { cookie: auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   }
   async function table() {
-    const response = await post('/table-sessions', { requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
+    const response = await post('/tables', { requestId: randomUUID(), bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] });
     expect(response.status).toBe(201); const created = await response.json(); players.add(created.bindings[0].participantId); return created;
   }
-  const read = async (id: string) => (await fetch(base + '/api/table-sessions/' + id, { headers: { cookie } })).json();
-  const list = async () => (await (await fetch(base + '/api/table-sessions', { headers: { cookie } })).json()).tables.map((table: { tableSessionId: string }) => table.tableSessionId);
+  const read = async (id: string) => (await fetch(base + '/api/tables/' + id, { headers: { cookie } })).json();
+  const list = async () => (await (await fetch(base + '/api/tables', { headers: { cookie } })).json()).tables.map((table: { tableId: string }) => table.tableId);
   async function newOwner() { const c = (await fetch(base + '/api/identity')).headers.get('set-cookie')!.split(';')[0]!; await nameGuest(base, c); return c; }
   return { schema, table, read, post, list, newOwner, get commands() { return commands!; }, hold(id: string) { heldId = id; }, async resolve(sql: 'COMMIT' | 'ROLLBACK') { terminal!.resolve(sql); await Promise.all([...targets]); heldId = undefined; }, async restart() { await server.close(); await start(); }, async close() { terminal?.resolve('ROLLBACK'); await Promise.allSettled([...targets]); await server.close(); await administration.query('DROP SCHEMA "' + schema + '" CASCADE'); await administration.end(); } };
 }
@@ -68,18 +68,18 @@ test('a missing outcome during an unresolved real transaction pauses only its ta
     const t = await f.table(); const other = await f.table();
     const body = { requestId: 'unknown-seat', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 };
     f.hold(body.requestId);
-    const response = await f.post('/table-sessions/' + t.tableSessionId + '/seat-participant', body);
+    const response = await f.post('/tables/' + t.tableId + '/seat-participant', body);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ rejection: { code: 'commit-outcome-unknown' } });
-    expect(await f.read(t.tableSessionId)).toMatchObject({ pokerRevision: 0, sessionRevision: 0, runtimeStatus: { phase: 'recovering' }, view: { state: { participants: [] } } });
-    expect(await f.commands.readPersistedSession(t.tableSessionId)).toMatchObject({ pokerRevision: 0, pokerRecord: { commands: [] } });
-    expect(await (await f.post('/table-sessions/' + t.tableSessionId + '/seat-participant', body)).json()).toMatchObject({ rejection: { code: 'commit-outcome-unknown' } });
-    expect((await f.post('/table-sessions/' + other.tableSessionId + '/seat-participant', { ...body, requestId: 'independent', participantId: other.bindings[0].participantId })).status).toBe(200);
+    expect(await f.read(t.tableId)).toMatchObject({ pokerRevision: 0, tableRevision: 0, runtimeStatus: { phase: 'recovering' }, view: { state: { participants: [] } } });
+    expect(await f.commands.readPersistedTable(t.tableId)).toMatchObject({ pokerRevision: 0, pokerRecord: { commands: [] } });
+    expect(await (await f.post('/tables/' + t.tableId + '/seat-participant', body)).json()).toMatchObject({ rejection: { code: 'commit-outcome-unknown' } });
+    expect((await f.post('/tables/' + other.tableId + '/seat-participant', { ...body, requestId: 'independent', participantId: other.bindings[0].participantId })).status).toBe(200);
     await f.resolve('COMMIT');
-    const resolved = await f.post('/table-sessions/' + t.tableSessionId + '/seat-participant', body);
-    expect(await resolved.json()).toEqual({ ok: true, tableSessionId: t.tableSessionId, pokerRevision: 1, sessionRevision: 1 });
-    expect(await f.read(t.tableSessionId)).toMatchObject({ pokerRevision: 1, sessionRevision: 1, view: { state: { participants: [{ seat: 1, stack: 1000 }] } } });
-    expect((await f.commands.readPersistedSession(t.tableSessionId))?.pokerRecord.commands).toHaveLength(1);
+    const resolved = await f.post('/tables/' + t.tableId + '/seat-participant', body);
+    expect(await resolved.json()).toEqual({ ok: true, tableId: t.tableId, pokerRevision: 1, tableRevision: 1 });
+    expect(await f.read(t.tableId)).toMatchObject({ pokerRevision: 1, tableRevision: 1, view: { state: { participants: [{ seat: 1, stack: 1000 }] } } });
+    expect((await f.commands.readPersistedTable(t.tableId))?.pokerRecord.commands).toHaveLength(1);
   } finally { await f.close(); }
 });
 
@@ -93,10 +93,10 @@ test('client cleanup failure after a positively confirmed real COMMIT still retu
   namespace = f.schema;
   try {
     const t = await f.table();
-    const response = await f.post('/table-sessions/' + t.tableSessionId + '/seat-participant', { requestId: 'cleanup-failure', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 });
+    const response = await f.post('/tables/' + t.tableId + '/seat-participant', { requestId: 'cleanup-failure', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, tableSessionId: t.tableSessionId, pokerRevision: 1, sessionRevision: 1 });
-    expect(await f.read(t.tableSessionId)).toMatchObject({ pokerRevision: 1, sessionRevision: 1, view: { state: { participants: [{ seat: 1 }] } } });
+    expect(await response.json()).toEqual({ ok: true, tableId: t.tableId, pokerRevision: 1, tableRevision: 1 });
+    expect(await f.read(t.tableId)).toMatchObject({ pokerRevision: 1, tableRevision: 1, view: { state: { participants: [{ seat: 1 }] } } });
   } finally { await closed.promise; await f.close(); }
 });
 
@@ -106,30 +106,30 @@ test('an ambiguously aborted Bot action pauses play and uses fresh evaluation id
     checkCompatibility: () => ({ compatible: true }), evaluate: () => { const result = Promise.withResolvers<PolicyResult>(); evaluations.push(result); return result.promise; },
   }, actionSelector: new HighestProbabilitySelector() }) });
   try {
-    const t = await f.table(); const id = t.tableSessionId;
-    async function poker(kind: string, revision: number, contents: object = {}) { expect((await f.post('/table-sessions/' + id + '/' + kind, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents })).status).toBe(200); }
+    const t = await f.table(); const id = t.tableId;
+    async function poker(kind: string, revision: number, contents: object = {}) { expect((await f.post('/tables/' + id + '/' + kind, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents })).status).toBe(200); }
     await poker('seat-participant', 0, { participantId: t.bindings[0].participantId, seat: 1 });
     await poker('seat-participant', 1, { participantId: t.bindings[1].participantId, seat: 2 });
     await poker('start-hand', 2); await poker('act', 3, { participantId: t.bindings[0].participantId, action: { type: 'call' } });
     await expect.poll(() => evaluations.length).toBe(1);
     f.hold('bot:*'); evaluations[0]!.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] });
     await expect.poll(async () => (await f.read(id)).runtimeStatus.phase).toBe('recovering');
-    expect(await f.commands.readPersistedSession(id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
+    expect(await f.commands.readPersistedTable(id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     await f.resolve('ROLLBACK');
     await expect.poll(() => evaluations.length).toBe(2);
-    expect(await f.commands.readPersistedSession(id)).toMatchObject({ pokerRevision: 4, botProvenance: [] });
+    expect(await f.commands.readPersistedTable(id)).toMatchObject({ pokerRevision: 4, botProvenance: [] });
     evaluations[1]!.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] });
     await expect.poll(async () => (await f.read(id)).pokerRevision).toBe(5);
-    expect((await f.commands.readPersistedSession(id))?.botProvenance).toHaveLength(1);
-    expect((await f.commands.readPersistedSession(id))?.pokerRecord.commands).toHaveLength(5);
+    expect((await f.commands.readPersistedTable(id))?.botProvenance).toHaveLength(1);
+    expect((await f.commands.readPersistedTable(id))?.pokerRecord.commands).toHaveLength(5);
   } finally { for (const result of evaluations) result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await f.close(); }
 });
 
 test('stored rejection-only and retry acknowledgements resolve without poker commands or revision changes', async () => {
   const f = await fixture();
   try {
-    const t = await f.table(); const id = t.tableSessionId;
-    const path = '/table-sessions/' + id + '/seat-participant';
+    const t = await f.table(); const id = t.tableId;
+    const path = '/tables/' + id + '/seat-participant';
     expect((await f.post(path, { requestId: 'seat', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 })).status).toBe(200);
     const rejection = { requestId: 'unknown-rejection', expectedPokerRevision: 1, participantId: t.bindings[1].participantId, seat: 1 };
     f.hold(rejection.requestId); expect((await f.post(path, rejection)).status).toBe(503);
@@ -140,15 +140,15 @@ test('stored rejection-only and retry acknowledgements resolve without poker com
     await f.restart();
     expect(await (await f.post(path, rejection)).json()).toEqual(stored);
     expect(await (await f.post(path, { ...rejection, seat: 3 })).json()).toMatchObject({ rejection: { code: 'request-id-conflict' } });
-    expect((await f.post('/table-sessions/' + id + '/start-hand', { requestId: 'start', expectedPokerRevision: 2 })).status).toBe(200);
-    expect((await f.post('/table-sessions/' + id + '/act', { requestId: 'call', expectedPokerRevision: 3, participantId: t.bindings[0].participantId, action: { type: 'call' } })).status).toBe(200);
-    const retry = { requestId: 'unknown-retry', expectedSessionRevision: 4, participantId: t.bindings[1].participantId };
-    const retryPath = '/table-sessions/' + id + '/retry-bot';
+    expect((await f.post('/tables/' + id + '/start-hand', { requestId: 'start', expectedPokerRevision: 2 })).status).toBe(200);
+    expect((await f.post('/tables/' + id + '/act', { requestId: 'call', expectedPokerRevision: 3, participantId: t.bindings[0].participantId, action: { type: 'call' } })).status).toBe(200);
+    const retry = { requestId: 'unknown-retry', expectedTableRevision: 4, participantId: t.bindings[1].participantId };
+    const retryPath = '/tables/' + id + '/retry-bot';
     f.hold(retry.requestId); expect((await f.post(retryPath, retry)).status).toBe(503);
     await f.resolve('COMMIT');
-    expect(await (await f.post(retryPath, retry)).json()).toEqual({ ok: true, tableSessionId: id, pokerRevision: 4, sessionRevision: 4 });
-    expect(await f.commands.readPersistedSession(id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4 });
-    expect((await f.commands.readPersistedSession(id))?.pokerRecord.commands).toHaveLength(4);
+    expect(await (await f.post(retryPath, retry)).json()).toEqual({ ok: true, tableId: id, pokerRevision: 4, tableRevision: 4 });
+    expect(await f.commands.readPersistedTable(id)).toMatchObject({ pokerRevision: 4, tableRevision: 4 });
+    expect((await f.commands.readPersistedTable(id))?.pokerRecord.commands).toHaveLength(4);
   } finally { await f.close(); }
 });
 
@@ -159,50 +159,50 @@ test('recovery rejects late pre-recovery Bot results and freshly evaluates the u
     evaluate: () => { const result = Promise.withResolvers<PolicyResult>(); evaluations.push(result); return result.promise; },
   }, actionSelector: new HighestProbabilitySelector() }) });
   try {
-    const t = await f.table(); const id = t.tableSessionId;
-    async function poker(kind: string, revision: number, contents: object = {}) { expect((await f.post('/table-sessions/' + id + '/' + kind, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents })).status).toBe(200); }
+    const t = await f.table(); const id = t.tableId;
+    async function poker(kind: string, revision: number, contents: object = {}) { expect((await f.post('/tables/' + id + '/' + kind, { requestId: randomUUID(), expectedPokerRevision: revision, ...contents })).status).toBe(200); }
     await poker('seat-participant', 0, { participantId: t.bindings[0].participantId, seat: 1 });
     await poker('seat-participant', 1, { participantId: t.bindings[1].participantId, seat: 2 });
     await poker('start-hand', 2); await poker('act', 3, { participantId: t.bindings[0].participantId, action: { type: 'call' } });
     await expect.poll(() => evaluations.length).toBe(1);
-    const body = { requestId: 'unknown-while-thinking', expectedSessionRevision: 4, participantId: t.bindings[1].participantId, playingStrategy: highestProbabilityPlayingStrategy };
+    const body = { requestId: 'unknown-while-thinking', expectedTableRevision: 4, participantId: t.bindings[1].participantId, playingStrategy: highestProbabilityPlayingStrategy };
     f.hold(body.requestId);
-    expect((await f.post('/table-sessions/' + id + '/set-playing-strategy', body)).status).toBe(503);
+    expect((await f.post('/tables/' + id + '/set-playing-strategy', body)).status).toBe(503);
     evaluations[0]!.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] });
-    expect(await f.read(id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, runtimeStatus: { phase: 'recovering' } });
+    expect(await f.read(id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, runtimeStatus: { phase: 'recovering' } });
     expect(evaluations).toHaveLength(1);
     await f.resolve('ROLLBACK');
-    expect(await (await f.post('/table-sessions/' + id + '/set-playing-strategy', body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
+    expect(await (await f.post('/tables/' + id + '/set-playing-strategy', body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
     await expect.poll(() => evaluations.length).toBe(2);
-    expect(await f.commands.readPersistedSession(id)).toMatchObject({ pokerRevision: 4, sessionRevision: 4, botProvenance: [] });
+    expect(await f.commands.readPersistedTable(id)).toMatchObject({ pokerRevision: 4, tableRevision: 4, botProvenance: [] });
     evaluations[1]!.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] });
     await expect.poll(async () => (await f.read(id)).pokerRevision).toBe(5);
-    expect((await f.commands.readPersistedSession(id))?.botProvenance).toHaveLength(1);
+    expect((await f.commands.readPersistedTable(id))?.botProvenance).toHaveLength(1);
   } finally { for (const result of evaluations) result.resolve({ choices: [{ action: { type: 'fold' }, probability: 1 }] }); await f.close(); }
 });
 
-test('creation recovery before a Table Session ID survives restart, commits one seed/session/binding set, and returns its original acknowledgement', async () => {
+test('creation recovery before a table ID survives restart, commits one seed/table/binding set, and returns its original acknowledgement', async () => {
   const f = await fixture();
   try {
     const body = { requestId: 'unknown-creation', bots: [{ name: 'Bot', playingStrategy: baselinePlayingStrategy }] };
     f.hold(body.requestId);
-    expect((await f.post('/table-sessions', body)).status).toBe(503);
+    expect((await f.post('/tables', body)).status).toBe(503);
     expect(await f.list()).toEqual([]);
-    expect((await f.post('/table-sessions', body)).status).toBe(503);
-    expect((await f.post('/table-sessions', { requestId: 'different-creation' })).status).toBe(503);
-    expect((await f.post('/table-sessions', { requestId: 'independent-owner' }, await f.newOwner())).status).toBe(201);
-    expect(await (await f.post('/table-sessions', { ...body, bots: [] })).json()).toMatchObject({ rejection: { code: 'request-id-conflict' } });
+    expect((await f.post('/tables', body)).status).toBe(503);
+    expect((await f.post('/tables', { requestId: 'different-creation' })).status).toBe(503);
+    expect((await f.post('/tables', { requestId: 'independent-owner' }, await f.newOwner())).status).toBe(201);
+    expect(await (await f.post('/tables', { ...body, bots: [] })).json()).toMatchObject({ rejection: { code: 'request-id-conflict' } });
     await f.restart();
-    expect((await f.post('/table-sessions', body)).status).toBe(503);
+    expect((await f.post('/tables', body)).status).toBe(503);
     await f.resolve('COMMIT');
-    const acknowledged = await (await f.post('/table-sessions', body)).json();
+    const acknowledged = await (await f.post('/tables', body)).json();
     expect(acknowledged).toMatchObject({ ok: true, bindings: [{ name: 'You' }, { name: 'Bot' }] });
-    const original = await f.commands.readPersistedSession(acknowledged.tableSessionId);
-    expect(await f.list()).toEqual([acknowledged.tableSessionId]);
+    const original = await f.commands.readPersistedTable(acknowledged.tableId);
+    expect(await f.list()).toEqual([acknowledged.tableId]);
     await f.restart();
-    expect(await (await f.post('/table-sessions', body)).json()).toEqual(acknowledged);
-    expect(await f.commands.readPersistedSession(acknowledged.tableSessionId)).toEqual(original);
-    expect(await f.list()).toEqual([acknowledged.tableSessionId]);
+    expect(await (await f.post('/tables', body)).json()).toEqual(acknowledged);
+    expect(await f.commands.readPersistedTable(acknowledged.tableId)).toEqual(original);
+    expect(await f.list()).toEqual([acknowledged.tableId]);
   } finally { await f.close(); }
 });
 
@@ -210,14 +210,14 @@ test('shutdown invalidates a held pre-COMMIT callback before draining HTTP and p
   const entered = Promise.withResolvers<void>(); const release = Promise.withResolvers<void>();
   const f = await fixture({ mutationTransactionFaults: { beforeCommit: async context => { if (context.requestId === 'closing') { entered.resolve(); await release.promise; } } } });
   try {
-    const t = await f.table(); const path = '/table-sessions/' + t.tableSessionId + '/seat-participant';
+    const t = await f.table(); const path = '/tables/' + t.tableId + '/seat-participant';
     const body = { requestId: 'closing', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 };
     const request = f.post(path, body); await entered.promise;
     const restarting = f.restart();
     const response = await request; expect(response.status).toBe(503); await response.json();
     await restarting;
     release.resolve();
-    expect(await f.commands.readPersistedSession(t.tableSessionId)).toMatchObject({ pokerRevision: 0, pokerRecord: { commands: [] } });
+    expect(await f.commands.readPersistedTable(t.tableId)).toMatchObject({ pokerRevision: 0, pokerRecord: { commands: [] } });
     expect((await f.post(path, body)).status).toBe(200);
   } finally { release.resolve(); await f.close(); }
 });
@@ -227,30 +227,30 @@ test('independent target transactions cannot consume the separate journal pool a
   const f = await fixture({ mutationTransactionFaults: { beforeCommit: async context => { if (context.requestId === 'capacity') { if (++waiting === 10) entered.resolve(); await release.promise; } } } });
   try {
     const tables = []; for (let i = 0; i < 10; i++) tables.push(await f.table());
-    const requests = tables.map(t => f.post('/table-sessions/' + t.tableSessionId + '/seat-participant', { requestId: 'capacity', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 }));
+    const requests = tables.map(t => f.post('/tables/' + t.tableId + '/seat-participant', { requestId: 'capacity', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 }));
     await entered.promise; release.resolve();
     expect((await Promise.all(requests)).map(response => response.status)).toEqual(Array(10).fill(200));
   } finally { release.resolve(); await f.close(); }
 });
 
-test('controller recovery synchronizes assignments and sessionRevision only, retaining the original outcome while current state advances', async () => {
+test('controller recovery synchronizes assignments and tableRevision only, retaining the original outcome while current state advances', async () => {
   const f = await fixture();
   try {
-    const t = await f.table(); const id = t.tableSessionId;
-    const path = '/table-sessions/' + id + '/set-playing-strategy';
-    const body = { requestId: 'unknown-assignment', expectedSessionRevision: 0, participantId: t.bindings[1].participantId, playingStrategy: highestProbabilityPlayingStrategy };
+    const t = await f.table(); const id = t.tableId;
+    const path = '/tables/' + id + '/set-playing-strategy';
+    const body = { requestId: 'unknown-assignment', expectedTableRevision: 0, participantId: t.bindings[1].participantId, playingStrategy: highestProbabilityPlayingStrategy };
     f.hold(body.requestId);
     expect((await f.post(path, body)).status).toBe(503);
-    expect(await f.read(id)).toMatchObject({ pokerRevision: 0, sessionRevision: 0, bindings: [{}, { controller: { playingStrategy: baselinePlayingStrategy } }] });
+    expect(await f.read(id)).toMatchObject({ pokerRevision: 0, tableRevision: 0, bindings: [{}, { controller: { playingStrategy: baselinePlayingStrategy } }] });
     await f.resolve('COMMIT');
-    const original = { ok: true, tableSessionId: id, pokerRevision: 0, sessionRevision: 1 };
+    const original = { ok: true, tableId: id, pokerRevision: 0, tableRevision: 1 };
     expect(await (await f.post(path, body)).json()).toEqual(original);
-    expect(await f.read(id)).toMatchObject({ pokerRevision: 0, sessionRevision: 1, bindings: [{}, { controller: { playingStrategy: highestProbabilityPlayingStrategy } }] });
-    expect((await f.commands.readPersistedSession(id))?.pokerRecord.commands).toEqual([]);
-    expect((await f.post('/table-sessions/' + id + '/seat-participant', { requestId: 'advance', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 })).status).toBe(200);
+    expect(await f.read(id)).toMatchObject({ pokerRevision: 0, tableRevision: 1, bindings: [{}, { controller: { playingStrategy: highestProbabilityPlayingStrategy } }] });
+    expect((await f.commands.readPersistedTable(id))?.pokerRecord.commands).toEqual([]);
+    expect((await f.post('/tables/' + id + '/seat-participant', { requestId: 'advance', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 })).status).toBe(200);
     await f.restart();
     expect(await (await f.post(path, body)).json()).toEqual(original);
-    expect(await f.read(id)).toMatchObject({ pokerRevision: 1, sessionRevision: 2 });
+    expect(await f.read(id)).toMatchObject({ pokerRevision: 1, tableRevision: 2 });
   } finally { await f.close(); }
 });
 
@@ -259,11 +259,11 @@ test('an aborted rejection-only creation releases its owner for a new request wh
   try {
     const body = { requestId: 'unknown-invalid-creation', configuration: { seatCount: 1 } };
     f.hold(body.requestId);
-    expect((await f.post('/table-sessions', body)).status).toBe(503);
+    expect((await f.post('/tables', body)).status).toBe(503);
     await f.restart(); await f.resolve('ROLLBACK');
-    const fresh = await f.post('/table-sessions', { requestId: 'new-valid-creation' });
+    const fresh = await f.post('/tables', { requestId: 'new-valid-creation' });
     expect(fresh.status).toBe(201);
-    expect(await (await f.post('/table-sessions', body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
+    expect(await (await f.post('/tables', body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
     expect(await f.list()).toHaveLength(1);
   } finally { await f.close(); }
 });
@@ -272,12 +272,12 @@ test('an ambiguously aborted attempt survives restart as confirmed noncommit and
   const f = await fixture();
   try {
     const t = await f.table();
-    const path = '/table-sessions/' + t.tableSessionId + '/seat-participant';
+    const path = '/tables/' + t.tableId + '/seat-participant';
     const body = { requestId: 'aborted-seat', expectedPokerRevision: 0, participantId: t.bindings[0].participantId, seat: 1 };
     f.hold(body.requestId);
     expect((await f.post(path, body)).status).toBe(503);
     await f.restart();
-    expect(await f.read(t.tableSessionId)).toMatchObject({ pokerRevision: 0, runtimeStatus: { phase: 'recovering' }, view: { state: { participants: [] } } });
+    expect(await f.read(t.tableId)).toMatchObject({ pokerRevision: 0, runtimeStatus: { phase: 'recovering' }, view: { state: { participants: [] } } });
     expect(await (await f.post(path, { ...body, seat: 2 })).json()).toMatchObject({ rejection: { code: 'request-id-conflict' } });
     await f.resolve('ROLLBACK');
     const aborted = await f.post(path, body);
@@ -285,7 +285,7 @@ test('an ambiguously aborted attempt survives restart as confirmed noncommit and
     expect(await aborted.json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
     await f.restart();
     expect(await (await f.post(path, body)).json()).toMatchObject({ rejection: { code: 'commit-not-applied' } });
-    expect(await f.commands.readPersistedSession(t.tableSessionId)).toMatchObject({ pokerRevision: 0, sessionRevision: 0, pokerRecord: { commands: [] } });
+    expect(await f.commands.readPersistedTable(t.tableId)).toMatchObject({ pokerRevision: 0, tableRevision: 0, pokerRecord: { commands: [] } });
     expect((await f.post(path, { ...body, requestId: 'deliberate-new-attempt' })).status).toBe(200);
   } finally { await f.close(); }
 });

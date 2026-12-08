@@ -21,7 +21,7 @@ export function joinProblem(rejection: { code: string; message: string } | undef
   if (!rejection) return { field: 'form', message: 'Couldn’t join this table. Check your connection and try again.' };
   switch (rejection.code) {
     case 'wrong-table-password': return { field: 'tablePassword', message: `That password isn’t right. Check it with ${ownerName} and try again.` };
-    case 'table-password-required': return { field: 'tablePassword', message: `Enter the Table Password. ${ownerName} can tell you what it is.` };
+    case 'table-password-required': return { field: 'tablePassword', message: `Enter the table password. ${ownerName} can tell you what it is.` };
     case 'name-taken': case 'invalid-display-name': case 'display-name-required': return { field: 'displayName', message: rejection.message };
     default: return { field: 'form', message: rejection.message };
   }

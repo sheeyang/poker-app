@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import WebSocket from 'ws';
-import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, strategyToken, type AnalysisUpdate, type ConcreteAction, type ObservableGameView, type ObservableTableSession, type ProgressUpdate, type ScoreSummary, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
+import { baselinePlayingStrategy, defaultTrainerConfiguration, highestProbabilityPlayingStrategy, strategyToken, type AnalysisUpdate, type ConcreteAction, type ObservableGameView, type ObservableTable, type ProgressUpdate, type ScoreSummary, type ServerLiveMessage, type StrategyDescriptor } from '@poker/contracts';
 import { HighestProbabilitySelector, type PolicyResult } from '@poker/strategies';
 import { createServer } from '../src/server.js';
-import type { TableSessionControllerCommands } from '../src/mutations.js';
+import type { TableControllerCommands } from '../src/mutations.js';
 import { InstantClock } from './fixtures/clock.js';
 import { nameGuest } from './fixtures/guest.js';
 
@@ -38,7 +38,7 @@ async function fixture() {
   await administration.query('CREATE SCHEMA "' + schema + '"');
   const evaluations: Evaluation[] = [];
   let holding = false, failing = 0;
-  let controller!: TableSessionControllerCommands;
+  let controller!: TableControllerCommands;
   const answer = (evaluation: Evaluation) => { evaluation.answered = true; evaluation.result.resolve(settle(evaluation.view)); };
   const server = await createServer({ journalConnectionTimeoutMs: 10_000, clock, databaseUrl: databaseUrl!, schema, automaticBots: false, jobRunnerOptions: { concurrency: 16, maximumQueued: 16 },
     onControllerCommandsReady: commands => { controller = commands; },
@@ -59,16 +59,16 @@ async function fixture() {
   }
   /** A heads-up Practice Table of the User's, the User on the button and the Bot in the big blind. */
   async function practice(cookie: string) {
-    const created = await (await post('/table-sessions', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
-    const t = { id: created.tableSessionId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
+    const created = await (await post('/tables', cookie, { requestId: randomUUID(), bots: [{ name: 'Rex', playingStrategy: baselinePlayingStrategy }] })).json();
+    const t = { id: created.tableId as string, cookie, player: created.bindings[0].participantId as string, bot: created.bindings[1].participantId as string };
     await command(t, 'seat-participant', { participantId: t.player, seat: 1 });
     await command(t, 'seat-participant', { participantId: t.bot, seat: 4 });
     return t;
   }
   type Table = Awaited<ReturnType<typeof practice>>;
-  const read = async (t: Table): Promise<ObservableTableSession> => (await get('/table-sessions/' + t.id, t.cookie)).json();
+  const read = async (t: Table): Promise<ObservableTable> => (await get('/tables/' + t.id, t.cookie)).json();
   async function command(t: Table, kind: string, contents: object = {}) {
-    const response = await post('/table-sessions/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
+    const response = await post('/tables/' + t.id + '/' + kind, t.cookie, { requestId: randomUUID(), expectedPokerRevision: (await read(t)).pokerRevision, ...contents });
     expect(response.status).toBe(200);
   }
   const playerAct = (t: Table, action: ConcreteAction) => command(t, 'act', { participantId: t.player, action });
@@ -83,11 +83,11 @@ async function fixture() {
     }
   }
   const configure = async (cookie: string, referenceStrategy: StrategyDescriptor) => expect((await fetch(base + '/api/trainer-configuration', { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), trainerConfiguration: { ...defaultTrainerConfiguration, referenceStrategy } }) })).status).toBe(200);
-  const summaryPath = (t: Table, requestId: string) => '/table-sessions/' + t.id + '/summaries/' + requestId;
-  /** The Session summary, the Hand's, and Table History's (which may name a Strategy to compare), each asked for explicitly. */
-  const session = async (t: Table): Promise<ScoreSummary> => (await post('/table-sessions/' + t.id + '/session-summaries', t.cookie, {})).json();
-  const hand = async (t: Table, handId = 'hand-1'): Promise<ScoreSummary> => (await post('/table-sessions/' + t.id + '/hand-summaries', t.cookie, { handId })).json();
-  const history = async (t: Table, strategy?: StrategyDescriptor): Promise<ScoreSummary> => (await post('/table-sessions/' + t.id + '/session-summaries', t.cookie, { history: true, ...(strategy ? { strategy } : {}) })).json();
+  const summaryPath = (t: Table, requestId: string) => '/tables/' + t.id + '/summaries/' + requestId;
+  /** The Table summary, the Hand's, and Table History's (which may name a Strategy to compare), each asked for explicitly. */
+  const table = async (t: Table): Promise<ScoreSummary> => (await post('/tables/' + t.id + '/table-summaries', t.cookie, {})).json();
+  const hand = async (t: Table, handId = 'hand-1'): Promise<ScoreSummary> => (await post('/tables/' + t.id + '/hand-summaries', t.cookie, { handId })).json();
+  const history = async (t: Table, strategy?: StrategyDescriptor): Promise<ScoreSummary> => (await post('/tables/' + t.id + '/table-summaries', t.cookie, { history: true, ...(strategy ? { strategy } : {}) })).json();
   const summary = async (t: Table, requestId: string): Promise<ScoreSummary> => (await get(summaryPath(t, requestId), t.cookie)).json();
   const retry = (t: Table, requestId: string) => post(summaryPath(t, requestId) + '/retry', t.cookie, {});
   const idle = () => expect.poll(() => evaluations.every(evaluation => evaluation.answered)).toBe(true);
@@ -97,7 +97,7 @@ async function fixture() {
     await expect.poll(() => waiting(strategy).length).toBeGreaterThan(0);
     answer(waiting(strategy)[0]!);
   }
-  return { base, guest, practice, checkDown, configure, session, hand, history, summary, retry, idle, answerOne, evaluations,
+  return { base, guest, practice, checkDown, configure, table, hand, history, summary, retry, idle, answerOne, evaluations,
     hold() { holding = true; },
     release() { holding = false; for (const evaluation of evaluations) if (!evaluation.answered) answer(evaluation); },
     fail(count: number) { failing = count; },
@@ -140,14 +140,14 @@ test("a table's summaries report succeeded and total in every response, and a su
   const t = await fourDecisions();
   f.hold();
   try {
-    const pending = await f.session(t);
+    const pending = await f.table(t);
     expect(pending).toMatchObject({ status: 'pending', decisionCount: 4, progress: { succeeded: 0, total: 4 } });
     expect(await f.summary(t, pending.requestId)).toMatchObject({ status: 'pending', progress: { succeeded: 0, total: 4 } });
     await f.answerOne();
     await expect.poll(async () => (await f.summary(t, pending.requestId)).progress).toEqual({ succeeded: 1, total: 4 });
   } finally { f.release(); }
   const cookie = await f.guest('Bea');
-  const none = await f.session(await f.practice(cookie));
+  const none = await f.table(await f.practice(cookie));
   expect(none).toMatchObject({ status: 'empty', progress: { succeeded: 0, total: 0 } });
 });
 
@@ -156,15 +156,15 @@ test('a User hears at most one progress message a second for their table summari
   const tab = await listen(t.cookie);
   f.hold();
   try {
-    // The Session summary, the same Hand's summary, and Table History's summary under a Strategy to compare.
-    const whole = await f.session(t), first = await f.hand(t), shown = await f.history(t, compared);
+    // The Table summary, the same Hand's summary, and Table History's summary under a Strategy to compare.
+    const whole = await f.table(t), first = await f.hand(t), shown = await f.history(t, compared);
     expect([whole.progress, first.progress, shown.progress]).toEqual([{ succeeded: 0, total: 4 }, { succeeded: 0, total: 4 }, { succeeded: 0, total: 4 }]);
     await pause();
     expect(tab.progress()).toEqual([]);
     const requests = [whole.requestId, first.requestId, shown.requestId];
     /** The latest counts over HTTP of the requests still pending, in a message's shape. */
     const latest = async () => Object.fromEntries((await Promise.all(requests.map(requestId => f.summary(t, requestId)))).filter(each => each.status === 'pending').map(each => [each.requestId, ['summary', each.progress.succeeded, each.progress.total]]));
-    // The first analysis to finish is told at once. The Hand's summary and the Session summary share it.
+    // The first analysis to finish is told at once. The Hand's summary and the Table summary share it.
     await f.answerOne();
     await expect.poll(() => tab.progress().length).toBe(1);
     const message = tab.progress()[0]!;
@@ -209,8 +209,8 @@ test('a User hears at most one progress message a second for their table summari
     if (message.type === 'progress') for (const entry of message.progress) expect(notified.has(entry.requestId)).toBe(false);
   }
   for (const notice of tab.notices()) {
-    expect(notice).toMatchObject({ tableSessionId: t.id, resource: 'summary', status: 'complete' });
-    expect(Object.keys(notice).sort()).toEqual(['attemptId', 'requestId', 'resource', 'status', 'tableSessionId', 'type']);
+    expect(notice).toMatchObject({ tableId: t.id, resource: 'summary', status: 'complete' });
+    expect(Object.keys(notice).sort()).toEqual(['attemptId', 'requestId', 'resource', 'status', 'tableId', 'type']);
     expect(await f.summary(t, notice.requestId)).toMatchObject({ status: 'complete', attemptId: notice.attemptId, progress: { succeeded: 4, total: 4 } });
   }
 });
@@ -219,9 +219,9 @@ test('a failed table summary publishes its failure, and its Retry follows progre
   const t = await fourDecisions();
   const tab = await listen(t.cookie);
   const noticesOf = (requestId: string) => tab.notices().filter(notice => notice.requestId === requestId);
-  // One analysis fails: the Session summary is in Error as soon as it has, however the others go.
+  // One analysis fails: the Table summary is in Error as soon as it has, however the others go.
   f.fail(1);
-  const failing = await f.session(t);
+  const failing = await f.table(t);
   await expect.poll(() => noticesOf(failing.requestId).map(notice => notice.status)).toEqual(['error']);
   expect(await f.summary(t, failing.requestId)).toMatchObject({ status: 'error', attemptId: failing.attemptId });
   expect(noticesOf(failing.requestId)[0]!.attemptId).toBe(failing.attemptId);
@@ -249,7 +249,7 @@ test("a User's connections hear progress and notices of their own table summarie
   f.hold();
   const asked: Record<'ann' | 'ben', string[]> = { ann: [], ben: [] };
   try {
-    for (const [who, t] of [['ann', ann], ['ben', ben]] as const) asked[who].push((await f.session(t)).requestId, (await f.hand(t)).requestId, (await f.history(t, compared)).requestId);
+    for (const [who, t] of [['ann', ann], ['ben', ben]] as const) asked[who].push((await f.table(t)).requestId, (await f.hand(t)).requestId, (await f.history(t, compared)).requestId);
     // Both Users' analyses finish a few at a time, each second's worth told together.
     for (let round = 0; round < 4; round++) {
       await f.answerOne();
@@ -279,7 +279,7 @@ test('progress and notices of table summaries carry counts and identities only: 
   const tab = await listen(t.cookie);
   f.hold();
   try {
-    const request = await f.session(t);
+    const request = await f.table(t);
     await f.answerOne();
     await expect.poll(() => tab.progress().length).toBe(1);
     expect(tab.progress()[0]).toEqual({ type: 'progress', progress: [{ resource: 'summary', requestId: request.requestId, succeeded: 1, total: 4 }] });

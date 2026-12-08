@@ -5,29 +5,57 @@ import { formatAndStakes, modeLabel } from './table-model.js';
 /** Each mode's list: the Practice screen and the Online screen. */
 export const listPath = (mode: TableMode) => `/${mode}` as const;
 /** A table's one address, under its own mode. */
-export const tablePath = (mode: TableMode, tableSessionId: string) => `/${mode}/${tableSessionId}`;
+export const tablePath = (mode: TableMode, tableId: string) => `/${mode}/${tableId}`;
+/**
+ * What a Table History address keeps as the viewer moves around it: which Hands the ledger lists (`hands`, only those
+ * they were dealt into when `dealt-in`), and the Practice or Online page they came from (`from`), which its back link
+ * returns to with its sheet and filters as they were.
+ */
+export interface HistoryContext { readonly hands?: 'dealt-in'; readonly from?: string }
+
 /**
  * A table's Table History: its own screen, under its own address and mode. `hand` opens it at that Hand's replay, and
- * `step` at that Replay Step of it (`stepKey`); a step needs its Hand.
+ * `step` at that Replay Step of it (`stepKey`); a step needs its Hand. `context` carries the ledger's choice and the page
+ * the viewer came from.
  */
-export const historyPath = (mode: TableMode, tableSessionId: string, handId?: string, step?: string, compare?: readonly StrategyDescriptor[]) => {
+export const historyPath = (mode: TableMode, tableId: string, handId?: string, step?: string, compare?: readonly StrategyDescriptor[], context: HistoryContext = {}) => {
   const compared = compareParam(compare ?? []);
-  const query = [handId ? `hand=${handId}` : '', handId && step ? `step=${step}` : '', compared ? `compare=${compared}` : ''].filter(Boolean).join('&');
-  return `${tablePath(mode, tableSessionId)}/history${query ? `?${query}` : ''}`;
+  const from = returnPath(context.from);
+  const query = [handId ? `hand=${handId}` : '', handId && step ? `step=${step}` : '', compared ? `compare=${compared}` : '',
+    context.hands === 'dealt-in' ? 'hands=dealt-in' : '', from ? `from=${encodeURIComponent(from)}` : ''].filter(Boolean).join('&');
+  return `${tablePath(mode, tableId)}/history${query ? `?${query}` : ''}`;
 };
+
+/**
+ * A page Table History may lead back to: a Practice or Online page, with its search (its open sheet and its filters),
+ * and nothing else, so an address can never send the viewer anywhere outside the app. Undefined for anything else.
+ */
+export function returnPath(from: unknown): string | undefined {
+  return typeof from === 'string' && from.length <= 2000 && /^\/(?:practice|online)(?:\?[^#\s]*)?$/.test(from) ? from : undefined;
+}
+
+/** What Table History's back link says for the page it returns to: the Session open there, Found hands, or the page itself. */
+export function returnLabel(from: string): string {
+  const [path, query = ''] = from.split('?');
+  const search = new URLSearchParams(query);
+  const session = /:([1-9]\d*)$/.exec(search.get('session') ?? '');
+  if (session) return `Back to Session ${session[1]}`;
+  if (search.get('find') === 'hands') return 'Back to Found hands';
+  return `Back to ${modeLabel(path === '/online' ? 'online' : 'practice')} tables`;
+}
 /**
  * What an address's path names, the inverse of `listPath` and `tablePath`: a mode's section, and the table in it when
  * there is one; undefined outside the two modes. The table ID is as written: whether it names a table is for the server.
  */
-export function parseAddress(pathname: string): { readonly mode: TableMode; readonly tableSessionId?: string; readonly history?: true } | undefined {
+export function parseAddress(pathname: string): { readonly mode: TableMode; readonly tableId?: string; readonly history?: true } | undefined {
   const [, first, second, third] = pathname.split('/');
   if (first !== 'practice' && first !== 'online') return undefined;
   if (!second) return { mode: first };
-  return third === 'history' ? { mode: first, tableSessionId: second, history: true } : { mode: first, tableSessionId: second };
+  return third === 'history' ? { mode: first, tableId: second, history: true } : { mode: first, tableId: second };
 }
 
 /** An Online Table's Join Link: its own address, which never changes and which anyone at the table can pass on (ADR-0033). */
-export const joinLink = (origin: string, tableSessionId: string) => origin + tablePath('online', tableSessionId);
+export const joinLink = (origin: string, tableId: string) => origin + tablePath('online', tableId);
 
 /** The table read as its visitor got it: the table, for a Participant, or "not found" for anyone else. */
 type TableRead = { readonly mode: TableMode } | 'not-found';
@@ -59,8 +87,8 @@ export type TableAddressOutcome =
 /** The Join Link's preview as its visitor got it: what it opens, or that there is no Online Table there, or that it closed. */
 export type PreviewRead = JoinLinkPreview | 'not-found' | 'closed';
 
-export function tableAddress(routeMode: TableMode, tableSessionId: string, read: TableRead, preview?: PreviewRead): TableAddressOutcome | undefined {
-  if (read !== 'not-found') return read.mode === routeMode ? { show: 'table' } : { show: 'corrected', to: tablePath(read.mode, tableSessionId) };
+export function tableAddress(routeMode: TableMode, tableId: string, read: TableRead, preview?: PreviewRead): TableAddressOutcome | undefined {
+  if (read !== 'not-found') return read.mode === routeMode ? { show: 'table' } : { show: 'corrected', to: tablePath(read.mode, tableId) };
   if (!joinPreviewWanted(routeMode, read)) return { show: 'missing' };
   if (preview === undefined) return undefined;
   if (preview === 'not-found') return { show: 'missing' };
@@ -75,20 +103,20 @@ export const joinPreviewWanted = (routeMode: TableMode, read: TableRead) => rout
  * Where a refusal to create, join or return to an Online Table sends a User who is already at another one: their
  * Current Table, and its format and stakes when their saved tables list it. Undefined for any other failure.
  */
-export function currentTableRefusal(error: unknown, saved: readonly SavedTable[] | undefined): { readonly tableSessionId: string; readonly table?: string } | undefined {
+export function currentTableRefusal(error: unknown, saved: readonly SavedTable[] | undefined): { readonly tableId: string; readonly table?: string } | undefined {
   if (!(error instanceof RequestFailure) || error.code !== 'current-table-elsewhere' || !error.currentTableId) return undefined;
-  const tableSessionId = error.currentTableId;
-  const listed = saved?.find(table => table.tableSessionId === tableSessionId);
+  const tableId = error.currentTableId;
+  const listed = saved?.find(table => table.tableId === tableId);
   return listed?.seatCount !== undefined && listed.stakes
-    ? { tableSessionId, table: formatAndStakes(listed.seatCount, listed.stakes.smallBlind, listed.stakes.bigBlind) } : { tableSessionId };
+    ? { tableId, table: formatAndStakes(listed.seatCount, listed.stakes.smallBlind, listed.stakes.bigBlind) } : { tableId };
 }
 
-export type AnalysisTab ='live' | 'hand' | 'session';
+export type AnalysisTab ='live' | 'hand' | 'table';
 /** The analysis tab an address names; anything absent or invalid names none, and the current default applies. */
 export function analysisTabParam(value: unknown): AnalysisTab | undefined {
-  return value === 'live' || value === 'hand' || value === 'session' ? value : undefined;
+  return value === 'live' || value === 'hand' || value === 'table' ? value : undefined;
 }
-/** The search a table route accepts: `analysis=live|hand|session`. */
+/** The search a table route accepts: `analysis=live|hand|table`. */
 export function tableSearch(search: Record<string, unknown>): { analysis?: AnalysisTab } {
   const analysis = analysisTabParam(search.analysis);
   return analysis ? { analysis } : {};
@@ -115,15 +143,19 @@ export function comparedStrategies(compare: unknown): StrategyDescriptor[] {
  * The search a Table History route accepts: `hand=hand-N`, the Hand to replay, and with it `step`, the Replay Step to open
  * it at: `decision-N` (before that decision), `flop`, `turn`, `river` (after that street's reveal) or `result`; and
  * `compare`, the Strategies compared beside the Reference Strategy (`compareParam`), at the viewer's decisions and in the
- * table's Score Summary. Only the step needs its Hand.
+ * table's Score Summary. Only the step needs its Hand. The context (`HistoryContext`): `hands=dealt-in`, and `from`, a
+ * Practice or Online page (`returnPath`).
  */
-export function historySearch(search: Record<string, unknown>): { hand?: string; step?: string; compare?: string } {
+export function historySearch(search: Record<string, unknown>): { hand?: string; step?: string; compare?: string } & HistoryContext {
   const compare = compareParam(comparedStrategies(search.compare));
-  if (typeof search.hand !== 'string' || !/^hand-[0-9]+$/.test(search.hand)) return compare ? { compare } : {};
+  const from = returnPath(search.from);
+  const context = { ...(search.hands === 'dealt-in' ? { hands: 'dealt-in' as const } : {}), ...(from ? { from } : {}) };
+  if (typeof search.hand !== 'string' || !/^hand-[0-9]+$/.test(search.hand)) return { ...(compare ? { compare } : {}), ...context };
   return {
     hand: search.hand,
     ...(typeof search.step === 'string' && /^(?:decision-[0-9]+|flop|turn|river|result)$/.test(search.step) ? { step: search.step } : {}),
     ...(compare ? { compare } : {}),
+    ...context,
   };
 }
 

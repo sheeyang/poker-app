@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
-import type { ConcreteAction, ObservableTableSession } from '@poker/contracts';
+import type { ConcreteAction, ObservableTable } from '@poker/contracts';
 import { RequestFailure } from '@poker/client';
 import { Icon } from './icons.js';
 import { actionLabel, chips, potTotal, presetTotal, type SizedAction } from './table-model.js';
-import { useSession, type Command } from './session.js';
+import { useTrainerStore, type Command } from './trainer-store.js';
 import { nextHandLabel, waitingDetail, type NextHandStatus } from './online-status.js';
 import { afterHandRequestOf, afterHandRequestLabel } from './self-service.js';
 
@@ -32,11 +32,11 @@ export function CommandFeedback({ command }: { command: Command }) {
 
 /**
  * `actionOpen`: the viewer's Action Window is open now, on the estimated server clock, and its Action Deadline
- * has not been reached. `countdown`: whole seconds left before the acting Participant's Action Deadline, if any.
+ * has not been reached. The time left to act is on the acting seat, not here.
  * `dealOpen`: the last Hand has ended (the Settle after its payout) and its After-Hand Requests are applied, so Deal (and Rebuy & deal) is available.
  * `nextHand`: between Hands at an Online Table, the Next-Hand Countdown or why there is none.
  */
-export function ActionTray({ table, actionOpen, countdown, dealOpen, nextHand, command, openSettings, review, online }: { table: ObservableTableSession; actionOpen: boolean; countdown?: number; dealOpen: boolean; nextHand?: NextHandStatus; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
+export function ActionTray({ table, actionOpen, dealOpen, nextHand, command, openSettings, review, online }: { table: ObservableTable; actionOpen: boolean; dealOpen: boolean; nextHand?: NextHandStatus; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
   const state = table.view.state;
   const viewerId = table.viewerParticipantId;
   const participant = state.participants.find(p => p.participantId === viewerId);
@@ -45,20 +45,17 @@ export function ActionTray({ table, actionOpen, countdown, dealOpen, nextHand, c
   const busy = blocked || !actionOpen;
   const submit = (action: 'start' | ConcreteAction) => {
     const metadata = { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision };
-    command.submit(action === 'start' ? { tableId: table.tableSessionId, kind: 'start', body: metadata } : { tableId: table.tableSessionId, kind: 'act', body: { ...metadata, participantId: viewerId, action } });
+    command.submit(action === 'start' ? { tableId: table.tableId, kind: 'start', body: metadata } : { tableId: table.tableId, kind: 'act', body: { ...metadata, participantId: viewerId, action } });
   };
   const sized = state.legalActions.find((a): a is SizedAction => 'minimum' in a);
   if (state.status !== 'active-hand') return table.mode === 'online' ? <OnlineBetweenHands table={table} nextHand={nextHand} busy={blocked} handEnded={dealOpen} command={command} openSettings={openSettings} review={review} online={online} /> : <NextHand table={table} busy={blocked || !dealOpen} openSettings={openSettings} review={review} />;
   // A Timeout Action at an Online Table queues the viewer's sit-out, so they learn it while the Hand plays on.
   const pending = afterHandRequestOf(table, viewerId);
   const watching = participant?.seat == null;
-  if (state.actorId !== viewerId) return <div className="action-tray idle-tray" role="status"><div><strong>{participant?.folded ? 'You folded.' : participant?.allIn ? 'You’re all-in.' : participant?.sittingOut ? 'You’re sitting out.' : watching ? 'You’re watching this hand.' : 'The hand is in play.'}</strong><p>{pending ? `${afterHandRequestLabel(pending)}. ` : ''}{table.runtimeStatus?.phase === 'failed' && table.mode === 'practice' ? 'Use Retry bot decision above the table to continue.' : `Waiting for ${table.bindings.find(b => b.participantId === state.actorId)?.name ?? 'the table'}.`}{watching && online ? ' Sit down now to be dealt in from the next hand.' : ''}</p></div>
+  if (state.actorId !== viewerId) return <div className="action-tray idle-tray" role="status"><div><strong>{participant?.folded ? 'You folded.' : participant?.allIn ? 'You’re all-in.' : participant?.sittingOut ? 'You’re sitting out.' : watching ? 'You’re watching this hand.' : 'The hand is in play.'}</strong><p>{pending ? `${afterHandRequestLabel(pending)}. ` : ''}{table.runtimeStatus?.phase === 'failed' && table.mode === 'practice' ? 'Use Try again above the table to continue.' : `Waiting for ${table.bindings.find(b => b.participantId === state.actorId)?.name ?? 'the table'}.`}{watching && online ? ' Sit down now to be dealt in from the next hand.' : ''}</p></div>
     {/* Taking a Seat at an Online Table never waits for the Hand: the newcomer is dealt in from the next one. */}
     <span className="waiting-dots" aria-hidden="true"><i /><i /><i /></span></div>;
   return <div className="action-tray">
-    {countdown !== undefined && <p className={`action-deadline${countdown <= 5 ? ' deadline-near' : ''}`} role="timer">{countdown > 0
-      ? <><strong>{countdown}s</strong> to act</>
-      : <><strong>Time’s up.</strong> {state.legalActions.some(a => a.type === 'check') ? 'Checking' : 'Folding'} for you…</>}</p>}
     <div className="action-context"><span>Stack {chips(participant?.stack ?? 0)} chips</span></div>
     <div className="quick-actions">{state.legalActions.filter(a => !('minimum' in a)).map(a => <button className={`action-button action-${a.type}`} key={a.type} disabled={busy} onClick={() => submit({ type: a.type } as ConcreteAction)}><span>{actionLabel({ type: a.type } as ConcreteAction)}</span>{a.type === 'call' && <strong>{chips(state.amountToCall ?? 0)}</strong>}</button>)}</div>
     {sized && <Sizing key={`${state.decisionId}-${sized.type}`} action={sized} table={table} disabled={busy} submit={submit} />}
@@ -69,7 +66,7 @@ export function ActionTray({ table, actionOpen, countdown, dealOpen, nextHand, c
  * Online Tables deal Hands themselves, so between Hands a Participant follows the Next-Hand Countdown, chooses a
  * seat, returns from sitting out (always their own explicit choice), or reviews.
  */
-function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSettings, review, online }: { table: ObservableTableSession; nextHand?: NextHandStatus; busy: boolean; handEnded: boolean; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
+function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSettings, review, online }: { table: ObservableTable; nextHand?: NextHandStatus; busy: boolean; handEnded: boolean; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
   const state = table.view.state;
   const viewer = state.participants.find(p => p.participantId === table.viewerParticipantId);
   const decisions = table.view.history.find(h => h.handId === state.handId)?.decisions.filter(d => d.action.participantId === table.viewerParticipantId) ?? [];
@@ -79,13 +76,13 @@ function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSet
   // While the table cannot deal, the tray names what it is waiting for and offers the way forward.
   const reason = nextHand?.kind === 'waiting' ? nextHand.reason : undefined;
   const needsParticipants = reason?.kind === 'participants';
-  const resume = () => command.submit({ tableId: table.tableSessionId, kind: 'manage', operation: 'set-sitting-out', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId: table.viewerParticipantId, sittingOut: false } });
+  const resume = () => command.submit({ tableId: table.tableId, kind: 'manage', operation: 'set-sitting-out', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId: table.viewerParticipantId, sittingOut: false } });
   const detail = pending ? `${afterHandRequestLabel(pending)}.` : reason ? waitingDetail(reason, table.viewerParticipantId === table.ownerParticipantId, !!online?.addBot) : sittingOut ? 'You’re sitting out, so you’re not dealt in until you return.' : seated ? 'Hands at an online table are dealt automatically.' : 'You’re watching. Take an open seat to play; you’re dealt in from the next hand.';
   return <div className="action-tray idle-tray next-hand online-next-hand">
     <div className="next-hand-copy" role="timer"><strong>{nextHandLabel(nextHand) ?? 'Waiting for the next hand'}</strong><p>{detail}</p></div>
     <div className="next-hand-actions">
       {state.status === 'completed-hand' && review && decisions.length > 0 && <button className="quiet-button" onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
-      {needsParticipants && online?.addBot && <button className="quiet-button" disabled={busy} onClick={online.addBot}>Add a Bot</button>}
+      {needsParticipants && online?.addBot && <button className="quiet-button" disabled={busy} onClick={online.addBot}>Add a bot</button>}
       {needsParticipants && online?.openJoinLink && <button className="primary" onClick={online.openJoinLink}><Icon name="link" size={18} />Share join link</button>}
       {/* A stack shows its winnings once the payout is presented, so an empty stack waits for it before offering a rebuy. */}
       {seated && !pending && (viewer.stack === 0
@@ -95,24 +92,24 @@ function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSet
   </div>;
 }
 
-function NextHand({ table, busy, openSettings, review }: { table: ObservableTableSession; busy: boolean; openSettings: () => void; review?: (decisionId?: string) => void }) {
-  const state = table.view.state, setup = useSession(s => s.setup), setSetup = useSession(s => s.setSetup);
+function NextHand({ table, busy, openSettings, review }: { table: ObservableTable; busy: boolean; openSettings: () => void; review?: (decisionId?: string) => void }) {
+  const state = table.view.state, setup = useTrainerStore(s => s.setup), setSetup = useTrainerStore(s => s.setSetup);
   const viewer = state.participants.find(p => p.participantId === table.viewerParticipantId);
   const refills = state.participants.filter(p => p.seat !== null && p.stack === 0 && (!p.sittingOut || p === viewer));
   const needsSeat = viewer?.seat == null;
   const available = state.participants.filter(p => p.seat !== null && (!p.sittingOut || p === viewer)).length + (needsSeat ? 1 : 0);
-  const preparing = setup?.tableId === table.tableSessionId;
+  const preparing = setup?.tableId === table.tableId;
   const decisions = table.view.history.find(h => h.handId === state.handId)?.decisions.filter(d => d.action.participantId === table.viewerParticipantId) ?? [];
   return <div className="action-tray idle-tray next-hand">
     {(preparing || refills.length > 0 || needsSeat || viewer?.sittingOut) && <p>{preparing ? 'Preparing your next hand…' : refills.length ? `${refills.map(p => p === viewer ? 'You' : table.bindings.find(b => b.participantId === p.participantId)?.name).join(', ')}: rebuy to ${chips(table.view.configuration.defaultBuyIn)} chips each.` : needsSeat ? 'We’ll return you to an open seat.' : 'You’ll return from sitting out.'}</p>}
     <div className="next-hand-actions">
     {state.status === 'completed-hand' && review && <button className="quiet-button" disabled={!decisions.length} onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
-    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a Bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || preparing} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableSessionId, afterHandId: state.handId ?? null })}><Icon name="cards" />{refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
+    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || preparing} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableId, afterHandId: state.handId ?? null })}><Icon name="cards" />{refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
     </div>
   </div>;
 }
 
-function Sizing({ action, table, disabled, submit }: { action: SizedAction; table: ObservableTableSession; disabled: boolean; submit: (action: ConcreteAction) => void }) {
+function Sizing({ action, table, disabled, submit }: { action: SizedAction; table: ObservableTable; disabled: boolean; submit: (action: ConcreteAction) => void }) {
   const [amount, setAmount] = useState(String(action.minimum));
   const help = useId();
   const viewerId = table.viewerParticipantId;

@@ -1,4 +1,4 @@
-import { actionTimeLimits, type ObservableTableSession } from '@poker/contracts';
+import { actionTimeLimits, type ObservableTable } from '@poker/contracts';
 import { useState } from 'react';
 import { optionChanges, optionControls, tablePasswordControl } from './owner-controls.js';
 import { tablePasswordProblem } from './online-setup.js';
@@ -6,13 +6,13 @@ import { PasswordField } from './password-input.js';
 import { Dialog } from './dialog.js';
 import { CommandFeedback } from './controls.js';
 import { chips, modeLabel, participantName } from './table-model.js';
-import type { Command } from './session.js';
+import type { Command } from './trainer-store.js';
 
 /**
  * Table-wide configuration only. Participants and stacks are managed from the table. Everything here is applied
  * together by one Apply button; the changes are sent one after another, and the first one the server refuses stops the rest.
  */
-export function TableSettings({ table, command, handOpen, close }: { table: ObservableTableSession; command: Command; handOpen: boolean; close: () => void }) {
+export function TableSettings({ table, command, handOpen, close }: { table: ObservableTable; command: Command; handOpen: boolean; close: () => void }) {
   const busy = command.busy || table.runtimeStatus?.phase === 'recovering';
   return <Dialog title="Table options" close={close}>
     <div className="settings-summary"><span>{modeLabel(table.mode)} · No-limit Hold’em</span><strong>{chips(table.view.configuration.smallBlind)} / {chips(table.view.configuration.bigBlind)} chips</strong><span>{table.view.configuration.seatCount} seats · Ante {chips(table.view.configuration.ante)}</span></div>
@@ -23,7 +23,7 @@ export function TableSettings({ table, command, handOpen, close }: { table: Obse
   </Dialog>;
 }
 
-function SettingsForm({ table, command, handOpen, busy }: { table: ObservableTableSession; command: Command; handOpen: boolean; busy: boolean }) {
+function SettingsForm({ table, command, handOpen, busy }: { table: ObservableTable; command: Command; handOpen: boolean; busy: boolean }) {
   const owner = table.viewerParticipantId === table.ownerParticipantId;
   const rules = optionControls(table, handOpen), password = tablePasswordControl(table);
   const rulesLocked = !rules.editable || busy;
@@ -44,9 +44,9 @@ function SettingsForm({ table, command, handOpen, busy }: { table: ObservableTab
     if (!canApply) return;
     try {
       // The rules go first: they name the table's revision, which a password change would move on.
-      if (ruleChanges) await command.run({ kind: 'options', tableId: table.tableSessionId, body: { requestId: crypto.randomUUID(), expectedSessionRevision: table.sessionRevision, options: ruleChanges } });
-      if (passwordChange) await command.run({ kind: 'password', tableId: table.tableSessionId, body: { requestId: crypto.randomUUID(), tablePassword: removePassword ? null : typed } });
-      if (buttonChange) await command.run({ kind: 'manage', operation: 'set-button', tableId: table.tableSessionId, body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, seat: buttonSeat } });
+      if (ruleChanges) await command.run({ kind: 'options', tableId: table.tableId, body: { requestId: crypto.randomUUID(), expectedTableRevision: table.tableRevision, options: ruleChanges } });
+      if (passwordChange) await command.run({ kind: 'password', tableId: table.tableId, body: { requestId: crypto.randomUUID(), tablePassword: removePassword ? null : typed } });
+      if (buttonChange) await command.run({ kind: 'manage', operation: 'set-button', tableId: table.tableId, body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, seat: buttonSeat } });
     } catch {
       // The refusal is shown above; what was not sent stays in the form to try again.
     }
@@ -62,7 +62,7 @@ function SettingsForm({ table, command, handOpen, busy }: { table: ObservableTab
       </div>
       <p className="muted">{rules.editable ? 'Everyone at the table sees the change, and it applies from the next hand.' : 'Rules change between hands, once the payout has been shown.'}</p>
     </section>}
-    {password.shown && password.editable && <section className="settings-section"><h3>Table Password</h3>
+    {password.shown && password.editable && <section className="settings-section"><h3>Table password</h3>
       <div className="rules-form">
         <PasswordField id="table-password-field" label={password.set ? 'New password' : 'Password'} name="tablePassword" value={typed} autoComplete="new-password" disabled={busy || removePassword} aria-describedby="table-password-hint" onChange={event => setTyped(event.target.value)}
           note={<small id="table-password-hint" className={typed && problem ? 'field-hint is-short' : 'field-hint'}>{typed && problem ? '4 to 64 characters. Capitals count.' : 'Capitals count.'}</small>} />

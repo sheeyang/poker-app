@@ -1,6 +1,6 @@
 import type { OwnerSuccession } from '@poker/contracts';
-import { playerBindings, type PersistedPlayerBinding, type PersistedTableSession } from './aggregate.js';
-import { closedTableSession } from './closing.js';
+import { playerBindings, type PersistedPlayerBinding, type PersistedTable } from './aggregate.js';
+import { closedTable } from './closing.js';
 
 /**
  * Table Ownership of an Online Table passes when its owner leaves (ADR-0034): to the player who joined
@@ -11,7 +11,7 @@ import { closedTableSession } from './closing.js';
  * command in its poker record, and a User who left and returned joined again with a new one. So the order is that of
  * each Participant's latest `join-table` command, and nothing else needs storing.
  */
-function joinOrder(aggregate: PersistedTableSession): ReadonlyMap<string, number> {
+function joinOrder(aggregate: PersistedTable): ReadonlyMap<string, number> {
   const order = new Map<string, number>();
   aggregate.pokerRecord.commands.forEach((command, index) => { if (command.type === 'join-table') order.set(command.participantId, index); });
   return order;
@@ -21,7 +21,7 @@ function joinOrder(aggregate: PersistedTableSession): ReadonlyMap<string, number
  * The joined players other than the owner, earliest-joined first, leaving out `excluded`. A player with no join
  * command, which an Online Table never has, sorts last.
  */
-function successors(aggregate: PersistedTableSession, excluded: ReadonlySet<string> = new Set()): PersistedPlayerBinding[] {
+function successors(aggregate: PersistedTable, excluded: ReadonlySet<string> = new Set()): PersistedPlayerBinding[] {
   const order = joinOrder(aggregate);
   const at = (binding: PersistedPlayerBinding) => order.get(binding.participantId) ?? Number.MAX_SAFE_INTEGER;
   return playerBindings(aggregate)
@@ -32,14 +32,14 @@ function successors(aggregate: PersistedTableSession, excluded: ReadonlySet<stri
 /**
  * The next aggregate of a transition, with ownership settled: if the owner's membership ended in it, ownership passes
  * to the earliest-joined player still at the table, or, with nobody to take it, the table closes in the same transition
- * (and the same session revision). Otherwise it is returned unchanged. Practice Tables are never left.
+ * (and the same table revision). Otherwise it is returned unchanged. Practice Tables are never left.
  */
-export function withOwnershipSettled(next: PersistedTableSession): PersistedTableSession {
+export function withOwnershipSettled(next: PersistedTable): PersistedTable {
   if (next.mode !== 'online' || next.closed) return next;
   const owner = playerBindings(next).find(binding => binding.userId === next.ownerUserId);
   if (owner?.membership === 'joined') return next;
   const successor = successors(next)[0];
-  return successor ? { ...next, ownerUserId: successor.userId } : { ...closedTableSession(next), sessionRevision: next.sessionRevision };
+  return successor ? { ...next, ownerUserId: successor.userId } : { ...closedTable(next), tableRevision: next.tableRevision };
 }
 
 /**
@@ -47,7 +47,7 @@ export function withOwnershipSettled(next: PersistedTableSession): PersistedTabl
  * at once, or after the Hand (`afterHand`), together with every other pending Leave Table and Removal: those players
  * are gone by then, so they are not counted.
  */
-export function ownerSuccession(aggregate: PersistedTableSession, afterHand: boolean): OwnerSuccession {
+export function ownerSuccession(aggregate: PersistedTable, afterHand: boolean): OwnerSuccession {
   const departing = new Set(afterHand ? aggregate.pendingChanges.filter(entry => entry.change === 'leave-table' || entry.change === 'remove').map(entry => entry.participantId) : []);
   const successor = successors(aggregate, departing)[0];
   return successor ? { successorParticipantId: successor.participantId } : { closes: true };

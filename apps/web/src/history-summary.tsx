@@ -6,7 +6,7 @@ import { summaryFigures } from './summary-figures.js';
 import { ColumnHead, CompareBar, useSummaryStrategies } from './summary-comparison.js';
 
 /**
- * The Score Summary panel Table History and the Sittings share (ADR-0041, ADR-0042): its heading and description, the
+ * The Score Summary panel Table History and the Sessions share (ADR-0041, ADR-0042): its heading and description, the
  * "Compare with" bar, what asks for it, and one column per Strategy once asked. Each screen supplies what differs: the
  * description, a breakdown control, the ask, and the column.
  */
@@ -14,7 +14,7 @@ export function HistorySummaryPanel({ idPrefix, description, controls, compared,
   idPrefix: string;
   /** The sentence under the heading, given the Reference Strategy's name (once it is read) to place in it. */
   description: (reference: ReactNode) => ReactNode;
-  /** Beside the heading, such as the Sittings' breakdown. */
+  /** Beside the heading, such as the Sessions' breakdown. */
   controls?: ReactNode;
   compared: readonly StrategyDescriptor[]; onCompare: (next: readonly StrategyDescriptor[]) => void;
   asked: boolean;
@@ -84,6 +84,6 @@ export function RequestAgainNotice({ message, onAgain }: { message: string; onAg
 export function RetryNotice({ message, retrying, onRetry }: { message: string; retrying: boolean; onRetry: () => void }) {
   return <div className="notice-error" role="alert">
     <p>{message}</p>
-    <button type="button" disabled={retrying} onClick={onRetry}>{retrying ? 'Retrying…' : 'Retry'}</button>
+    <button type="button" disabled={retrying} onClick={onRetry}>{retrying ? 'Trying again…' : 'Try again'}</button>
   </div>;
 }
