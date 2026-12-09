@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/banner.webp" width="100%" alt="Poker Trainer: play no-limit Hold'em and improve your game, hand by hand">
+</p>
+
 # Poker Trainer
 
 Play no-limit Hold'em against bots or other people, then see how each of your
@@ -25,11 +29,11 @@ on every turn and an optional password.
 Cards and chips move on the server's clock, so everyone at the table sees the
 same moment.
 
-| Deal | Flop |
-| :---: | :---: |
-| ![Cards dealt around the table](docs/images/motion/deal.webp) | ![Bets swept into the pot and the flop turned over](docs/images/motion/flop.webp) |
-| **Showdown** | **Payout** |
-| ![Opponents' cards turned face up](docs/images/motion/showdown.webp) | ![The pot pushed to the winner's stack](docs/images/motion/payout.webp) |
+|                                 Deal                                 |                                       Flop                                        |
+| :------------------------------------------------------------------: | :-------------------------------------------------------------------------------: |
+|    ![Cards dealt around the table](docs/images/motion/deal.webp)     | ![Bets swept into the pot and the flop turned over](docs/images/motion/flop.webp) |
+|                             **Showdown**                             |                                    **Payout**                                     |
+| ![Opponents' cards turned face up](docs/images/motion/showdown.webp) |      ![The pot pushed to the winner's stack](docs/images/motion/payout.webp)      |
 
 ## Study
 
@@ -113,7 +117,6 @@ without conflict. No `.env` file or manual database initialization is required.
 Keep the terminal running. Ctrl+C stops the development processes and removes
 the run's database, so each run starts empty. From another terminal,
 `pnpm dev:status` lists the runs and `pnpm dev:stop` stops this checkout's runs.
-
 
 ## Checks
 
