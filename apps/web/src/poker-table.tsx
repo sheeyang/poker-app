@@ -40,7 +40,8 @@ export function PokerTable({ felt, serverNow, actorWindowOpen, countdown, nextHa
     <div className="table-center" data-motion="center">
       {hasHand ? <>
         <div className="pot-label">{state.status === 'completed-hand' ? 'Settled pot' : 'Total pot'} <strong data-motion="pot">{chips(potTotal(state))}</strong><span>chips</span></div>
-        <div className="board" aria-label="Community cards">{Array.from({ length: 5 }, (_, i) => state.board[i] ? <Card key={`${state.handId}-${i}`} card={state.board[i]} faces attrs={{ 'data-board': String(i) }} /> : <span key={i} className="card-slot" aria-hidden="true" />)}</div>
+        {/* Each slot stays under its card, so its outline is there until the dealt card lands over it. */}
+        <div className="board" aria-label="Community cards">{Array.from({ length: 5 }, (_, i) => <span key={i} className="card-slot">{state.board[i] && <Card key={`${state.handId}-${i}`} card={state.board[i]} faces attrs={{ 'data-board': String(i) }} />}</span>)}</div>
         {state.pots.length > 1 && (state.status === 'completed-hand' || state.participants.some(p => p.allIn) && state.pots.reduce((sum, p) => sum + p.amount, 0) === potTotal(state)) && <div className="side-pots">{state.pots.map((p, i) => <span key={i}>{i === 0 ? 'Main' : `Side ${i}`} {chips(p.amount)}</span>)}</div>}
         <div className="deck-area" aria-label="Deck and face-down burn pile"><Card small attrs={{ 'data-motion': 'deck' }} /><span className="burn-pile">{state.board.length > 0 && <Card small attrs={{ 'data-motion': 'burn' }} />}</span></div>
       </> : felt.mode === 'online'

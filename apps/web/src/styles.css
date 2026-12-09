@@ -123,6 +123,8 @@ body:has(.table-active) { overflow: hidden; }
 .card-index-bottom { left: auto; top: auto; right: 6px; bottom: 6px; transform: rotate(180deg); }
 .card-suit { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 1.8rem; }
 .card-slot { border: 1px solid #79a08466; background: #1c513e; }
+/* A dealt card covers its slot exactly (both are the same size), over the slot's border. */
+.card-slot > .playing-card { position: absolute; top: -1px; left: -1px; }
 .card-small { width: 29px; height: 41px; border-radius: 4px; }
 .card-small .card-index { font-size: .78rem; top: 4px; left: 4px; }
 .card-small .card-index > span { font-size: .7rem; }
