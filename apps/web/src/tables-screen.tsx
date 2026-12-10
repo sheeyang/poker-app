@@ -259,7 +259,7 @@ function PracticeComposer({ id, command, ready, launch }: { id: string; command:
           <div className="form-pair"><label>Small blind<input required type="number" min="1" step="1" value={smallBlind} onChange={e => setSmallBlind(Number(e.target.value))} /></label><label>Big blind<input required type="number" min={smallBlind} step="1" value={bigBlind} onChange={e => setBigBlind(Number(e.target.value))} /></label></div>
           <div className="form-pair"><label>Minimum buy-in · BB<input required type="number" min="1" max={depth} step="1" value={minimumBB} onChange={e => setMinimumBB(Number(e.target.value))} /></label><label>Maximum buy-in · BB<input required type="number" min={depth} step="1" value={maximumBB} onChange={e => setMaximumBB(Number(e.target.value))} /></label></div>
           <label>Ante<input required type="number" min="0" step="1" value={ante} onChange={e => setAnte(Number(e.target.value))} /></label>
-          <label>Bot playing strategy<StrategySelect value={strategy} onChange={setStrategy} /></label>
+          <StrategySelect label="Bot playing strategy" value={strategy} onChange={setStrategy} />
           <label>Time to act<select value={timeLimit ?? ''} onChange={e => setTimeLimit(e.target.value ? Number(e.target.value) as ActionTimeLimitSeconds : null)}><option value="">No time limit</option>{actionTimeLimits.map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select><small className="muted">When time runs out, you check, or fold if you can’t check.</small></label>
           <label className="check-label"><input type="checkbox" checked={seatChanges} onChange={e => setSeatChanges(e.target.checked)} />Allow seat changes between hands</label>
         </div></details>
@@ -297,7 +297,8 @@ function OnlineComposer({ id, command, ready, displayName, launch }: { id: strin
           <label>Time to act<select value={setup.actionTimeLimitSeconds} onChange={e => setSetup({ ...setup, actionTimeLimitSeconds: Number(e.target.value) as ActionTimeLimitSeconds })}>{actionTimeLimits.map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></label>
           <label className="check-label"><input type="checkbox" checked={setup.allowLiveAnalysis} onChange={e => setSetup({ ...setup, allowLiveAnalysis: e.target.checked })} />Allow Live Analysis at this table</label>
           <label className="check-label"><input type="checkbox" checked={setup.allowSeatChanges} onChange={e => setSetup({ ...setup, allowSeatChanges: e.target.checked })} />Allow seat changes between hands</label>
-          <div className="form-pair"><label>Bots<select value={setup.bots} onChange={number('bots')}>{Array.from({ length: setup.seatCount }, (_, i) => <option key={i} value={i}>{i === 0 ? 'No bots' : i === 1 ? '1 bot' : `${i} bots`}</option>)}</select></label>{setup.bots > 0 && <label>Bot playing strategy<StrategySelect value={setup.botStrategy} onChange={botStrategy => setSetup({ ...setup, botStrategy })} /></label>}</div>
+          <div className="form-pair"><label>Bots<select value={setup.bots} onChange={number('bots')}>{Array.from({ length: setup.seatCount }, (_, i) => <option key={i} value={i}>{i === 0 ? 'No bots' : i === 1 ? '1 bot' : `${i} bots`}</option>)}</select></label></div>
+          {setup.bots > 0 && <StrategySelect label="Bot playing strategy" value={setup.botStrategy} onChange={botStrategy => setSetup({ ...setup, botStrategy })} />}
         </div></details>
         {problem && problem !== passwordProblem && <p className="notice-error" role="alert">{problem}</p>}
         <CurrentTableRefusal error={command.error} />

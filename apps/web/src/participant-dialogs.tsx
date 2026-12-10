@@ -45,7 +45,7 @@ export function ParticipantDialog({ table, command, handOpen, close, participant
     {task === 'stack' ? <form className="seat-form" onSubmit={event => { event.preventDefault(); send(); }}>
       <label>{rebuy ? 'Rebuy to · chips' : 'Top up to · chips'}<input name="targetStack" data-autofocus type="number" inputMode="numeric" step="1" min={bounds.minimum} max={bounds.maximum} required value={amount} aria-invalid={!valid} aria-describedby={hint} onChange={event => setAmount(event.target.value)} /><small id={hint}>{chips(bounds.minimum)}–{chips(bounds.maximum)} chips{!rebuy && valid ? ` · Adds ${chips(target - (participant?.stack ?? 0))} chips` : ''}</small></label>
       <button className="primary" disabled={busy || !allowed || !valid}>{command.sending ? 'Confirming…' : rebuy ? 'Rebuy' : 'Top up'}<span>{valid ? `${chips(target)} chips` : ''}</span></button>
-    </form> : task === 'strategy' ? <form className="seat-form" onSubmit={event => { event.preventDefault(); send(); }}><label>Playing strategy<StrategySelect value={strategy} disabled={busy || !allowed} onChange={setStrategy} /></label><button className="primary" data-autofocus disabled={busy || !allowed}>Apply strategy</button></form> : <>
+    </form> : task === 'strategy' ? <form className="seat-form" onSubmit={event => { event.preventDefault(); send(); }}><StrategySelect label="Playing strategy" value={strategy} disabled={busy || !allowed} onChange={setStrategy} /><button className="primary" data-autofocus disabled={busy || !allowed}>Apply strategy</button></form> : <>
       <p className="muted">{task === 'leave'
         ? `${action?.timing === 'after-hand' ? 'You finish this hand, then stand up and leave.' : participant?.seat == null ? 'You leave the table now.' : `You stand up and cash out ${chips(participant.stack)} chips.`}${closes ? '' : ' You can return from your saved tables or the join link.'}`
         : task === 'remove-participant'
@@ -74,7 +74,7 @@ export function AddBotDialog({ table, command, close, seat, chooseAgain }: Props
     {!allowed && <p className="notice-error" role="status">This seat is no longer available. Choose another open seat.</p>}
     <form className="seat-form" onSubmit={event => { event.preventDefault(); if (valid && allowed && !busy) submit({ tableId: table.tableId, kind: 'add-bot', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, seat, name: name.trim(), buyIn: Number(amount), playingStrategy: strategy } }); }}>
       <label>Name<input name="botName" data-autofocus value={name} maxLength={20} required onChange={event => setName(event.target.value)} /></label>
-      <label>Playing strategy<StrategySelect value={strategy} disabled={busy} onChange={setStrategy} /></label>
+      <StrategySelect label="Playing strategy" value={strategy} disabled={busy} onChange={setStrategy} />
       <label>Buy-in · chips<input name="buyIn" type="number" inputMode="numeric" step="1" min={minimumBuyIn} max={maximumBuyIn} required value={amount} onChange={event => setAmount(event.target.value)} /><small>{chips(minimumBuyIn)}–{chips(maximumBuyIn)} chips</small></label>
       <p className="muted">The bot is dealt in from the next hand.</p>
       <button className="primary" disabled={busy || !valid || !allowed}>{command.sending ? 'Adding bot…' : `Add bot to seat ${seat}`}</button>

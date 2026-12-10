@@ -76,7 +76,8 @@ describe('decision situation', () => {
       const html = renderToStaticMarkup(createElement(AnalysisPanel, { summary: unrequestedSummary, table, analysis: { acceptedDecisions: [], selectedDecisionId: '' } as unknown as Props['analysis'], tableSummary: {} as Props['tableSummary'], command: { busy: false } as Props['command'], close: () => {} }));
       const caption = html.match(/<div class="analysis-meta">([\s\S]*?)<\/div>/)![1].replace(/<[^>]*>/g, '');
       expect(caption).toContain(expected);
-      expect(html).toContain(`>${expected}</option>`);
+      // The Policy and the Action Selector are chosen separately, each showing its current value.
+      for (const part of expected.split(' · ')) expect(html).toContain(`selected="">${part}</option>`);
     }
   });
 

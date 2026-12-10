@@ -728,6 +728,10 @@ meter::-moz-meter-bar { background: var(--probability-color); }
 /* Online tables: the mode is fixed at creation and shown wherever the table appears. */
 .mode-picker { margin-bottom: 26px; }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+fieldset.strategy-field { gap: 0; }
+.strategy-field legend { padding: 0; margin-bottom: 8px; font-size: .86rem; font-weight: 600; color: #c1cfc3; }
+.strategy-pair { display: grid; gap: 10px; }
+.strategy-pair label { gap: 6px; font-size: .78rem; font-weight: 500; color: var(--muted); }
 .mode-badge { color: var(--gold); border: 1px solid var(--gold); border-radius: 999px; padding: 2px 10px; font-size: .72rem; align-self: center; white-space: nowrap; }
 .table-rules { margin: -10px 0 18px; }
 .participant-row { display: flex; align-items: center; min-height: 36px; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
