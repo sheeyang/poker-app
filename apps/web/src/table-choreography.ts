@@ -192,8 +192,8 @@ function perform(cue: Cue, ctx: MotionContext, el: number) {
 }
 
 /**
- * The last scene and resting places each table showed, kept across remounts: Practice swaps the table for its
- * preparing screen between Hands, and the next Hand should still be dealt. Kept briefly, so a table opened again
+ * The last scene and resting places each table showed, kept across remounts: leaving the table's
+ * page and coming back, and the next Hand should still be dealt. Kept briefly, so a table opened again
  * later starts still.
  */
 const remembered = new Map<string, { scene: TableScene; last: Snapshot; at: number }>();

@@ -57,7 +57,7 @@ export function ActionTray({ table, actionOpen, dealOpen, nextHand, command, ope
     const decision = state.status === 'completed-hand' ? table.view.history.find(h => h.handId === state.handId)?.decisions.filter(d => d.action.participantId === viewerId).at(-1) : undefined;
     return <ActionControls table={table} disabled submit={submit} note={<><span role="status">{pending ? `${afterHandRequestLabel(pending)}. ` : ''}{nextHandLabel(nextHand)}.</span>{review && decision && <button type="button" className="text-button" onClick={() => review(decision.decisionId)}>Review hand</button>}</>} />;
   }
-  if (state.status !== 'active-hand') return table.mode === 'online' ? <OnlineBetweenHands table={table} nextHand={nextHand} busy={blocked} handEnded={dealOpen} command={command} openSettings={openSettings} review={review} online={online} /> : <NextHand table={table} busy={blocked || !dealOpen} openSettings={openSettings} review={review} />;
+  if (state.status !== 'active-hand') return table.mode === 'online' ? <OnlineBetweenHands table={table} nextHand={nextHand} busy={blocked} handEnded={dealOpen} command={command} openSettings={openSettings} review={review} online={online} /> : <NextHand table={table} busy={blocked || !dealOpen} command={command} openSettings={openSettings} review={review} />;
   const waiting = table.runtimeStatus?.phase === 'failed' && table.mode === 'practice' ? 'Use Try again above the table to continue.' : `Waiting for ${table.bindings.find(b => b.participantId === state.actorId)?.name ?? 'the table'}.`;
   if (state.actorId !== viewerId && watching) return <div className="action-tray idle-tray" role="status"><div><strong>You’re watching this hand.</strong><p>{waiting}{online ? ' Sit down now to be dealt in from the next hand.' : ''}</p></div>
     {/* Taking a Seat at an Online Table never waits for the Hand: the newcomer is dealt in from the next one. */}
@@ -124,19 +124,28 @@ function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSet
   </div>;
 }
 
-function NextHand({ table, busy, openSettings, review }: { table: ObservableTable; busy: boolean; openSettings: () => void; review?: (decisionId?: string) => void }) {
+/** Between Hands at a Practice Table, where the player deals. The table stays as it is while the Hand is being dealt. */
+function NextHand({ table, busy, command, openSettings, review }: { table: ObservableTable; busy: boolean; command: Command; openSettings: () => void; review?: (decisionId?: string) => void }) {
   const state = table.view.state, setup = useTrainerStore(s => s.setup), setSetup = useTrainerStore(s => s.setSetup);
   const viewer = state.participants.find(p => p.participantId === table.viewerParticipantId);
   const refills = state.participants.filter(p => p.seat !== null && p.stack === 0 && (!p.sittingOut || p === viewer));
   const needsSeat = viewer?.seat == null;
   const available = state.participants.filter(p => p.seat !== null && (!p.sittingOut || p === viewer)).length + (needsSeat ? 1 : 0);
-  const preparing = setup?.tableId === table.tableId;
+  // The deal asked for after this Hand, if any: on its way, or stopped with a reason.
+  const deal = setup && setup.tableId === table.tableId && setup.afterHandId === (state.handId ?? null) ? setup : undefined;
   const decisions = table.view.history.find(h => h.handId === state.handId)?.decisions.filter(d => d.action.participantId === table.viewerParticipantId) ?? [];
+  if (deal?.paused) return <div className="action-tray idle-tray next-hand">
+    <p role="alert">{deal.paused}</p>
+    <div className="next-hand-actions">
+      <button className="quiet-button" onClick={() => setSetup(null)}>Cancel</button>
+      <button className="primary" disabled={command.busy} onClick={() => { command.dismiss(); setSetup({ ...deal, paused: undefined }); }}>Try again</button>
+    </div>
+  </div>;
   return <div className="action-tray idle-tray next-hand">
-    {(preparing || refills.length > 0 || needsSeat || viewer?.sittingOut) && <p>{preparing ? 'Preparing your next hand…' : refills.length ? `${refills.map(p => p === viewer ? 'You' : table.bindings.find(b => b.participantId === p.participantId)?.name).join(', ')}: rebuy to ${chips(table.view.configuration.defaultBuyIn)} chips each.` : needsSeat ? 'We’ll return you to an open seat.' : 'You’ll return from sitting out.'}</p>}
+    {(refills.length > 0 || needsSeat || viewer?.sittingOut) && <p>{refills.length ? `${refills.map(p => p === viewer ? 'You' : table.bindings.find(b => b.participantId === p.participantId)?.name).join(', ')}: rebuy to ${chips(table.view.configuration.defaultBuyIn)} chips each.` : needsSeat ? 'We’ll return you to an open seat.' : 'You’ll return from sitting out.'}</p>}
     <div className="next-hand-actions">
     {state.status === 'completed-hand' && review && <button className="quiet-button" disabled={!decisions.length} onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
-    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || preparing} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableId, afterHandId: state.handId ?? null })}><Icon name="cards" />{refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
+    {available < 2 ? state.participants.filter(p => p.seat !== null).length < table.view.configuration.seatCount && <button className="primary" onClick={openSettings}>Add a bot <Icon name="arrow" /></button> : <button className="primary deal-button" disabled={busy || !!deal} onClick={() => setSetup({ requestId: crypto.randomUUID(), tableId: table.tableId, afterHandId: state.handId ?? null })}><Icon name="cards" />{deal ? 'Dealing…' : refills.length ? 'Rebuy & deal' : viewer?.sittingOut || needsSeat ? 'Return & deal' : state.handId ? 'Deal next hand' : 'Deal first hand'}</button>}
     </div>
   </div>;
 }
