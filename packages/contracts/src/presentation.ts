@@ -77,7 +77,7 @@ export const settleLengths: SettleLengths = Object.freeze({ deal: 300, street: 3
 export const settleAfter = (kind: PresentingPhaseKind, mode: TableMode, lengths: SettleLengths = settleLengths): number => kind === 'payout' ? lengths.payout[mode] : lengths[kind];
 
 /** How long an Online Table's Next-Hand Countdown runs, from its announcement to the next Hand. */
-export const nextHandCountdownMs = 5000;
+export const nextHandCountdownMs = 2000;
 
 /** Seats in the order the engine deals them: clockwise from left of the button, or heads-up the button first. */
 export function dealingOrder<S extends { readonly seat: number }>(seats: readonly S[], buttonSeat: number): S[] {

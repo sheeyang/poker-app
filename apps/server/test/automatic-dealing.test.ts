@@ -101,7 +101,7 @@ test('an Online Table announces a Next-Hand Countdown, visible to everyone, once
   const seatedAt = clock.now();
   await t.seat(t.ann, t.botIds[0]!, 2);
   const announced = await t.view();
-  expect(announced.schedule.nextHandCountdown).toEqual({ startsAt: seatedAt, endsAt: seatedAt + 5000, durationMs: 5000 });
+  expect(announced.schedule.nextHandCountdown).toEqual({ startsAt: seatedAt, endsAt: seatedAt + 2000, durationMs: 2000 });
   expect(announced.view.state.status).toBe('between-hands');
   // Everyone at the table sees it, seated or not, in their views and live.
   expect((await t.view(ben.cookie)).schedule.nextHandCountdown).toEqual(announced.schedule.nextHandCountdown);
@@ -109,13 +109,13 @@ test('an Online Table announces a Next-Hand Countdown, visible to everyone, once
   // Deal is never accepted at an Online Table: the server deals.
   const deal = await t.as(t.ann, 'start-hand');
   expect({ status: deal.status, code: (await deal.json()).rejection?.code }).toEqual({ status: 403, code: 'unavailable-at-online-tables' });
-  clock.advance(4999);
+  clock.advance(1999);
   expect((await t.view()).view.state.status).toBe('between-hands');
   clock.advance(1);
   await expect.poll(async () => (await t.view()).view.state.status).toBe('active-hand');
   const hand = await t.view();
   expect(hand.view.state).toMatchObject({ handId: 'hand-1', actorId: t.annId });
-  const dealtAt = seatedAt + 5000, opens = dealtAt + presentedFor('deal', 'online');
+  const dealtAt = seatedAt + 2000, opens = dealtAt + presentedFor('deal', 'online');
   expect(hand.schedule).toEqual({ phases: [
     { kind: 'deal', handId: 'hand-1', street: 'preflop', startsAt: dealtAt, endsAt: dealtAt + lengthOf('deal'), durationMs: lengthOf('deal'), inputs: { dealt: [{ participantId: t.annId, cardCount: 2 }, { participantId: expect.any(String), cardCount: 2 }], blinds: [t.annId, expect.any(String)], refills: [] } },
     { kind: 'settle', handId: 'hand-1', street: 'preflop', startsAt: dealtAt + lengthOf('deal'), endsAt: opens, durationMs: settleOf('deal', 'online') },
@@ -144,8 +144,8 @@ test('after each Hand the payout phase and its Settle pass before the next count
   clock.advanceTo(ends - 1);
   expect((await t.view()).schedule.nextHandCountdown).toBeUndefined();
   clock.advanceTo(ends);
-  await expect.poll(async () => (await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 5000, durationMs: 5000 });
-  clock.advanceTo(ends + 5000);
+  await expect.poll(async () => (await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 2000, durationMs: 2000 });
+  clock.advanceTo(ends + 2000);
   await expect.poll(async () => (await t.view()).view.state.handId).toBe('hand-2');
   const second = await t.view();
   // The button moves on, so the Bot is first to act; every chip is still at the table.
@@ -196,8 +196,8 @@ test('when a countdown expires, players still disconnected are sat out first, an
   await expect.poll(async () => (await t.view()).connectedParticipantIds).toEqual([t.annId]);
   expect((await t.view()).schedule.nextHandCountdown).toBeUndefined();
   expect((await t.as(t.ann, 'set-sitting-out', { participantId: t.annId, sittingOut: false })).status).toBe(200);
-  expect((await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: clock.now(), endsAt: clock.now() + 5000, durationMs: 5000 });
-  clock.advance(5000);
+  expect((await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: clock.now(), endsAt: clock.now() + 2000, durationMs: 2000 });
+  clock.advance(2000);
   await expect.poll(async () => (await t.view()).view.state.handId).toBe('hand-2');
   expect(participant(await t.view(), ben.participantId)).toEqual({ participantId: ben.participantId, seat: 2, stack: 1000, sittingOut: true });
 });
@@ -291,7 +291,7 @@ test('every Online Table enforces its Action Time Limit: a missed deadline plays
   expect((await t.view()).schedule.nextHandCountdown).toBeUndefined();
   // Resuming is his to ask for; then play continues.
   expect((await t.as(ben.cookie, 'set-sitting-out', { participantId: ben.participantId, sittingOut: false })).status).toBe(200);
-  clock.advance(5000);
+  clock.advance(2000);
   await expect.poll(async () => (await t.view()).view.state.handId).toBe('hand-2');
   expect(participant(await t.view(), ben.participantId)).toMatchObject({ inHand: true, sittingOut: false });
 });

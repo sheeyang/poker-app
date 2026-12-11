@@ -13,7 +13,7 @@ import { useTableMotion, type ReplayPlayback, type StackRoll } from './table-cho
  * `serverNow`: the estimated server time this render shows; motion is timed from it.
  * `actorWindowOpen`: the acting Participant's Action Window is open, so they are now deciding.
  * `countdown`: whole seconds left before their Action Deadline, shown to everyone; `undefined` without one.
- * `nextHand`: between Hands at an Online Table, the Next-Hand Countdown or why there is none.
+ * `nextHand`: between Hands at an Online Table, that the next Hand is coming up, or why it is not.
  * `actionable`: whether the viewer has actions for a seated Participant; pointing at their seat opens them beside it,
  * as pointing at an open Seat opens its own.
  * `replay`: the table is a Replay Step of Table History, playing the motion it is given (replay-motion.ts), with nothing

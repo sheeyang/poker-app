@@ -34,7 +34,7 @@ export function CommandFeedback({ command }: { command: Command }) {
  * `actionOpen`: the viewer's Action Window is open now, on the estimated server clock, and its Action Deadline
  * has not been reached. The time left to act is on the acting seat, not here.
  * `dealOpen`: the last Hand has ended (the Settle after its payout) and its After-Hand Requests are applied, so Deal (and Rebuy & deal) is available.
- * `nextHand`: between Hands at an Online Table, the Next-Hand Countdown or why there is none.
+ * `nextHand`: between Hands at an Online Table, that the next Hand is coming up, or why it is not.
  */
 export function ActionTray({ table, actionOpen, dealOpen, nextHand, command, openSettings, review, online }: { table: ObservableTable; actionOpen: boolean; dealOpen: boolean; nextHand?: NextHandStatus; command: Command; openSettings: () => void; review?: (decisionId?: string) => void; online?: OnlineTrayActions }) {
   const state = table.view.state;
@@ -79,7 +79,7 @@ function OnlineBetweenHands({ table, nextHand, busy, handEnded, command, openSet
   const resume = () => command.submit({ tableId: table.tableId, kind: 'manage', operation: 'set-sitting-out', body: { requestId: crypto.randomUUID(), expectedPokerRevision: table.pokerRevision, participantId: table.viewerParticipantId, sittingOut: false } });
   const detail = pending ? `${afterHandRequestLabel(pending)}.` : reason ? waitingDetail(reason, table.viewerParticipantId === table.ownerParticipantId, !!online?.addBot) : sittingOut ? 'You’re sitting out, so you’re not dealt in until you return.' : seated ? 'Hands at an online table are dealt automatically.' : 'You’re watching. Take an open seat to play; you’re dealt in from the next hand.';
   return <div className="action-tray idle-tray next-hand online-next-hand">
-    <div className="next-hand-copy" role="timer"><strong>{nextHandLabel(nextHand) ?? 'Waiting for the next hand'}</strong><p>{detail}</p></div>
+    <div className="next-hand-copy" role="status"><strong>{nextHandLabel(nextHand) ?? 'Waiting for the next hand'}</strong><p>{detail}</p></div>
     <div className="next-hand-actions">
       {state.status === 'completed-hand' && review && decisions.length > 0 && <button className="quiet-button" onClick={() => review(decisions.at(-1)?.decisionId)}>Review hand <Icon name="chart" size={17} /></button>}
       {needsParticipants && online?.addBot && <button className="quiet-button" disabled={busy} onClick={online.addBot}>Add a bot</button>}

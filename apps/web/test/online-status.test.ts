@@ -24,24 +24,24 @@ describe('connection status at an Online Table', () => {
 });
 
 describe('the next Hand at an Online Table, between Hands', () => {
-  it('counts down once the server has announced the Next-Hand Countdown', () => {
-    const t = table([seated('ann', 1), seated('rex', 2)], ['ann'], { phases: [], actionWindow: null, nextHandCountdown: { startsAt: 1_000, endsAt: 6_000, durationMs: 5_000 } });
-    expect(nextHandStatus(t, 2_500)).toEqual({ kind: 'countdown', seconds: 4 });
+  it('says the next Hand is coming up, without counting seconds, once the server has announced the Next-Hand Countdown', () => {
+    const t = table([seated('ann', 1), seated('rex', 2)], ['ann'], { phases: [], actionWindow: null, nextHandCountdown: { startsAt: 1_000, endsAt: 3_000, durationMs: 2_000 } });
+    expect(nextHandStatus(t)).toEqual({ kind: 'countdown' });
   });
   it('waits for two Eligible Participants, one of them a connected player, when no countdown is announced', () => {
     // Ann is disconnected, and you are sitting out: only the Bot could play.
-    expect(nextHandStatus(table([seated('ann', 1), seated('you', 2, { sittingOut: true }), seated('rex', 3)], ['you']), 0)).toEqual({ kind: 'waiting', reason: { kind: 'sitting-out' } });
+    expect(nextHandStatus(table([seated('ann', 1), seated('you', 2, { sittingOut: true }), seated('rex', 3)], ['you']))).toEqual({ kind: 'waiting', reason: { kind: 'sitting-out' } });
     // Bots never play on alone.
-    expect(nextHandStatus(table([seated('ann', 1, { stack: 0 }), seated('rex', 3)], ['ann']), 0)).toEqual({ kind: 'waiting', reason: { kind: 'take-seat' } });
+    expect(nextHandStatus(table([seated('ann', 1, { stack: 0 }), seated('rex', 3)], ['ann']))).toEqual({ kind: 'waiting', reason: { kind: 'take-seat' } });
   });
   it('expects a countdown soon while the table can deal, as during the Settle after a payout', () => {
     const paid = table([seated('ann', 1), seated('rex', 2)], ['ann'], { phases: [{ kind: 'payout', handId: 'hand-1', street: 'preflop', startsAt: 0, endsAt: 2_000, durationMs: 2_000 }, { kind: 'settle', handId: 'hand-1', street: 'preflop', startsAt: 2_000, endsAt: 5_000, durationMs: 3_000 }], actionWindow: null });
     const settling = { ...paid, view: { ...paid.view, state: { ...paid.view.state, status: 'completed-hand' as const, handId: 'hand-1' } } };
-    expect(nextHandStatus(settling, 3_000)).toEqual({ kind: 'soon' });
+    expect(nextHandStatus(settling)).toEqual({ kind: 'soon' });
   });
   it('is told in words everyone can follow', () => {
-    expect([nextHandLabel({ kind: 'countdown', seconds: 3 }), nextHandLabel({ kind: 'countdown', seconds: 5 }, true), nextHandLabel({ kind: 'countdown', seconds: 0 }), nextHandLabel({ kind: 'soon' }), nextHandLabel(undefined)])
-      .toEqual(['Next hand in 3s', 'First hand in 5s', 'Dealing…', 'Next hand coming up', undefined]);
+    expect([nextHandLabel({ kind: 'countdown' }), nextHandLabel({ kind: 'countdown' }, true), nextHandLabel({ kind: 'soon' }), nextHandLabel(undefined)])
+      .toEqual(['Next hand coming up', 'First hand coming up', 'Next hand coming up', undefined]);
   });
   it('names what a waiting table needs in its headline: the viewer’s way in, or how many more participants', () => {
     const waiting = (reason: WaitingReason) => nextHandLabel({ kind: 'waiting', reason }, true);
@@ -50,7 +50,7 @@ describe('the next Hand at an Online Table, between Hands', () => {
       waiting({ kind: 'participants', needed: 1, reconnecting: ['Ann'], sittingOut: [] }), waiting({ kind: 'participants', needed: 2, reconnecting: [], sittingOut: [] }),
     ]).toEqual(['Take an open seat', 'Waiting for your rebuy', 'Waiting for you to return', 'Waiting for one more participant', 'Waiting for 2 more participants']);
     // You are seated and sitting out beside one Bot: the table waits for you, not for more participants.
-    const besideBot = nextHandStatus(table([seated('you', 1, { sittingOut: true }), seated('rex', 2)], ['you']), 0);
+    const besideBot = nextHandStatus(table([seated('you', 1, { sittingOut: true }), seated('rex', 2)], ['you']));
     expect(nextHandLabel(besideBot, true)).toBe('Waiting for you to return');
   });
   it('names what a waiting table needs from the viewer, or from others', () => {
@@ -81,7 +81,7 @@ describe('the next Hand at an Online Table, between Hands', () => {
   });
   it('says nothing during a Hand or at a Practice Table', () => {
     const playing = table([seated('ann', 1), seated('rex', 2)], ['ann']);
-    expect(nextHandStatus({ ...playing, view: { ...playing.view, state: { ...playing.view.state, status: 'active-hand' } } }, 0)).toBeUndefined();
-    expect(nextHandStatus(table([seated('you', 1), seated('rex', 2)], [], undefined, 'practice'), 0)).toBeUndefined();
+    expect(nextHandStatus({ ...playing, view: { ...playing.view, state: { ...playing.view.state, status: 'active-hand' } } })).toBeUndefined();
+    expect(nextHandStatus(table([seated('you', 1), seated('rex', 2)], [], undefined, 'practice'))).toBeUndefined();
   });
 });

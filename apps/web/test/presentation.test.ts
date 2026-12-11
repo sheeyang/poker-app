@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baselinePlayingStrategy, defaultConfiguration, defaultTrainerConfiguration, type ObservableCashGameState, type ObservableTable, type PresentationPhase, type TableSchedule } from '@poker/contracts';
-import { actionWindowOpen, dealOpen, deadlineCountdown, estimateClockOffset, handEnded, handInProgress, nextHandCountdown, nextPresentationChange, presentTable, recordClockSample } from '../src/presentation.js';
+import { actionWindowOpen, dealOpen, deadlineCountdown, estimateClockOffset, handEnded, handInProgress, nextPresentationChange, presentTable, recordClockSample } from '../src/presentation.js';
 
 const deal = (startsAt: number, handId = 'hand-1'): PresentationPhase => ({ kind: 'deal', handId, street: 'preflop', startsAt, endsAt: startsAt + 1500, durationMs: 1500, inputs: { dealt: [], blinds: [], refills: [] } });
 const street = (name: 'flop' | 'turn' | 'river', startsAt: number): PresentationPhase => ({ kind: 'street', handId: 'hand-1', street: name, startsAt, endsAt: startsAt + 1000, durationMs: 1000 });
@@ -203,20 +203,12 @@ describe('the Action Deadline', () => {
 
 describe('the Next-Hand Countdown', () => {
   const completed = { status: 'completed-hand' as const, actorId: null, decisionId: null, legalActions: [] };
-  // The Hand was paid out at 4 s, the Settle after its payout ended at 9 s, and the countdown runs from 9 s to 14 s.
-  const announced = table(completed, { phases: [deal(0), payout(4_000), settle(6_000, 3_000)], actionWindow: null, nextHandCountdown: { startsAt: 9_000, endsAt: 14_000, durationMs: 5_000 } });
-  it('counts down whole seconds to the next Hand, for everyone at the table', () => {
-    expect([9_000, 9_001, 10_000, 13_999, 14_000, 20_000].map(at => nextHandCountdown(announced, at))).toEqual([5, 5, 4, 1, 0, 0]);
-  });
-  it('is absent until the server announces one, and once the Hand it announced is dealt', () => {
-    expect(nextHandCountdown(table(completed, { phases: [deal(0), payout(4_000), settle(6_000, 3_000)], actionWindow: null }), 9_500)).toBeUndefined();
-    expect(nextHandCountdown(table({ handId: 'hand-2' }, { ...announced.schedule, phases: [deal(14_000, 'hand-2')] }), 14_500)).toBeUndefined();
-  });
-  it('is the next presentation change at each of its seconds and at its expiry', () => {
+  // The Hand was paid out at 4 s, the Settle after its payout ended at 9 s, and the countdown runs from 9 s to 11 s.
+  const announced = table(completed, { phases: [deal(0), payout(4_000), settle(6_000, 3_000)], actionWindow: null, nextHandCountdown: { startsAt: 9_000, endsAt: 11_000, durationMs: 2_000 } });
+  it('shows no seconds, so it schedules no presentation change of its own', () => {
     expect(nextPresentationChange(announced, 8_000)).toBe(9_000);
-    expect(nextPresentationChange(announced, 9_000)).toBe(10_000);
-    expect(nextPresentationChange(announced, 13_500)).toBe(14_000);
-    expect(nextPresentationChange(announced, 14_000)).toBeUndefined();
+    expect(nextPresentationChange(announced, 9_000)).toBeUndefined();
+    expect(nextPresentationChange(announced, 10_500)).toBeUndefined();
   });
   it('presents nothing new during the Settle after the payout', () => {
     const settling = table({ ...completed, payouts: [{ participantId: 'you', amount: 30 }] }, { phases: [deal(0), payout(4_000), settle(6_000, 3_000)], actionWindow: null });

@@ -1,5 +1,4 @@
 import { canDealNextHand, isEligibleParticipant, type EligibilityFacts, type ObservableTable } from '@poker/contracts';
-import { nextHandCountdown } from './presentation.js';
 import { presentBindings } from './owner-controls.js';
 
 /**
@@ -66,20 +65,19 @@ export function watchingNames(table: ObservableTable): string[] {
   return presentBindings(table).filter(b => b.controller.kind === 'player' && b.participantId !== table.viewerParticipantId && !seated.has(b.participantId)).map(b => b.name);
 }
 
-export type NextHandStatus = { readonly kind: 'countdown'; readonly seconds: number } | { readonly kind: 'soon' } | { readonly kind: 'waiting'; readonly reason: WaitingReason } | undefined;
+export type NextHandStatus = { readonly kind: 'countdown' } | { readonly kind: 'soon' } | { readonly kind: 'waiting'; readonly reason: WaitingReason } | undefined;
 
 /**
- * What happens next between Hands at an Online Table at server time `serverNow`:
- * - `countdown`: the Next-Hand Countdown is running, with whole seconds left;
+ * What happens next between Hands at an Online Table:
+ * - `countdown`: the Next-Hand Countdown is running; its seconds are not shown, the next Hand is simply coming up;
  * - `soon`: the table can deal, so the server announces a countdown once the last Hand has ended;
  * - `waiting`: it cannot, until two Eligible Participants, at least one of them a connected player, are ready; `reason`
  *   is what is missing, from the viewer's side.
  * `undefined` during a Hand and at Practice Tables, where the player deals.
  */
-export function nextHandStatus(table: ObservableTable, serverNow: number): NextHandStatus {
+export function nextHandStatus(table: ObservableTable): NextHandStatus {
   if (table.mode !== 'online' || table.view.state.status === 'active-hand') return undefined;
-  const seconds = nextHandCountdown(table, serverNow);
-  if (seconds !== undefined) return { kind: 'countdown', seconds };
+  if (table.schedule.nextHandCountdown) return { kind: 'countdown' };
   const reason = waitingReason(table);
   return reason ? { kind: 'waiting', reason } : { kind: 'soon' };
 }
@@ -96,8 +94,7 @@ function moreParticipants(needed: number): string {
 export function nextHandLabel(status: NextHandStatus, first = false): string | undefined {
   if (!status) return undefined;
   const hand = first ? 'First hand' : 'Next hand';
-  if (status.kind === 'countdown') return status.seconds > 0 ? `${hand} in ${status.seconds}s` : 'Dealing…';
-  if (status.kind === 'soon') return `${hand} coming up`;
+  if (status.kind === 'countdown' || status.kind === 'soon') return `${hand} coming up`;
   switch (status.reason.kind) {
     case 'take-seat': return 'Take an open seat';
     case 'no-chips': return 'Waiting for your rebuy';

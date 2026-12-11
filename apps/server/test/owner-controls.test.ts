@@ -172,12 +172,12 @@ test('options change only between Hands: not while a Hand is played or paid out,
 
   // The countdown is announced when the Hand ends. Changing an option while it runs does not cancel or restart it.
   clock.advanceTo(ends);
-  await expect.poll(async () => (await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 5000, durationMs: 5000 });
+  await expect.poll(async () => (await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 2000, durationMs: 2000 });
   expect((await t.setOptions(t.ann, { allowLiveAnalysis: false })).status).toBe(200);
-  clock.advanceTo(ends + 2000);
+  clock.advanceTo(ends + 1000);
   expect((await t.setOptions(t.ann, { actionTimeLimitSeconds: 15 })).status).toBe(200);
-  expect((await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 5000, durationMs: 5000 });
-  clock.advanceTo(ends + 5000);
+  expect((await t.view()).schedule.nextHandCountdown).toEqual({ startsAt: ends, endsAt: ends + 2000, durationMs: 2000 });
+  clock.advanceTo(ends + 2000);
   await expect.poll(async () => (await t.view()).view.state.handId).toBe('hand-2');
   clock.advanceTo((await t.view()).schedule.actionWindow!.opensAt);
   // Hand 2's button is Ann's, so her Action Window carries the limit chosen during the countdown.

@@ -32,7 +32,7 @@ Active deadlines and schedules persist. After a restart, an Action Deadline that
 Two details of these rules are accepted as built:
 
 - **The table cap counts loaded tables.** The cap of 10 owned tables with a seated player is computed from the tables the server has loaded. Every table loads at startup, and the membership index holds no seating, so this is the current committed state of every restorable table. A table that cannot be restored does not count.
-- **The Next-Hand Countdown is a 5-second server constant.** It is announced only when the table can deal: after the payout phase, the 3-second pause and the after-Hand transition, and only while at least two Eligible Participants, one of them a player, remain. Each announced countdown records the duration used, as Presentation Phases do.
+- **The Next-Hand Countdown is a 2-second server constant, and the Trainer does not show its seconds.** (It was 5 seconds; a visible count felt odd, so the tray now just says the next Hand is coming up.) It is announced only when the table can deal: after the payout phase, the 3-second pause and the after-Hand transition, and only while at least two Eligible Participants, one of them a player, remain. Each announced countdown records the duration used, as Presentation Phases do.
 
 ## Revisions to earlier decisions
 

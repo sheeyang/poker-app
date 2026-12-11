@@ -575,7 +575,7 @@ one of them a player.
 - **Announcing.** Between Hands, once the last Hand has ended (its payout and the
   3 s Settle after it) and its after-Hand requests are applied, the server announces a Next-Hand
   Countdown if the table can deal: `schedule.nextHandCountdown` =
-  `{ startsAt, endsAt, durationMs }`, 5 s. It is a committed schedule change (a
+  `{ startsAt, endsAt, durationMs }`, 2 s. It is a committed schedule change (a
   table revision step, delivered as a complete `table-update`). Before the first
   Hand there is no Hand to end, so the countdown is announced as soon as the table can
   deal. Otherwise none is announced, and any later commit or connection change that
@@ -620,7 +620,8 @@ recent views), shows hole cards, each street, the opponents' hands at showdown
 and the result from their phase's start, plays nothing during a Settle, enables
 Deal when the Hand ends, and enables action controls only inside its own Action Window and before
 its Action Deadline, whose countdown it shows to everyone. At an Online Table it
-also shows the Next-Hand Countdown (or why none is running), who is disconnected,
+also says the next Hand is coming up while a Next-Hand Countdown runs, without counting
+its seconds (or says why none is running), who is disconnected,
 pending sit-outs, a Return to play control and Bot failures. Elapsed phases are
 skipped, and presentation never sends or delays a request.
 

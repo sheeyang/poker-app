@@ -43,6 +43,6 @@ export function usePresentation(table: ObservableTable | undefined, viewerId: st
     /** The last Hand has ended and its After-Hand Requests are applied, so Deal is available. */
     dealOpen: dealOpen(table, serverNow),
     /** Between Hands at an Online Table: the Next-Hand Countdown, or why there is none. */
-    nextHand: nextHandStatus(table, serverNow),
+    nextHand: nextHandStatus(table),
   };
 }
